@@ -1,0 +1,150 @@
+<script>
+
+function etiquetaEstudiante(
+  estudiante
+) {
+
+  const nombreCompleto =
+    `${estudiante.nombres || ""} ${estudiante.apellidos || ""}`
+      .trim();
+
+  const nombre =
+    nombreCompleto
+      .toLowerCase()
+      .replace(
+        /(^|[\s-])([a-záéíóúüñ])/g,
+        function(
+          coincidencia,
+          separador,
+          letra
+        ) {
+          return separador + letra.toUpperCase();
+        }
+      );
+
+  const email =
+    String(
+      estudiante.emailInstitucional ||
+      estudiante.EmailInstitucional ||
+      ""
+    ).trim();
+
+  return email && nombre
+    ? `${nombre} (${email})`
+    : email || nombre;
+}
+
+
+function cargarEstudiantesDelGrupo(
+  idGrupo,
+  callback,
+  solicitudGrupo
+) {
+
+  google.script.run
+
+    .withSuccessHandler(function(res) {
+
+      if (
+        solicitudGrupo !==
+        solicitudGrupoActual
+      ) {
+        return;
+      }
+
+
+      if (
+        !res ||
+        res.status !== "SUCCESS"
+      ) {
+
+        estudiantesDisponibles =
+          [];
+
+
+        document.getElementById(
+          "seccionesFormulario"
+        ).style.display =
+          "block";
+
+
+        document.getElementById(
+          "contenedorGruposEstudiantes"
+        ).innerHTML = `
+          <div class="alert alert-warning">
+            ${escaparHtml(
+              res && res.message
+                ? res.message
+                : "No fue posible cargar los estudiantes."
+            )}
+          </div>
+        `;
+
+
+        callback(false);
+
+        return;
+      }
+
+
+      estudiantesDisponibles =
+        Array.isArray(
+          res.estudiantes
+        )
+          ? res.estudiantes
+          : [];
+
+
+      document.getElementById(
+        "contenedorGruposEstudiantes"
+      ).innerHTML =
+        "";
+
+
+      callback(true);
+
+    })
+
+    .withFailureHandler(function(error) {
+
+      if (
+        solicitudGrupo !==
+        solicitudGrupoActual
+      ) {
+        return;
+      }
+
+
+      estudiantesDisponibles =
+        [];
+
+
+      document.getElementById(
+        "contenedorGruposEstudiantes"
+      ).innerHTML = `
+        <div class="alert alert-danger">
+          Error al cargar estudiantes:
+          ${escaparHtml(
+            error && error.message
+              ? error.message
+              : String(error)
+          )}
+        </div>
+      `;
+
+      document.getElementById(
+        "seccionesFormulario"
+      ).style.display =
+        "block";
+
+
+      callback(false);
+
+    })
+
+    .obtenerEstudiantesDelGrupo(
+      idGrupo
+    );
+}
+
+</script>

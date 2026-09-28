@@ -1,0 +1,122 @@
+<script>
+
+let DB_ESTATICA = {
+  EvidenciasProducto: [],
+  EvidenciasDesempeno: [],
+  ModalidadesMuestra: [],
+  LineasInvestigacion: []
+};
+
+let cursoSeleccionado = null;
+let curriculoSeleccionado = null;
+let estudiantesDisponibles = [];
+let irasManuales = [];
+let solicitudGrupoActual = 0;
+
+
+function escaparHtml(
+  valor
+) {
+
+  return String(
+    valor == null
+      ? ""
+      : valor
+  ).replace(
+    /[&<>'"]/g,
+    function(caracter) {
+
+      return {
+        "&": "&amp;",
+        "<": "&lt;",
+        ">": "&gt;",
+        "'": "&#39;",
+        '"': "&quot;"
+      }[caracter];
+
+    }
+  );
+}
+
+
+function alOcurrirError(
+  err
+) {
+
+  const btn =
+    document.getElementById(
+      "btnGuardar"
+    );
+
+  btn.disabled = false;
+  btn.textContent = "Guardar Proyecto de Aula";
+
+  document.getElementById(
+    "mensajeEstado"
+  ).innerHTML = `
+    <div class="alert alert-danger">
+      ❌ Error al guardar:
+      ${escaparHtml(
+        err && err.message
+          ? err.message
+          : String(err)
+      )}
+    </div>
+  `;
+}
+
+
+function cargarDatosIniciales() {
+  cargarUsuarioAutenticado();
+}
+
+
+function establecerEstadoCurso(texto) {
+  const estado = document.getElementById("lblEstadoCurso");
+  if (estado) estado.textContent = texto;
+}
+
+
+function establecerDetalleCurso(texto) {
+  const detalle = document.getElementById("lblDetalleCurso");
+  if (detalle) detalle.textContent = texto || "";
+}
+
+
+function obtenerBotonGrupo(
+  idGrupo
+) {
+
+  const filas = document.querySelectorAll(
+    "#tbodyCursosDocente tr"
+  );
+
+  for (const fila of filas) {
+    const badge = fila.querySelector(".badge");
+
+    if (
+      badge &&
+      badge.textContent.trim() === String(idGrupo)
+    ) {
+      return fila.querySelector("button");
+    }
+  }
+
+  return null;
+}
+
+
+function restaurarBotonGrupo(
+  boton,
+  texto
+) {
+
+  if (!boton) return;
+
+  boton.disabled = false;
+  boton.textContent = texto;
+  boton.classList.remove("btn-secondary");
+  boton.classList.add("btn-success");
+}
+
+</script>

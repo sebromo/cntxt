@@ -1,0 +1,2822 @@
+<!DOCTYPE html>
+
+<html lang="es">
+<head>
+  <base target="_top">
+
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+
+  <link
+    href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css"
+    rel="stylesheet">
+
+  <style>
+    :root {
+      --color-primary: #664ba1;
+      --color-primary-dark: #533a8d;
+      --color-primary-soft: #eee8f7;
+      --color-body-background: #f1eff5;
+      --color-on-primary: #fff;
+      --color-success: green;
+      --color-success-dark: darkgreen;
+      --color-success-soft: #e8f3f1;
+      --color-accent: yellow;
+      --color-text: #2b2b2b;
+      --color-label: #34434e;
+      --color-muted: #6e6878;
+      --color-required: #a34859;
+      --color-table-heading: #445561;
+      --color-border-soft: #d1c3e2;
+      --color-hover-soft: #f1edf7;
+      --color-surface: #fff;
+      --color-surface-soft: #f8f6fb;
+      --color-border: #ddd6e7;
+      --color-border-input: #cec5da;
+      --color-focus: #7652a4;
+      --color-focus-ring: rgba(102, 75, 161, .16);
+      --radius: 7px;
+      --radius-compact: 8px;
+      --radius-card: 9px;
+      --font-weight-emphasis: 600;
+      --shadow-card: 0 1px 3px rgba(53, 23, 95, .08);
+    }
+
+    html,
+    body {
+      background: var(--color-body-background);
+      color: var(--color-text);
+      padding-bottom: 50px;
+    }
+
+    img {
+      height: auto;
+      max-width: 100%;
+    }
+
+    .encabezado-banner {
+      aspect-ratio: 1201 / 301;
+      border: 1px solid var(--color-border);
+      border-radius: var(--radius-card);
+      box-shadow: var(--shadow-card);
+      display: block;
+      margin: 0 auto 22px;
+      object-fit: cover;
+      width: 100%;
+    }
+
+    .card {
+      background: var(--color-surface);
+      border: 1px solid var(--color-border);
+      border-radius: var(--radius-card);
+      box-shadow: var(--shadow-card);
+      margin-bottom: 18px;
+      overflow: visible;
+    }
+
+    .card-header {
+      background: var(--color-primary-dark);
+      border: 0;
+      border-radius: var(--radius-card) var(--radius-card) 0 0 !important;
+      color: var(--color-on-primary);
+      font-weight: var(--font-weight-emphasis);
+      padding: 14px 18px;
+    }
+
+    .text-primary {
+      color: var(--color-primary) !important;
+    }
+
+    .bg-primary {
+      background-color: var(--color-primary) !important;
+    }
+
+    .card-body {
+      padding: 20px;
+    }
+
+    .dropdown {
+      position: relative;
+    }
+
+    .dropdown-menu {
+      z-index: 1100;
+    }
+
+    .multi-select-menu {
+      max-height: 320px;
+      overflow-x: hidden;
+      overflow-y: auto;
+      padding: 0;
+    }
+
+    .multi-select-menu .form-check {
+      margin: 0;
+      padding: 7px 12px 7px 36px;
+    }
+
+    .multi-select-menu .form-check:hover {
+      background: var(--color-hover-soft);
+    }
+
+    .selector-dropdown {
+      background: var(--color-surface);
+      border-radius: var(--radius);
+      min-height: 42px;
+      padding-right: 42px;
+      position: relative;
+    }
+
+    .catalogo-select {
+      color: var(--color-muted);
+      min-height: 42px;
+    }
+
+    .catalogo-select.has-value {
+      color: var(--color-text);
+    }
+
+    .catalogo-select option {
+      color: var(--color-text);
+    }
+
+    .selector-dropdown::after {
+      margin: 0;
+      position: absolute;
+      right: 16px;
+      top: 50%;
+      transform: translateY(-50%);
+    }
+
+    .selected-course-badge,
+    .user-context {
+      border-radius: var(--radius);
+      padding: 12px;
+      margin-bottom: 15px;
+    }
+
+    .selected-course-badge {
+      background: var(--color-primary-soft);
+      border: 1px solid var(--color-border-soft);
+      color: var(--color-primary-dark);
+    }
+
+    .user-context {
+      background: var(--color-primary-soft);
+      border: 1px solid var(--color-border-soft);
+      color: var(--color-primary-dark);
+    }
+
+    .user-context > div + div {
+      margin-top: 12px;
+    }
+
+    .user-context strong,
+    .user-context span {
+      display: block;
+    }
+
+    .user-context span {
+      color: var(--color-muted);
+      margin-top: 3px;
+    }
+
+    .curso-contexto {
+      min-width: 0;
+    }
+
+    .curso-contexto-detalle {
+      color: var(--color-muted);
+      font-size: .9rem;
+      margin-top: 4px;
+    }
+
+    .form-label {
+      color: var(--color-label);
+      font-weight: var(--font-weight-emphasis);
+      margin-bottom: 7px;
+    }
+
+    .form-control,
+    .form-select {
+      border-color: var(--color-border-input);
+      border-radius: var(--radius);
+      min-height: 42px;
+    }
+
+    textarea.form-control {
+      min-height: auto;
+    }
+
+    .form-control:focus,
+    .form-select:focus {
+      border-color: var(--color-focus);
+      box-shadow: 0 0 0 .18rem var(--color-focus-ring);
+    }
+
+    .form-check-input {
+      border: 2px solid var(--color-muted);
+    }
+
+    .form-check-input:checked {
+      background-color: var(--color-primary);
+      border-color: var(--color-primary-dark);
+    }
+
+    .form-check-input:focus {
+      border-color: var(--color-focus);
+      box-shadow: 0 0 0 .18rem var(--color-focus-ring);
+    }
+
+    .required-asterisk {
+      color: var(--color-required);
+    }
+
+    .campo-con-error {
+      border-color: var(--color-required) !important;
+      box-shadow: 0 0 0 .18rem rgba(163, 72, 89, .14) !important;
+    }
+
+    .mensaje-validacion {
+      color: var(--color-required);
+      font-size: .875rem;
+      margin-top: 5px;
+    }
+
+    .btn-primary {
+      background: var(--color-primary);
+      border-color: var(--color-primary);
+    }
+
+    .btn-primary:hover,
+    .btn-primary:focus {
+      background: var(--color-primary-dark);
+      border-color: var(--color-primary-dark);
+    }
+
+    .btn-success {
+      background: var(--color-success);
+      border-color: var(--color-success);
+    }
+
+    .btn-success:hover,
+    .btn-success:focus {
+      background: var(--color-success-dark);
+      border-color: var(--color-success-dark);
+    }
+
+    a {
+      color: var(--color-primary);
+      text-decoration-color: var(--color-accent);
+      text-decoration-thickness: 2px;
+      text-underline-offset: 3px;
+    }
+
+    a:hover,
+    a:focus {
+      color: var(--color-primary-dark);
+    }
+
+    .table {
+      --bs-table-border-color: var(--color-border);
+      margin-bottom: 0;
+    }
+
+    .table th {
+      color: var(--color-table-heading);
+      font-weight: var(--font-weight-emphasis);
+      white-space: nowrap;
+    }
+
+    .cursos-docente-table td {
+      vertical-align: middle;
+    }
+
+    .ira-manual-item,
+    .proyecto-equipo {
+      background: var(--color-surface-soft);
+      border: 1px solid var(--color-border);
+    }
+
+    .ira-manual-item {
+      border-radius: var(--radius);
+      margin-bottom: 6px;
+      padding: 8px 10px;
+    }
+
+    .proyecto-equipo {
+      border-radius: var(--radius-compact);
+      margin-bottom: 14px;
+      padding: 16px;
+    }
+
+    .proyecto-equipo-header {
+      margin-bottom: 14px;
+    }
+
+    .proyecto-equipo-numero {
+      color: var(--color-primary-dark);
+      font-weight: var(--font-weight-emphasis);
+    }
+
+    @media (max-width: 576px) {
+      body {
+        font-size: 14px;
+        padding-bottom: 30px;
+      }
+
+      .container {
+        padding-left: 12px;
+        padding-right: 12px;
+      }
+
+      .card {
+        border-radius: var(--radius-compact);
+        margin-bottom: 14px;
+      }
+
+      .card-header {
+        border-radius: var(--radius-compact) var(--radius-compact) 0 0 !important;
+        font-size: .96rem;
+        padding: 13px 15px;
+      }
+
+      .card-body {
+        padding: 16px;
+      }
+
+      .selected-course-badge {
+        align-items: flex-start !important;
+        flex-direction: column;
+        gap: 8px;
+      }
+
+      .table {
+        font-size: .85rem;
+      }
+
+      .table th,
+      .table td {
+        padding: 8px;
+      }
+
+      .table-responsive {
+        overflow-x: visible;
+      }
+
+      .cursos-docente-table,
+      .cursos-docente-table tbody,
+      .cursos-docente-table tr,
+      .cursos-docente-table td {
+        display: block;
+        width: 100%;
+      }
+
+      .cursos-docente-table thead {
+        display: none;
+      }
+
+      .cursos-docente-table tr {
+        background: var(--color-surface);
+        border: 1px solid var(--color-border);
+        border-radius: var(--radius);
+        box-shadow: var(--shadow-card);
+        margin-bottom: 12px;
+        overflow: hidden;
+      }
+
+      .cursos-docente-table td {
+        align-items: center;
+        border: 0;
+        border-bottom: 1px solid var(--color-border);
+        display: flex;
+        gap: 10px;
+        justify-content: space-between;
+        min-height: 42px;
+      }
+
+      .cursos-docente-table td::before {
+        color: var(--color-muted);
+        content: attr(data-label);
+        flex: 0 0 42%;
+        font-size: .78rem;
+        font-weight: var(--font-weight-emphasis);
+        text-transform: uppercase;
+      }
+
+      .cursos-docente-table td:last-child {
+        border-bottom: 0;
+        justify-content: flex-end;
+      }
+
+      .cursos-docente-table td:last-child::before {
+        display: none;
+      }
+
+      .cursos-docente-table td:nth-child(2) {
+        align-items: flex-start;
+      }
+
+      .cursos-docente-table td:nth-child(2)::after {
+        content: none;
+      }
+
+      .btn {
+        min-height: 40px;
+      }
+
+      .proyecto-equipo {
+        padding: 13px;
+      }
+
+      .multi-select-menu {
+        max-height: 280px;
+      }
+    }
+  </style>
+
+</head>
+
+<body>
+
+<div class="container mt-4">
+
+  <img
+    class="encabezado-banner"
+    src="https://lh3.googleusercontent.com/d/1hUwddEefG1UiQgir6NPqTWfjC77BH8-H"
+    alt="Banner institucional de la Institución Universitaria Pascual Bravo">
+
+  <div class="text-center mb-4">
+    <h2>Formulario de Registro de Proyectos de Aula</h2>
+  </div>
+
+  <div class="card">
+    <div class="card-header">
+      Información del docente y cursos asignados
+    </div>
+
+<div class="card-body">
+
+  <div id="mensajeAutenticacion" class="user-context">
+    Validando cuenta institucional...
+  </div>
+
+  <div
+    id="contenedorUsuarioAutenticado"
+    class="user-context"
+    style="display:none;">
+
+    <div>
+      <strong>Docente:</strong>
+      <span id="txtNombreDocente"></span>
+    </div>
+
+    <div>
+      <strong>Correo institucional:</strong>
+      <span id="txtCorreoDocente"></span>
+    </div>
+
+  </div>
+
+  <div
+    id="contenedorCursosDocente"
+    style="display:none;"
+    class="mt-4">
+
+    <h6 class="fw-bold text-primary mb-3">
+      Cursos y Grupos a su cargo:
+    </h6>
+
+    <div class="table-responsive">
+      <table class="table table-hover table-bordered align-middle cursos-docente-table">
+
+        <thead class="table-light">
+          <tr>
+            <th>Código Curso</th>
+            <th>Nombre del Curso</th>
+            <th>Grupo</th>
+            <th class="text-center">Acción</th>
+          </tr>
+        </thead>
+
+        <tbody id="tbodyCursosDocente"></tbody>
+
+      </table>
+    </div>
+
+  </div>
+
+  <div
+    id="msjNoCursos"
+    class="alert alert-warning mt-3"
+    style="display:none;">
+
+    ⚠️ No se encontraron cursos asignados para la identificación ingresada.
+
+  </div>
+
+</div>
+
+  </div>
+
+  <div id="seccionesFormulario" style="display:none;">
+
+<form id="formProyecto" novalidate onsubmit="enviarFormulario(event)">
+
+  <div class="card">
+
+    <div class="card-header">
+      Detalles del Proyecto de Aula
+    </div>
+
+    <div class="card-body row g-3">
+
+      <div class="selected-course-badge col-12 d-flex justify-content-between align-items-center">
+
+        <div class="curso-contexto">
+          <strong>Curso Seleccionado:</strong>
+          <span id="lblCursoSeleccionado"></span>
+          |
+          <strong>Grupo:</strong>
+          <span id="lblGrupoSeleccionado"></span>
+
+          <div
+            id="lblDetalleCurso"
+            class="curso-contexto-detalle">
+          </div>
+        </div>
+
+        <span id="lblEstadoCurso" class="badge bg-primary fs-6">
+          Listo para diligenciar
+        </span>
+
+      </div>
+
+      <div class="col-12">
+        <label class="form-label">
+          Título de la experiencia de aprendizaje
+          <span class="required-asterisk">*</span>
+        </label>
+
+        <input
+          type="text"
+          id="txtTitulo"
+          class="form-control"
+          placeholder="Ingrese un título para la experiencia de aprendizaje planteada a sus estudiantes"
+          required>
+      </div>
+
+      <div class="col-12">
+        <label class="form-label">
+          Enunciado / Descripción
+          <span class="required-asterisk">*</span>
+        </label>
+
+        <textarea
+          id="txtEnunciado"
+          class="form-control"
+          rows="3"
+          placeholder="Describa la experiencia de aprendizaje planteada a sus estudiantes en relacion con el proyecto de aula (PA) o el Proyecto Integrador de Aula (PIA), incluyendo los objetivos, actividades y resultados esperados."
+          required></textarea>
+      </div>
+
+      <div class="col-12">
+
+        <label class="form-label">
+          Indicadores de Resultado de Aprendizaje (IRA) asociados:
+          <span class="required-asterisk">*</span>
+        </label>
+
+        <div id="contenedorIras" class="dropdown mb-2"></div>
+
+        <div id="contenedorIrasManuales" style="display:none;">
+
+          <div class="alert alert-warning py-2">
+            <strong>
+              ⚠️ No hay indicadores IRA disponibles para este curso.
+            </strong>
+
+            <div class="small mt-1">
+              Puede registrar manualmente los indicadores de resultado
+              de aprendizaje asociados al proyecto.
+            </div>
+          </div>
+
+          <div class="input-group mb-2">
+
+            <input
+              type="text"
+              id="txtIraManual"
+              class="form-control"
+              placeholder="Escriba el Indicador de Resultado de Aprendizaje">
+
+            <button
+              type="button"
+              class="btn btn-outline-primary"
+              onclick="agregarIraManual()">
+              + Agregar IRA
+            </button>
+
+          </div>
+
+          <div id="listaIrasManuales" class="mb-3"></div>
+
+        </div>
+
+        <div class="row g-3 mt-1">
+
+          <div class="col-md-6">
+            <label class="form-label">
+              Evidencias de Producto (entregable tangible / digital)
+              <span class="required-asterisk">*</span>
+            </label>
+
+            <div id="contenedorEvidenciasProducto" class="dropdown"></div>
+          </div>
+
+          <div class="col-md-6">
+            <label class="form-label">
+              Evidencias de Desempeño (sustentación / ejecución)
+              <span class="required-asterisk">*</span>
+            </label>
+
+            <div id="contenedorEvidenciasDesempeno" class="dropdown"></div>
+          </div>
+
+          <div class="col-md-6">
+            <label class="form-label">
+              Modalidad de Muestra
+              <span class="required-asterisk">*</span>
+            </label>
+
+            <select
+              id="selModalidadMuestra"
+              class="form-select catalogo-select"
+              required>
+
+              <option value="">
+                Seleccionar modalidad de muestra
+              </option>
+
+            </select>
+          </div>
+
+          <div class="col-md-6">
+            <label class="form-label">
+              Líneas de Investigación Relacionadas
+              <span class="required-asterisk">*</span>
+            </label>
+
+            <div id="contenedorLineas" class="dropdown"></div>
+          </div>
+
+        </div>
+
+      </div>
+
+    </div>
+  </div>
+
+  <div class="card">
+
+    <div class="card-header">
+      Propuestas de proyectos desarrollado por los estudiantes
+    </div>
+
+    <div class="card-body">
+
+      <p class="small text-muted">
+        Con base en la experiencia de aprendizaje diseñada para los estudiantes, indique los proyectos que cada equipo llevará a cabo. Por favor, relacione los nombres de los integrantes junto al proyecto asignado. Puede añadir el número de equipos y proyectos segun lo requiera el curso.
+
+      </p>
+
+      <div id="contenedorGruposEstudiantes"></div>
+
+      <button
+        type="button"
+        class="btn btn-secondary btn-sm mt-2"
+        onclick="agregarProyectoEquipo()">
+        + Agregar proyecto / equipo
+      </button>
+
+    </div>
+  </div>
+
+
+  <div class="d-grid gap-2 col-md-6 mx-auto mt-4">
+
+    <div class="form-check text-start mb-2">
+
+      <input
+        type="checkbox"
+        id="chkAutorizacionDatos"
+        class="form-check-input"
+        required>
+
+      <label
+        for="chkAutorizacionDatos"
+        class="form-check-label small">
+
+        He leído y autorizo el tratamiento de los datos personales
+        necesarios para registrar, organizar y divulgar la información
+        de este Proyecto de Aula, de acuerdo con la
+        <a
+          href="#"
+          data-bs-toggle="modal"
+          data-bs-target="#modalHabeasData">
+          política de tratamiento de datos
+        </a>.
+
+      </label>
+
+    </div>
+
+    <button
+      type="submit"
+      id="btnGuardar"
+      class="btn btn-primary btn-lg fw-bold">
+
+      Guardar Proyecto de Aula
+
+    </button>
+
+  </div>
+
+  <div id="mensajeEstado" class="mt-3"></div>
+
+</form>
+
+  <div
+    class="modal fade"
+    id="modalHabeasData"
+    tabindex="-1"
+    aria-labelledby="modalHabeasDataTitulo"
+    aria-hidden="true">
+
+    <div class="modal-dialog modal-dialog-scrollable modal-sm modal-dialog-centered">
+
+      <div class="modal-content">
+
+        <div class="modal-header">
+          <h5
+            class="modal-title"
+            id="modalHabeasDataTitulo">
+            Tratamiento de datos personales
+          </h5>
+
+          <button
+            type="button"
+            class="btn-close"
+            data-bs-dismiss="modal"
+            aria-label="Cerrar">
+          </button>
+        </div>
+
+        <div class="modal-body small">
+
+          <p>
+            La Institución Universitaria Pascual Bravo tratará los datos
+            personales suministrados en este formulario para registrar,
+            organizar, gestionar y divulgar la información de los Proyectos
+            de Aula, así como para elaborar las constancias relacionadas con
+            estas actividades.
+          </p>
+
+          <p>
+            El tratamiento se realizará conforme a la normativa colombiana
+            sobre protección de datos personales y a la política institucional
+            vigente. El titular podrá ejercer sus derechos de conocer,
+            actualizar, rectificar, solicitar la supresión de sus datos o
+            retirar la autorización, cuando sea procedente, a través de los
+            canales institucionales definidos para ello.
+          </p>
+
+          <p class="mb-0 text-muted">
+            La información detallada, los canales de atención y los demás
+            derechos aplicables se encuentran en la política institucional
+            de tratamiento de datos personales.
+          </p>
+
+        </div>
+
+        <div class="modal-footer">
+          <button
+            type="button"
+            class="btn btn-secondary btn-sm"
+            data-bs-dismiss="modal">
+            Cerrar
+          </button>
+        </div>
+
+      </div>
+
+    </div>
+
+  </div>
+
+  </div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
+
+<?!= include('NucleoFrontend'); ?>
+<?!= include('AutenticacionFrontend'); ?>
+<?!= include('IrasFrontend'); ?>
+<?!= include('CargaProyectoFrontend'); ?>
+<?!= include('DisponibilidadEstudiantesFrontend'); ?>
+<?!= include('EstudiantesFrontend'); ?>
+
+<script>
+
+
+window.onload = cargarDatosIniciales;
+
+
+function obtenerControlValidacion(elemento) {
+
+  if (!elemento) return null;
+
+  return elemento.classList.contains("dropdown")
+    ? elemento.querySelector(".selector-dropdown")
+    : elemento;
+}
+
+
+function obtenerContenedorError(elemento) {
+
+  if (!elemento) return null;
+
+  return elemento.classList.contains("dropdown")
+    ? elemento
+    : elemento.parentElement || elemento;
+}
+
+
+function limpiarErrorValidacion(elemento) {
+
+  if (!elemento) return;
+
+  const control = obtenerControlValidacion(elemento);
+
+  if (control) {
+    control.classList.remove("campo-con-error");
+    control.removeAttribute("aria-invalid");
+  }
+
+  const contenedor = obtenerContenedorError(elemento);
+
+  contenedor
+    .querySelectorAll(".mensaje-validacion")
+    .forEach(function(mensaje) {
+      mensaje.remove();
+    });
+}
+
+
+function mostrarErrorValidacion(elemento, mensaje) {
+
+  if (!elemento) return;
+
+  limpiarErrorValidacion(elemento);
+
+  const control = obtenerControlValidacion(elemento);
+
+  if (control) {
+    control.classList.add("campo-con-error");
+    control.setAttribute("aria-invalid", "true");
+  }
+
+  const aviso = document.createElement("div");
+  aviso.className = "mensaje-validacion";
+  aviso.textContent = mensaje;
+
+  obtenerContenedorError(elemento).appendChild(aviso);
+}
+
+
+function configurarValidacionInline() {
+
+  const controles = [
+    ["txtTitulo", "Debe ingresar el título general del Proyecto de Aula."],
+    ["txtEnunciado", "Debe ingresar el enunciado o descripción."],
+    ["selModalidadMuestra", "Debe seleccionar una modalidad de muestra."],
+    ["chkAutorizacionDatos", "Debe autorizar el tratamiento de los datos personales."]
+  ];
+
+  controles.forEach(function(definicion) {
+    const control = document.getElementById(definicion[0]);
+    if (!control || control.dataset.validacionConfigurada) return;
+
+    control.dataset.validacionConfigurada = "true";
+    control.addEventListener(
+      control.type === "checkbox" || control.tagName === "SELECT"
+        ? "change"
+        : "input",
+      function() {
+        if (control.type === "checkbox" ? control.checked : control.value.trim()) {
+          limpiarErrorValidacion(control);
+        }
+      }
+    );
+  });
+}
+
+
+configurarValidacionInline();
+
+
+function poblarDesplegablesEstaticos() {
+
+  const catalogos = [
+    [
+      "contenedorEvidenciasProducto",
+      "evidenciaProducto",
+      "Seleccionar evidencias de producto",
+      DB_ESTATICA.EvidenciasProducto || []
+    ],
+    [
+      "contenedorEvidenciasDesempeno",
+      "evidenciaDesempeno",
+      "Seleccionar evidencias de desempeño",
+      DB_ESTATICA.EvidenciasDesempeno || []
+    ],
+  ];
+
+  catalogos.forEach(function(catalogo) {
+    construirDesplegableMultiple(
+      document.getElementById(catalogo[0]),
+      catalogo[1],
+      catalogo[2],
+      catalogo[3].map(function(opcion) {
+        return {
+          value: opcion.id,
+          label: opcion.nombre
+        };
+      })
+    );
+  });
+
+
+  const opcionesLineas =
+    (DB_ESTATICA.LineasInvestigacion || [])
+      .map(function(l) {
+
+        return {
+          value: l.id,
+          label: l.nombre
+        };
+
+      });
+
+  construirDesplegableMultiple(
+    document.getElementById("contenedorLineas"),
+    "linea",
+    "Seleccionar líneas de investigación",
+    opcionesLineas
+  );
+
+  const modalidadMuestra =
+    document.getElementById("selModalidadMuestra");
+
+  modalidadMuestra.innerHTML =
+    '<option value="">Seleccionar modalidad de muestra</option>';
+
+  modalidadMuestra.addEventListener("change", function() {
+    modalidadMuestra.classList.toggle(
+      "has-value",
+      Boolean(modalidadMuestra.value)
+    );
+  });
+
+  (DB_ESTATICA.ModalidadesMuestra || [])
+    .forEach(function(opcion) {
+      const option = document.createElement("option");
+      option.value = opcion.id;
+      option.textContent = opcion.nombre;
+      modalidadMuestra.appendChild(option);
+    });
+
+  modalidadMuestra.classList.remove("has-value");
+}
+
+
+function construirDesplegableMultiple(
+  contenedor,
+  nombre,
+  textoInicial,
+  opciones
+) {
+
+  contenedor.innerHTML = `
+    <button
+      type="button"
+      class="btn btn-outline-secondary selector-dropdown dropdown-toggle w-100 text-start"
+      data-bs-toggle="dropdown"
+      data-bs-auto-close="outside"
+      aria-expanded="false">
+
+      <span class="texto-seleccion">
+        ${escaparHtml(textoInicial)}
+      </span>
+
+    </button>
+
+    <div class="dropdown-menu w-100 multi-select-menu p-0"></div>
+  `;
+
+
+  const menu =
+    contenedor.querySelector(".multi-select-menu");
+
+
+  opciones.forEach(function(opcion, indice) {
+
+    const id =
+      `${nombre}_${indice}_${String(opcion.value)}`
+        .replace(/[^a-zA-Z0-9_-]/g, "_");
+
+
+    menu.insertAdjacentHTML(
+      "beforeend",
+      `
+        <div class="form-check">
+
+          <input
+            class="form-check-input chk-${escaparHtml(nombre)}"
+            type="checkbox"
+            value="${escaparHtml(opcion.value)}"
+            id="${escaparHtml(id)}">
+
+          <label
+            class="form-check-label"
+            for="${escaparHtml(id)}">
+
+            ${escaparHtml(opcion.label)}
+
+          </label>
+
+        </div>
+      `
+    );
+
+  });
+
+
+  menu.addEventListener("change", function() {
+
+    actualizarTextoDesplegable(
+      contenedor,
+      textoInicial
+    );
+
+    if (contenedor.querySelector("input:checked")) {
+      limpiarErrorValidacion(contenedor);
+    }
+
+  });
+}
+
+
+function actualizarTextoDesplegable(
+  contenedor,
+  textoInicial
+) {
+
+  if (!contenedor) return;
+
+
+  const cantidad =
+    contenedor.querySelectorAll(
+      "input:checked"
+    ).length;
+
+
+  const span =
+    contenedor.querySelector(
+      ".texto-seleccion"
+    );
+
+
+  if (!span) return;
+
+
+  if (cantidad === 0) {
+
+    span.textContent =
+      textoInicial;
+
+    return;
+  }
+
+
+  span.textContent =
+    `${cantidad} opción${cantidad === 1 ? "" : "es"} seleccionada${cantidad === 1 ? "" : "s"}`;
+}
+
+
+function obtenerValoresSeleccionados(nombre) {
+
+  return Array.from(
+    document.querySelectorAll(
+      `.chk-${nombre}:checked`
+    )
+  ).map(function(checkbox) {
+
+    return checkbox.value;
+
+  });
+}
+
+
+function establecerValoresSeleccionados(
+  nombre,
+  valores
+) {
+
+  const seleccionados =
+    new Set(
+      (valores || [])
+        .map(String)
+    );
+
+
+  document
+    .querySelectorAll(
+      `.chk-${nombre}`
+    )
+    .forEach(function(checkbox) {
+
+      checkbox.checked =
+        seleccionados.has(
+          String(checkbox.value)
+        );
+
+    });
+
+
+  const contenedor =
+    document.getElementById({
+      ira: "contenedorIras",
+      evidenciaProducto: "contenedorEvidenciasProducto",
+      evidenciaDesempeno: "contenedorEvidenciasDesempeno",
+      modalidadMuestra: "contenedorModalidadMuestra",
+      linea: "contenedorLineas"
+    }[nombre]);
+
+
+  actualizarTextoDesplegable(
+    contenedor,
+    nombre === "ira"
+      ? "Seleccionar indicadores IRA"
+      : nombre === "evidenciaProducto"
+        ? "Seleccionar evidencias de producto"
+        : nombre === "evidenciaDesempeno"
+          ? "Seleccionar evidencias de desempeño"
+          : nombre === "modalidadMuestra"
+            ? "Seleccionar modalidad de muestra"
+            : "Seleccionar líneas de investigación"
+  );
+}
+
+
+function activarFormulario(
+  codCurso,
+  nombreCurso,
+  idGrupo,
+  botonGrupo
+) {
+
+  const solicitudGrupo =
+    ++solicitudGrupoActual;
+
+
+  limpiarFormularioParaNuevoGrupo();
+
+
+  document
+    .querySelectorAll(
+      "#tbodyCursosDocente button"
+    )
+    .forEach(function(boton) {
+
+      if (boton !== botonGrupo) {
+
+        restaurarBotonGrupo(
+          boton,
+          "Registrar Proyecto de Aula"
+        );
+
+      }
+
+    });
+
+
+  botonGrupo.disabled =
+    true;
+
+  botonGrupo.textContent =
+    "Cargando...";
+
+  botonGrupo.classList.remove(
+    "btn-success"
+  );
+
+  botonGrupo.classList.add(
+    "btn-secondary"
+  );
+
+
+  cursoSeleccionado = {
+    codCurso: codCurso,
+    idGrupo: idGrupo
+  };
+
+
+  document.getElementById(
+    "lblCursoSeleccionado"
+  ).textContent =
+    `${codCurso} - ${nombreCurso}`;
+
+
+  document.getElementById(
+    "lblGrupoSeleccionado"
+  ).textContent =
+    idGrupo;
+
+
+  establecerEstadoCurso(
+    "Cargando..."
+  );
+
+  establecerDetalleCurso(
+    "Cargando información del curso..."
+  );
+
+
+  const secciones =
+    document.getElementById(
+      "seccionesFormulario"
+    );
+
+
+  secciones.style.display =
+    "none";
+
+
+  document.getElementById(
+    "contenedorGruposEstudiantes"
+  ).innerHTML =
+    '<div class="text-muted">Cargando información del curso...</div>';
+
+
+  let curriculoOk = false;
+  let estudiantesOk = false;
+  let catalogosOk = false;
+  let proyectoConsultado = false;
+
+
+  function continuarSiListo() {
+
+    if (
+      solicitudGrupo !== solicitudGrupoActual ||
+      !curriculoOk ||
+      !estudiantesOk ||
+      !catalogosOk ||
+      proyectoConsultado
+    ) {
+      return;
+    }
+
+    proyectoConsultado = true;
+
+    cargarProyectoExistente(
+      idGrupo,
+      solicitudGrupo
+    );
+  }
+
+
+  google.script.run
+
+    .withSuccessHandler(function(curriculo) {
+
+      if (solicitudGrupo !== solicitudGrupoActual) {
+        return;
+      }
+
+      if (!curriculo) {
+
+        curriculoSeleccionado = null;
+
+        document.getElementById(
+          "contenedorIras"
+        ).innerHTML = "";
+
+        document.getElementById(
+          "contenedorIrasManuales"
+        ).style.display = "block";
+
+      } else {
+
+        curriculoSeleccionado = curriculo;
+        cargarIrasDelCurso(curriculo);
+
+      }
+
+      curriculoOk = true;
+      continuarSiListo();
+
+    })
+
+    .withFailureHandler(function(error) {
+
+      if (solicitudGrupo !== solicitudGrupoActual) {
+        return;
+      }
+
+      curriculoSeleccionado = null;
+
+      secciones.style.display =
+        "block";
+
+      document.getElementById(
+        "mensajeEstado"
+      ).innerHTML = `
+        <div class="alert alert-danger">
+          Error al cargar el currículo:
+          ${escaparHtml(
+            error && error.message
+              ? error.message
+              : String(error)
+          )}
+        </div>
+      `;
+
+      restaurarBotonGrupo(
+        botonGrupo,
+        "Registrar Proyecto de Aula"
+      );
+
+    })
+
+    .obtenerCurriculoPorCurso(
+      codCurso
+    );
+
+
+  google.script.run
+
+    .withSuccessHandler(function(res) {
+
+      if (solicitudGrupo !== solicitudGrupoActual) {
+        return;
+      }
+
+      if (!res || res.status !== "SUCCESS") {
+
+        secciones.style.display =
+          "block";
+
+        document.getElementById(
+          "mensajeEstado"
+        ).innerHTML = `
+          <div class="alert alert-danger">
+            ${escaparHtml(
+              res && res.message
+                ? res.message
+                : "No fue posible cargar los catálogos."
+            )}
+          </div>
+        `;
+
+        restaurarBotonGrupo(
+          botonGrupo,
+          "Registrar Proyecto de Aula"
+        );
+
+        return;
+      }
+
+      DB_ESTATICA = {
+        EvidenciasProducto:
+          Array.isArray(res.EvidenciasProducto)
+            ? res.EvidenciasProducto
+            : [],
+
+        EvidenciasDesempeno:
+          Array.isArray(res.EvidenciasDesempeno)
+            ? res.EvidenciasDesempeno
+            : [],
+
+        ModalidadesMuestra:
+          Array.isArray(res.ModalidadesMuestra)
+            ? res.ModalidadesMuestra
+            : [],
+
+        LineasInvestigacion:
+          Array.isArray(res.LineasInvestigacion)
+            ? res.LineasInvestigacion
+            : []
+      };
+
+      poblarDesplegablesEstaticos();
+
+      catalogosOk = true;
+      continuarSiListo();
+
+    })
+
+    .withFailureHandler(function(error) {
+
+      if (solicitudGrupo !== solicitudGrupoActual) {
+        return;
+      }
+
+
+      secciones.style.display =
+        "block";
+
+      document.getElementById(
+        "mensajeEstado"
+      ).innerHTML = `
+        <div class="alert alert-danger">
+          Error al cargar los catálogos:
+          ${escaparHtml(
+            error && error.message
+              ? error.message
+              : String(error)
+          )}
+        </div>
+      `;
+
+      restaurarBotonGrupo(
+        botonGrupo,
+        "Registrar Proyecto de Aula"
+      );
+
+    })
+
+    .obtenerDatosEstaticos();
+
+
+  cargarEstudiantesDelGrupo(
+    idGrupo,
+    function(ok) {
+
+      if (solicitudGrupo !== solicitudGrupoActual) {
+        return;
+      }
+
+      estudiantesOk = ok;
+
+      if (!ok) {
+
+        restaurarBotonGrupo(
+          botonGrupo,
+          "Registrar Proyecto de Aula"
+        );
+
+        return;
+      }
+
+      continuarSiListo();
+
+    },
+    solicitudGrupo
+  );
+}
+
+
+function cargarProyectoExistente(
+  idGrupo,
+  solicitudGrupo
+) {
+
+  const btn =
+    document.getElementById(
+      "btnGuardar"
+    );
+
+
+  const secciones =
+    document.getElementById(
+      "seccionesFormulario"
+    );
+
+
+  const botonGrupo =
+    obtenerBotonGrupo(
+      idGrupo
+    );
+
+
+  btn.disabled =
+    true;
+
+  btn.textContent =
+    "Consultando proyecto...";
+
+
+  google.script.run
+
+    .withSuccessHandler(function(res) {
+
+      if (
+        solicitudGrupo !==
+        solicitudGrupoActual
+      ) {
+        return;
+      }
+
+
+      if (!res) {
+
+        btn.disabled =
+          false;
+
+        btn.textContent =
+          "Guardar Proyecto de Aula";
+
+        secciones.style.display =
+          "none";
+
+
+        restaurarBotonGrupo(
+          botonGrupo,
+          "Registrar Proyecto de Aula"
+        );
+
+
+        alert(
+          "El servidor no devolvió ninguna respuesta al consultar el proyecto."
+        );
+
+        return;
+      }
+
+
+      if (
+        res.status !==
+        "SUCCESS"
+      ) {
+
+        btn.disabled =
+          false;
+
+        btn.textContent =
+          "Guardar Proyecto de Aula";
+
+        secciones.style.display =
+          "none";
+
+
+        restaurarBotonGrupo(
+          botonGrupo,
+          "Registrar Proyecto de Aula"
+        );
+
+
+        alert(
+          res.message ||
+          "No fue posible consultar el proyecto."
+        );
+
+        return;
+      }
+
+
+      if (
+        res.existe ===
+        false
+      ) {
+
+        btn.disabled =
+          false;
+
+        btn.textContent =
+          "Guardar Proyecto de Aula";
+
+
+        secciones.style.display =
+          "block";
+
+
+        establecerEstadoCurso(
+          "Listo para diligenciar"
+        );
+
+        establecerDetalleCurso(
+          "Este grupo aún no tiene un Proyecto de Aula registrado."
+        );
+
+
+        renderizarProyectosEquipo([
+          {
+            numeroProyecto: 1,
+            titulo: "",
+            estudiantes: []
+          }
+        ]);
+
+
+        document.getElementById(
+          "mensajeEstado"
+        ).innerHTML = "";
+
+
+        restaurarBotonGrupo(
+          botonGrupo,
+          "Registrar Proyecto de Aula"
+        );
+
+
+        secciones.scrollIntoView({
+          behavior: "smooth"
+        });
+
+
+        return;
+      }
+
+
+      if (
+        res.existe === true &&
+        !res.proyecto
+      ) {
+
+        btn.disabled =
+          false;
+
+        btn.textContent =
+          "Guardar Proyecto de Aula";
+
+
+        secciones.style.display =
+          "none";
+
+
+        restaurarBotonGrupo(
+          botonGrupo,
+          "Registrar Proyecto de Aula"
+        );
+
+
+        alert(
+          "El sistema encontró el registro del Proyecto de Aula, " +
+          "pero no pudo reconstruir sus datos. " +
+          "Revise la consola del navegador."
+        );
+
+
+        return;
+      }
+
+
+      if (
+        res.existe === true &&
+        res.proyecto
+      ) {
+
+        const p =
+          res.proyecto;
+
+
+        document.getElementById(
+          "txtTitulo"
+        ).value =
+          p.titulo != null
+            ? String(p.titulo)
+            : "";
+
+
+        document.getElementById(
+          "txtEnunciado"
+        ).value =
+          p.enunciado != null
+            ? String(p.enunciado)
+            : "";
+
+
+        cargarIrasGuardadas(
+          Array.isArray(
+            p.listaIras
+          )
+            ? p.listaIras
+            : []
+        );
+
+
+        establecerValoresSeleccionados(
+          "evidenciaProducto",
+          Array.isArray(p.listaEvidenciasProducto)
+            ? p.listaEvidenciasProducto
+            : []
+        );
+
+        establecerValoresSeleccionados(
+          "evidenciaDesempeno",
+          Array.isArray(p.listaEvidenciasDesempeno)
+            ? p.listaEvidenciasDesempeno
+            : []
+        );
+
+        document.getElementById(
+          "selModalidadMuestra"
+        ).value =
+          p.ModalidadMuestra != null
+            ? String(p.ModalidadMuestra)
+            : "";
+
+        document.getElementById(
+          "selModalidadMuestra"
+        ).classList.toggle(
+          "has-value",
+          Boolean(
+            document.getElementById(
+              "selModalidadMuestra"
+            ).value
+          )
+        );
+
+        establecerValoresSeleccionados(
+          "linea",
+          Array.isArray(p.listaLineasInvest)
+            ? p.listaLineasInvest
+            : []
+        );
+
+
+        cargarProyectosGuardados(
+          Array.isArray(
+            p.listaProyectos
+          )
+            ? p.listaProyectos
+            : []
+        );
+
+
+        btn.disabled =
+          false;
+
+
+        btn.textContent =
+          "Actualizar Proyecto de Aula";
+
+
+        establecerEstadoCurso(
+          "Proyecto registrado"
+        );
+
+        establecerDetalleCurso(
+          "Puedes revisarlo y actualizarlo."
+        );
+
+
+        secciones.style.display =
+          "block";
+
+
+        document.getElementById(
+          "mensajeEstado"
+        ).innerHTML = "";
+
+
+        restaurarBotonGrupo(
+          botonGrupo,
+          "Registrar Proyecto de Aula"
+        );
+
+
+        secciones.scrollIntoView({
+          behavior: "smooth"
+        });
+
+
+        return;
+      }
+
+
+      btn.disabled =
+        false;
+
+      btn.textContent =
+        "Guardar Proyecto de Aula";
+
+
+      secciones.style.display =
+        "none";
+
+
+      restaurarBotonGrupo(
+        botonGrupo,
+        "Registrar Proyecto de Aula"
+      );
+
+
+      alert(
+        "La respuesta del servidor tiene un formato inesperado. " +
+        "Revise la consola del navegador."
+      );
+
+    })
+
+    .withFailureHandler(function(err) {
+
+      if (
+        solicitudGrupo !==
+        solicitudGrupoActual
+      ) {
+        return;
+      }
+
+
+      btn.disabled =
+        false;
+
+
+      btn.textContent =
+        "Guardar Proyecto de Aula";
+
+
+      secciones.style.display =
+        "none";
+
+
+      restaurarBotonGrupo(
+        botonGrupo,
+        "Registrar Proyecto de Aula"
+      );
+
+
+      alert(
+        "Error al consultar el proyecto: " +
+        (
+          err && err.message
+            ? err.message
+            : String(err)
+        )
+      );
+
+    })
+
+    .obtenerProyectoPorGrupo(
+      idGrupo
+    );
+}
+
+
+function agregarProyectoEquipo() {
+
+  const proyectos =
+    leerProyectosEquipo();
+
+
+  proyectos.push({
+
+    numeroProyecto:
+      proyectos.length + 1,
+
+    titulo:
+      "",
+
+    tipoProyecto:
+      "",
+
+    esPia:
+      false,
+
+    integracion:
+      "",
+
+    estudiantes:
+      []
+
+  });
+
+
+  renderizarProyectosEquipo(
+    proyectos
+  );
+}
+
+
+function leerProyectosEquipo() {
+
+  return Array.from(
+    document.querySelectorAll(
+      ".proyecto-equipo"
+    )
+  ).map(function(
+    proyecto,
+    indice
+  ) {
+
+    const titulo =
+      proyecto.querySelector(
+        ".txt-titulo-proyecto"
+      );
+
+    const tipoProyecto =
+      proyecto.querySelector(
+        ".sel-tipo-proyecto"
+      );
+
+    const integracion =
+      proyecto.querySelector(
+        ".txt-integracion"
+      );
+
+
+    return {
+
+      numeroProyecto:
+        indice + 1,
+
+      titulo:
+        titulo
+          ? titulo.value.trim()
+          : "",
+
+      tipoProyecto:
+        tipoProyecto
+          ? tipoProyecto.value
+          : "",
+
+      esPia:
+        Boolean(
+          tipoProyecto &&
+          tipoProyecto.value === "PIA"
+        ),
+
+      integracion:
+        integracion
+          ? integracion.value.trim()
+          : "",
+
+      estudiantes:
+        Array.from(
+          proyecto.querySelectorAll(
+            ".chk-estudiante:checked"
+          )
+        ).reduce(function(
+          estudiantes,
+          checkbox
+        ) {
+
+          const cedula =
+            String(
+              checkbox.value
+            ).trim();
+
+          if (
+            cedula &&
+            !estudiantes.some(function(
+              estudiante
+            ) {
+              return estudiante.cedula === cedula;
+            })
+          ) {
+            estudiantes.push({
+              cedula: cedula,
+              equipoNumero: indice + 1
+            });
+          }
+
+          return estudiantes;
+
+        }, [])
+
+    };
+
+  });
+}
+
+
+function renderizarProyectosEquipo(
+  proyectos
+) {
+
+  const contenedor =
+    document.getElementById(
+      "contenedorGruposEstudiantes"
+    );
+
+
+  const estudiantesUnicos = [];
+  const cedulasDisponibles = new Set();
+
+  (estudiantesDisponibles || []).forEach(function(
+    estudiante
+  ) {
+
+    const cedula =
+      String(
+        estudiante.identificacion ||
+        ""
+      ).trim();
+
+    if (
+      cedula &&
+      !cedulasDisponibles.has(cedula)
+    ) {
+      cedulasDisponibles.add(cedula);
+      estudiantesUnicos.push(estudiante);
+    }
+
+  });
+
+
+  const grupos =
+    (proyectos || [])
+      .map(function(
+        p,
+        indice
+      ) {
+
+        return {
+
+          numeroProyecto:
+            indice + 1,
+
+          titulo:
+            String(
+              p.titulo || ""
+            ),
+
+          esPia:
+            Boolean(
+              p.esPia
+            ),
+
+          tipoProyecto:
+            p.tipoProyecto === "PA" ||
+            p.tipoProyecto === "PIA"
+              ? p.tipoProyecto
+              : Object.prototype.hasOwnProperty.call(
+                  p,
+                  "esPia"
+                )
+                ? p.esPia
+                  ? "PIA"
+                  : "PA"
+                : "",
+
+          integracion:
+            String(p.integracion || ""),
+
+          estudiantes:
+            (p.estudiantes || [])
+              .map(function(e) {
+
+                return typeof e ===
+                  "string"
+                  ? String(e)
+                  : String(
+                      e.cedula || ""
+                    );
+
+              })
+              .filter(Boolean)
+
+        };
+
+      });
+
+
+  contenedor.innerHTML =
+    grupos
+      .map(function(
+        grupo,
+        indice
+      ) {
+
+        const numero =
+          indice + 1;
+
+
+        const seleccionados =
+          new Set(
+            grupo.estudiantes
+          );
+
+
+        const opciones =
+          estudiantesUnicos
+            .map(function(
+              estudiante
+            ) {
+
+              const cedula =
+                String(
+                  estudiante.identificacion ||
+                  ""
+                );
+
+
+              if (!cedula) {
+                return "";
+              }
+
+
+              const id =
+                `est_${numero}_${cedula}`
+                  .replace(
+                    /[^a-zA-Z0-9_-]/g,
+                    "_"
+                  );
+
+
+              return `
+                <div class="form-check">
+
+                  <input
+                    class="form-check-input chk-estudiante"
+                    type="checkbox"
+                    value="${escaparHtml(cedula)}"
+                    id="${escaparHtml(id)}"
+                    ${seleccionados.has(cedula) ? "checked" : ""}>
+
+                  <label
+                    class="form-check-label"
+                    for="${escaparHtml(id)}">
+
+                    ${escaparHtml(
+                      etiquetaEstudiante(
+                        estudiante
+                      )
+                    )}
+
+                  </label>
+
+                </div>
+              `;
+
+            })
+            .join("");
+
+
+        return `
+          <div
+            class="proyecto-equipo"
+            data-numero-proyecto="${numero}">
+
+            <div class="proyecto-equipo-header d-flex justify-content-between align-items-center">
+
+              <label class="form-label mb-0">
+                Título del proyecto del equipo ${numero}
+                <span class="required-asterisk">*</span>
+              </label>
+
+              <button
+                type="button"
+                class="btn btn-outline-danger btn-sm"
+                onclick="eliminarProyectoEquipo(${indice})">
+
+                Eliminar proyecto
+
+              </button>
+
+            </div>
+
+            <div class="mb-3">
+
+              <input
+                type="text"
+                class="form-control txt-titulo-proyecto"
+                value="${escaparHtml(grupo.titulo)}"
+                placeholder="Ej: Diseño de una máquina trituradora"
+                required>
+
+            </div>
+
+            <div>
+
+              <label class="form-label">
+                Integrantes del equipo
+                <span class="required-asterisk">*</span>
+              </label>
+
+              <div class="dropdown">
+
+                <button
+                  type="button"
+                  class="btn btn-outline-secondary selector-dropdown dropdown-toggle w-100 text-start"
+                  data-bs-toggle="dropdown"
+                  data-bs-auto-close="outside">
+
+                  <span class="texto-grupo">
+
+                    ${
+                      seleccionados.size
+                        ? `${seleccionados.size} estudiante${seleccionados.size === 1 ? "" : "s"} seleccionado${seleccionados.size === 1 ? "" : "s"}`
+                        : "Seleccionar estudiantes"
+                    }
+
+                  </span>
+
+                </button>
+
+                <div class="dropdown-menu w-100 multi-select-menu p-0">
+
+                  ${
+                    opciones ||
+                    '<span class="dropdown-item-text text-muted">No hay estudiantes disponibles</span>'
+                  }
+
+                </div>
+
+              </div>
+
+              <div class="mt-3">
+
+                <label
+                  class="form-label"
+                  for="tipo_proyecto_${numero}">
+                  ¿Es un Proyecto de Aula (PA) o un Proyecto Integrador de Aula (PIA)?
+                  <span class="required-asterisk">*</span>
+                </label>
+
+                <select
+                  id="tipo_proyecto_${numero}"
+                  class="form-select sel-tipo-proyecto"
+                  required>
+
+                  <option value="">-- Seleccionar tipo de proyecto --</option>
+                  <option value="PA" ${grupo.tipoProyecto === "PA" ? "selected" : ""}>PA</option>
+                  <option value="PIA" ${grupo.tipoProyecto === "PIA" ? "selected" : ""}>PIA</option>
+
+                </select>
+
+              </div>
+
+              <div
+                class="row g-2 mt-1 pia-integracion-row"
+                ${grupo.esPia ? "" : "style=\"display:none;\""}>
+
+                <div class="col-12">
+
+                  <label class="form-label" for="integracion_${numero}">
+                    Ingrese el código y nombre del curso, o el nombre de la estrategia académica con la que se integra
+                    <span class="required-asterisk">*</span>
+                  </label>
+
+                  <input
+                    type="text"
+                    id="integracion_${numero}"
+                    class="form-control txt-integracion"
+                    value="${escaparHtml(grupo.integracion || "")}"
+                    placeholder="Ej: ME0017 - Diseño Mecánico 1 o Semillero de Investigación">
+
+                </div>
+
+              </div>
+
+            </div>
+
+          </div>
+        `;
+
+      })
+      .join("");
+
+
+  contenedor
+    .querySelectorAll(
+      ".proyecto-equipo"
+    )
+    .forEach(function(
+      proyecto
+    ) {
+
+      proyecto
+        .querySelector(
+          ".multi-select-menu"
+        )
+        .addEventListener(
+          "change",
+          function() {
+
+            actualizarTextoProyecto(
+              proyecto
+            );
+
+            if (proyecto.querySelector(".chk-estudiante:checked")) {
+              limpiarErrorValidacion(
+                proyecto.querySelector(".dropdown")
+              );
+            }
+
+            actualizarDisponibilidadEstudiantes();
+
+          }
+        );
+
+      const tipoProyecto =
+        proyecto.querySelector(
+          ".sel-tipo-proyecto"
+        );
+
+      if (tipoProyecto) {
+        tipoProyecto.addEventListener(
+          "change",
+          function() {
+            const detalle =
+              proyecto.querySelector(
+                ".pia-integracion-row"
+              );
+
+            if (!detalle) return;
+
+            detalle.style.display =
+              tipoProyecto.value === "PIA"
+                ? ""
+                : "none";
+
+            detalle
+              .querySelectorAll("input")
+              .forEach(function(input) {
+                input.required =
+                  tipoProyecto.value === "PIA";
+              });
+
+            if (tipoProyecto.value) {
+              limpiarErrorValidacion(tipoProyecto);
+            }
+          }
+        );
+
+        const tituloProyecto = proyecto.querySelector(
+          ".txt-titulo-proyecto"
+        );
+
+        if (tituloProyecto) {
+          tituloProyecto.addEventListener(
+            "input",
+            function() {
+              if (tituloProyecto.value.trim()) {
+                limpiarErrorValidacion(tituloProyecto);
+              }
+            }
+          );
+        }
+
+        const integracion = proyecto.querySelector(
+          ".txt-integracion"
+        );
+
+        if (integracion) {
+          integracion.addEventListener(
+            "input",
+            function() {
+              if (integracion.value.trim()) {
+                limpiarErrorValidacion(integracion);
+              }
+            }
+          );
+        }
+
+        tipoProyecto.dispatchEvent(
+          new Event("change")
+        );
+      }
+
+    });
+
+
+  actualizarDisponibilidadEstudiantes();
+}
+
+
+function eliminarProyectoEquipo(
+  indice
+) {
+
+  const proyectos =
+    leerProyectosEquipo();
+
+
+  proyectos.splice(
+    indice,
+    1
+  );
+
+
+  renderizarProyectosEquipo(
+    proyectos
+  );
+}
+
+
+function limpiarErroresValidacionFormulario() {
+
+  document
+    .querySelectorAll(".campo-con-error")
+    .forEach(function(control) {
+      control.classList.remove("campo-con-error");
+      control.removeAttribute("aria-invalid");
+    });
+
+  document
+    .querySelectorAll(".mensaje-validacion")
+    .forEach(function(mensaje) {
+      mensaje.remove();
+    });
+}
+
+
+function enviarFormulario(e) {
+
+  e.preventDefault();
+
+  limpiarErroresValidacionFormulario();
+
+
+  if (!cursoSeleccionado) {
+
+    mostrarErrorValidacion(
+      document.getElementById("mensajeEstado"),
+      "Debe seleccionar un curso antes de guardar el proyecto."
+    );
+
+    return;
+  }
+
+
+  const titulo =
+    document.getElementById(
+      "txtTitulo"
+    ).value.trim();
+
+
+  if (!titulo) {
+
+    mostrarErrorValidacion(
+      document.getElementById("txtTitulo"),
+      "Debe ingresar el título general del Proyecto de Aula."
+    );
+
+    return;
+  }
+
+
+  const enunciado =
+    document.getElementById("txtEnunciado").value.trim();
+
+
+  if (!enunciado) {
+
+    mostrarErrorValidacion(
+      document.getElementById("txtEnunciado"),
+      "Debe ingresar el enunciado o descripción."
+    );
+
+    return;
+  }
+
+
+  const irasCatalogo =
+    curriculoSeleccionado &&
+    Array.isArray(
+      curriculoSeleccionado.iras
+    )
+      ? curriculoSeleccionado.iras
+      : [];
+
+
+  const listaIras =
+    irasCatalogo.length
+      ? obtenerValoresSeleccionados(
+          "ira"
+        ).concat(
+          irasManuales
+            .map(function(ira) {
+              return String(ira).trim();
+            })
+            .filter(Boolean)
+        )
+      : irasManuales
+          .map(function(ira) {
+
+            return String(
+              ira
+            ).trim();
+
+          })
+          .filter(Boolean);
+
+
+  if (!listaIras.length) {
+
+    mostrarErrorValidacion(
+      irasCatalogo.length
+        ? document.getElementById("contenedorIras")
+        : document.getElementById("contenedorIrasManuales"),
+      "Debe seleccionar o registrar al menos un Indicador de Resultado de Aprendizaje (IRA)."
+    );
+
+    return;
+  }
+
+
+  const listaEvidenciasProducto =
+    obtenerValoresSeleccionados(
+      "evidenciaProducto"
+    );
+
+  const listaEvidenciasDesempeno =
+    obtenerValoresSeleccionados(
+      "evidenciaDesempeno"
+    );
+
+  const modalidadMuestra =
+    document.getElementById(
+      "selModalidadMuestra"
+    ).value;
+
+  const listaLineasInvest =
+    obtenerValoresSeleccionados(
+      "linea"
+    );
+
+
+  if (!listaEvidenciasProducto.length) {
+    mostrarErrorValidacion(
+      document.getElementById("contenedorEvidenciasProducto"),
+      "Debe seleccionar al menos una evidencia de producto."
+    );
+
+    return;
+  }
+
+  if (!listaEvidenciasDesempeno.length) {
+    mostrarErrorValidacion(
+      document.getElementById("contenedorEvidenciasDesempeno"),
+      "Debe seleccionar al menos una evidencia de desempeño."
+    );
+
+    return;
+  }
+
+  if (!modalidadMuestra) {
+    mostrarErrorValidacion(
+      document.getElementById("selModalidadMuestra"),
+      "Debe seleccionar una modalidad de muestra."
+    );
+
+    return;
+  }
+
+  if (!listaLineasInvest.length) {
+
+    mostrarErrorValidacion(
+      document.getElementById("contenedorLineas"),
+      "Debe seleccionar al menos una línea de investigación."
+    );
+
+    return;
+  }
+
+
+  const proyectos =
+    leerProyectosEquipo();
+
+
+  if (!proyectos.length) {
+
+    mostrarErrorValidacion(
+      document.getElementById("contenedorGruposEstudiantes"),
+      "Debe existir al menos un proyecto específico de equipo."
+    );
+
+    return;
+  }
+
+
+  const listaProyectos =
+    [];
+
+
+  for (
+    let i = 0;
+    i < proyectos.length;
+    i++
+  ) {
+
+    const numero =
+      i + 1;
+
+    const tipoProyecto =
+      String(
+        proyectos[i].tipoProyecto ||
+        ""
+      ).trim();
+
+    if (
+      tipoProyecto !== "PA" &&
+      tipoProyecto !== "PIA"
+    ) {
+      mostrarErrorValidacion(
+        document.querySelectorAll(".proyecto-equipo")[i]
+          .querySelector(".sel-tipo-proyecto"),
+        "Debe seleccionar si el Proyecto " +
+        numero +
+        " es PA o PIA."
+      );
+
+      return;
+    }
+
+
+    const tituloProyecto =
+      String(
+        proyectos[i].titulo ||
+        ""
+      ).trim();
+
+
+    if (!tituloProyecto) {
+
+      mostrarErrorValidacion(
+        document.querySelectorAll(".proyecto-equipo")[i]
+          .querySelector(".txt-titulo-proyecto"),
+        "Debe ingresar el título del proyecto específico del Proyecto " +
+        numero +
+        "."
+      );
+
+      return;
+    }
+
+
+    if (
+      !proyectos[i].estudiantes.length
+    ) {
+
+      mostrarErrorValidacion(
+        document.querySelectorAll(".proyecto-equipo")[i]
+          .querySelector(".dropdown"),
+        "Debe asignar al menos un estudiante al Proyecto " +
+        numero +
+        "."
+      );
+
+      return;
+    }
+
+    if (proyectos[i].esPia) {
+      if (
+        !proyectos[i].integracion
+      ) {
+        mostrarErrorValidacion(
+          document.querySelectorAll(".proyecto-equipo")[i]
+            .querySelector(".txt-integracion"),
+          "Debe indicar el código y el nombre del curso o estrategia con la que se integra el Proyecto " +
+          numero +
+          "."
+        );
+
+        return;
+      }
+    }
+
+
+    const estudiantes =
+      [];
+
+
+    proyectos[i]
+      .estudiantes
+      .forEach(function(e) {
+
+        const cedula =
+          String(
+            e.cedula ||
+            ""
+          ).trim();
+
+
+        if (!cedula) {
+          return;
+        }
+
+
+        estudiantes.push({
+
+          cedula:
+            cedula,
+
+          equipoNumero:
+            numero
+
+        });
+
+      });
+
+    listaProyectos.push({
+
+      numeroProyecto:
+        numero,
+
+      tipoProyecto:
+        tipoProyecto,
+
+      titulo:
+        tituloProyecto,
+
+      esPia:
+        proyectos[i].esPia,
+
+      integracion:
+        proyectos[i].esPia
+          ? proyectos[i].integracion
+          : "",
+
+      estudiantes:
+        estudiantes
+
+    });
+
+  }
+
+
+  const payload = {
+
+    idGrupo:
+      cursoSeleccionado.idGrupo,
+
+    autorizacionDatos:
+      document.getElementById(
+        "chkAutorizacionDatos"
+      ).checked,
+
+    titulo:
+      titulo,
+
+    enunciado:
+      enunciado,
+
+    listaIras:
+      listaIras,
+
+    listaEvidenciasProducto:
+      listaEvidenciasProducto,
+
+    listaEvidenciasDesempeno:
+      listaEvidenciasDesempeno,
+
+    ModalidadMuestra:
+      modalidadMuestra,
+
+    listaLineasInvest:
+      listaLineasInvest,
+
+    listaProyectos:
+      listaProyectos
+
+  };
+
+
+  if (!payload.autorizacionDatos) {
+
+    mostrarErrorValidacion(
+      document.getElementById("chkAutorizacionDatos"),
+      "Debe autorizar el tratamiento de los datos personales."
+    );
+
+    return;
+  }
+
+
+  const btn =
+    document.getElementById(
+      "btnGuardar"
+    );
+
+
+  btn.disabled =
+    true;
+
+  btn.textContent =
+    "Guardando Proyecto...";
+
+
+  google.script.run
+
+    .withSuccessHandler(
+      alCompletarRespuesta
+    )
+
+    .withFailureHandler(
+      alOcurrirError
+    )
+
+    .guardarProyectoAula(
+      payload
+    );
+}
+
+
+</script>
+
+</body>
+</html>

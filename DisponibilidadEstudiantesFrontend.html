@@ -1,0 +1,109 @@
+<script>
+
+function actualizarTextoProyecto(
+  proyecto
+) {
+
+  const cantidad =
+    proyecto.querySelectorAll(
+      ".chk-estudiante:checked"
+    ).length;
+
+
+  const span =
+    proyecto.querySelector(
+      ".texto-grupo"
+    );
+
+
+  if (!span) return;
+
+
+  span.textContent =
+    cantidad
+      ? `${cantidad} estudiante${cantidad === 1 ? "" : "s"} seleccionado${cantidad === 1 ? "" : "s"}`
+      : "Seleccionar estudiantes";
+}
+
+
+function actualizarDisponibilidadEstudiantes() {
+
+  const proyectos =
+    document.querySelectorAll(
+      ".proyecto-equipo"
+    );
+
+
+  const asignados =
+    new Set();
+
+
+  proyectos.forEach(function(
+    proyecto
+  ) {
+
+    proyecto
+      .querySelectorAll(
+        ".chk-estudiante:checked"
+      )
+      .forEach(function(
+        checkbox
+      ) {
+
+        asignados.add(
+          String(
+            checkbox.value
+          )
+        );
+
+      });
+
+  });
+
+
+  proyectos.forEach(function(
+    proyecto
+  ) {
+
+    const propios =
+      new Set(
+        Array.from(
+          proyecto.querySelectorAll(
+            ".chk-estudiante:checked"
+          )
+        ).map(function(
+          checkbox
+        ) {
+
+          return String(
+            checkbox.value
+          );
+
+        })
+      );
+
+
+    proyecto
+      .querySelectorAll(
+        ".chk-estudiante"
+      )
+      .forEach(function(
+        checkbox
+      ) {
+
+        const cedula =
+          String(
+            checkbox.value
+          );
+
+
+        checkbox.disabled =
+          asignados.has(cedula) &&
+          !propios.has(cedula);
+
+      });
+
+  });
+}
+
+</script>

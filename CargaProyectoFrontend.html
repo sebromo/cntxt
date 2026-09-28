@@ -1,0 +1,308 @@
+<script>
+
+function cargarIrasGuardadas(
+  valores
+) {
+
+  const contenedor =
+    document.getElementById(
+      "contenedorIras"
+    );
+
+
+  const manuales =
+    document.getElementById(
+      "contenedorIrasManuales"
+    );
+
+
+  const iras =
+    curriculoSeleccionado &&
+    Array.isArray(
+      curriculoSeleccionado.iras
+    )
+      ? curriculoSeleccionado.iras
+      : [];
+
+
+  if (!iras.length) {
+
+    contenedor.innerHTML =
+      "";
+
+
+    manuales.style.display =
+      "block";
+
+
+    irasManuales =
+      (valores || [])
+        .map(String)
+        .filter(function(v) {
+
+          return v.trim() !== "";
+
+        });
+
+
+    renderizarIrasManuales();
+
+
+    return;
+  }
+
+
+  manuales.style.display =
+    "none";
+
+  const idsCatalogo =
+    new Set(
+      iras.map(function(ira) {
+        return String(ira.id);
+      })
+    );
+
+  irasManuales =
+    (valores || [])
+      .map(String)
+      .filter(function(valor) {
+        return (
+          valor.trim() !== "" &&
+          !idsCatalogo.has(valor)
+        );
+      });
+
+
+  construirDesplegableMultiple(
+    contenedor,
+    "ira",
+    "Seleccionar indicadores IRA",
+    iras.map(function(ira) {
+
+      return {
+        value: ira.id,
+        label: ira.indicador
+      };
+
+    })
+  );
+
+
+  establecerValoresSeleccionados(
+    "ira",
+    valores
+  );
+
+  if (irasManuales.length) {
+    manuales.style.display =
+      "block";
+
+    renderizarIrasManuales();
+  }
+}
+
+
+function cargarProyectosGuardados(
+  proyectosGuardados
+) {
+
+  const proyectos =
+    (proyectosGuardados || [])
+      .map(function(p, indice) {
+
+        return {
+
+          numeroProyecto:
+            Number(
+              p.numeroProyecto
+            ) ||
+            indice + 1,
+
+          titulo:
+            String(
+              p.titulo || ""
+            ),
+
+          esPia:
+            p.esPia === true,
+
+          tipoProyecto:
+            p.esPia === true
+              ? "PIA"
+              : "PA",
+
+          integracion:
+            String(p.integracion || ""),
+
+          estudiantes:
+            (p.estudiantes || [])
+              .map(function(e) {
+
+                if (
+                  typeof e ===
+                  "string"
+                ) {
+
+                  return {
+                    cedula:
+                      String(e),
+
+                    equipoNumero:
+                      indice + 1
+                  };
+                }
+
+
+                return {
+
+                  cedula:
+                    String(
+                      e.cedula || ""
+                    ),
+
+                  equipoNumero:
+                    Number(
+                      e.equipoNumero
+                    ) ||
+                    indice + 1
+
+                };
+
+              })
+              .filter(function(e) {
+
+                return e.cedula !== "";
+
+              })
+
+        };
+
+      })
+      .sort(function(a, b) {
+
+        return (
+          a.numeroProyecto -
+          b.numeroProyecto
+        );
+
+      });
+
+
+  renderizarProyectosEquipo(
+    proyectos.length
+      ? proyectos
+      : [
+          {
+            numeroProyecto: 1,
+            titulo: "",
+            tipoProyecto: "",
+            esPia: false,
+            integracion: "",
+            estudiantes: []
+          }
+        ]
+  );
+}
+
+
+function alCompletarRespuesta(
+  res
+) {
+
+  const btn = document.getElementById("btnGuardar");
+  const mensaje = document.getElementById("mensajeEstado");
+
+  btn.disabled = false;
+
+  if (!res || res.status !== "SUCCESS") {
+    btn.textContent = "Guardar Proyecto de Aula";
+    mensaje.innerHTML = `
+      <div class="alert alert-danger">
+        ❌ Error:
+        ${escaparHtml(
+          res && res.message
+            ? res.message
+            : "Ocurrió un error desconocido."
+        )}
+      </div>
+    `;
+    return;
+  }
+
+  mensaje.innerHTML = `
+    <div class="alert alert-success">
+      ✅ ¡Proyecto ${
+        res.actualizado ? "actualizado" : "guardado"
+      } con éxito!
+      ID: <strong>${escaparHtml(res.idProyectoAula)}</strong>
+    </div>
+  `;
+
+  limpiarErroresValidacionFormulario();
+  document.getElementById("formProyecto").reset();
+  document.getElementById("seccionesFormulario").style.display = "none";
+
+  restaurarBotonGrupo(
+    obtenerBotonGrupo(
+      cursoSeleccionado ? cursoSeleccionado.idGrupo : ""
+    ),
+    "Registrar Proyecto de Aula"
+  );
+
+  cursoSeleccionado = null;
+  curriculoSeleccionado = null;
+  estudiantesDisponibles = [];
+  irasManuales = [];
+  btn.textContent = "Guardar Proyecto de Aula";
+
+  window.scrollTo({
+    top: 0,
+    behavior: "smooth"
+  });
+}
+
+
+function limpiarFormularioParaNuevoGrupo() {
+
+  limpiarErroresValidacionFormulario();
+
+  curriculoSeleccionado = null;
+  irasManuales = [];
+
+  document.getElementById("formProyecto").reset();
+  document.getElementById("btnGuardar").textContent = "Guardar Proyecto de Aula";
+  establecerEstadoCurso("Listo para diligenciar");
+  establecerDetalleCurso("");
+  document.getElementById("mensajeEstado").innerHTML = "";
+  document.getElementById("contenedorGruposEstudiantes").innerHTML = "";
+  document.getElementById("listaIrasManuales").innerHTML = "";
+  document.getElementById("txtIraManual").value = "";
+  document.getElementById("contenedorIras").innerHTML = "";
+  document.getElementById("contenedorIrasManuales").style.display = "none";
+
+  [
+    ["contenedorEvidenciasProducto", "Seleccionar evidencias de producto"],
+    ["contenedorEvidenciasDesempeno", "Seleccionar evidencias de desempeño"],
+    ["contenedorLineas", "Seleccionar líneas de investigación"]
+  ].forEach(function(item) {
+    const contenedor = document.getElementById(item[0]);
+
+    if (!contenedor) return;
+
+    contenedor.querySelectorAll("input:checked").forEach(function(checkbox) {
+      checkbox.checked = false;
+    });
+
+    actualizarTextoDesplegable(contenedor, item[1]);
+  });
+
+  const modalidadMuestra =
+    document.getElementById("selModalidadMuestra");
+
+  if (modalidadMuestra) {
+    modalidadMuestra.value = "";
+    modalidadMuestra.classList.remove("has-value");
+  }
+}
+
+</script>
