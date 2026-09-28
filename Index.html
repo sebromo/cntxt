@@ -659,6 +659,26 @@
               </option>
 
             </select>
+
+            <div
+              id="contenedorDetalleModalidad"
+              class="mt-3"
+              style="display:none;">
+
+              <label
+                for="txtDetalleModalidad"
+                class="form-label">
+                Información adicional de la modalidad
+              </label>
+
+              <textarea
+                id="txtDetalleModalidad"
+                class="form-control"
+                rows="3"
+                maxlength="2000"
+                placeholder="Ingrese la información adicional"></textarea>
+
+            </div>
           </div>
 
           <div class="col-md-6">
@@ -981,12 +1001,9 @@ function poblarDesplegablesEstaticos() {
   modalidadMuestra.innerHTML =
     '<option value="">Seleccionar modalidad de muestra</option>';
 
-  modalidadMuestra.addEventListener("change", function() {
-    modalidadMuestra.classList.toggle(
-      "has-value",
-      Boolean(modalidadMuestra.value)
-    );
-  });
+  modalidadMuestra.onchange = function() {
+    actualizarDetalleModalidadMuestra();
+  };
 
   (DB_ESTATICA.ModalidadesMuestra || [])
     .forEach(function(opcion) {
@@ -997,6 +1014,65 @@ function poblarDesplegablesEstaticos() {
     });
 
   modalidadMuestra.classList.remove("has-value");
+}
+
+
+function actualizarDetalleModalidadMuestra(
+  valorInicial
+) {
+
+  const modalidad =
+    document.getElementById("selModalidadMuestra");
+
+  const contenedor =
+    document.getElementById("contenedorDetalleModalidad");
+
+  const detalle =
+    document.getElementById("txtDetalleModalidad");
+
+  if (!modalidad || !contenedor || !detalle) return;
+
+  const opcion =
+    modalidad.options[modalidad.selectedIndex];
+
+  const texto = String(
+    opcion ? opcion.textContent : ""
+  ).toLowerCase();
+
+  if (!modalidad.value) {
+    modalidad.classList.remove("has-value");
+    contenedor.style.display = "none";
+    detalle.required = false;
+    detalle.value = "";
+    return;
+  }
+
+  modalidad.classList.add("has-value");
+  contenedor.style.display = "block";
+  detalle.required =
+    texto.indexOf("muestra publica") === -1 &&
+    texto.indexOf("muestra pública") === -1;
+
+  if (valorInicial !== undefined) {
+    detalle.value = String(valorInicial || "");
+  }
+
+  if (
+    texto.indexOf("muestra publica") !== -1 ||
+    texto.indexOf("muestra pública") !== -1
+  ) {
+    detalle.placeholder =
+      "Dispositivo - Cantidad - Función, o NA";
+  } else if (texto.indexOf("aula abierta") !== -1) {
+    detalle.placeholder =
+      "Fecha - Bloque - Aula - Enlace si es remoto";
+  } else if (texto.indexOf("extern") !== -1) {
+    detalle.placeholder =
+      "Fecha - Lugar - Hora";
+  } else {
+    detalle.placeholder =
+      "Ingrese la información adicional";
+  }
 }
 
 
@@ -1738,6 +1814,10 @@ function cargarProyectoExistente(
           )
         );
 
+        actualizarDetalleModalidadMuestra(
+          p.detalleModalidadMuestra || ""
+        );
+
         establecerValoresSeleccionados(
           "linea",
           Array.isArray(p.listaLineasInvest)
@@ -1900,6 +1980,22 @@ function agregarProyectoEquipo() {
 }
 
 
+function normalizarIntegraciones(valores) {
+
+  if (!Array.isArray(valores)) return [];
+
+  return valores
+    .flatMap(function(valor) {
+      return String(valor || "")
+        .split(/\s+\|\s+/)
+        .map(function(item) {
+          return item.trim();
+        });
+    })
+    .filter(Boolean);
+}
+
+
 function leerProyectosEquipo() {
 
   return Array.from(
@@ -1926,6 +2022,37 @@ function leerProyectosEquipo() {
         ".txt-integracion"
       );
 
+    const integracionesSeleccionadas =
+      proyecto.querySelector(
+        ".integraciones-seleccionadas"
+      );
+
+    let integraciones = [];
+
+    try {
+      integraciones =
+        integracionesSeleccionadas &&
+        integracionesSeleccionadas.dataset.integraciones
+          ? JSON.parse(
+              integracionesSeleccionadas.dataset.integraciones
+            )
+          : [];
+    } catch (error) {
+      integraciones = [];
+    }
+
+    integraciones = normalizarIntegraciones(integraciones);
+
+    if (!integraciones.length) {
+      const textoIntegracion =
+        integracion
+          ? integracion.value.trim()
+          : "";
+
+      integraciones = textoIntegracion
+        ? [textoIntegracion]
+        : [];
+    }
 
     return {
 
@@ -1949,9 +2076,10 @@ function leerProyectosEquipo() {
         ),
 
       integracion:
-        integracion
-          ? integracion.value.trim()
-          : "",
+        integraciones.join(" | "),
+
+      integraciones:
+        integraciones,
 
       estudiantes:
         Array.from(
@@ -1989,6 +2117,76 @@ function leerProyectosEquipo() {
     };
 
   });
+}
+
+
+function actualizarIntegracionesSeleccionadas(
+  proyecto
+) {
+
+  const contenedor =
+    proyecto.querySelector(
+      ".integraciones-seleccionadas"
+    );
+
+  if (!contenedor) return;
+
+  let integraciones = [];
+
+  try {
+    integraciones =
+      contenedor.dataset.integraciones
+        ? JSON.parse(
+            contenedor.dataset.integraciones
+          )
+        : [];
+  } catch (error) {
+    integraciones = [];
+  }
+
+  contenedor.innerHTML =
+    integraciones
+      .map(function(integracion, indice) {
+        return `
+          <span class="badge text-bg-light border">
+            ${escaparHtml(integracion)}
+            <button
+              type="button"
+              class="btn btn-sm p-0 ms-1 btn-quitar-integracion"
+              data-indice="${indice}"
+              aria-label="Quitar integración">
+              &times;
+            </button>
+          </span>
+        `;
+      })
+      .join("");
+
+  contenedor
+    .querySelectorAll(
+      ".btn-quitar-integracion"
+    )
+    .forEach(function(boton) {
+      boton.addEventListener(
+        "click",
+        function() {
+          const indice =
+            Number(boton.dataset.indice);
+
+          integraciones.splice(
+            indice,
+            1
+          );
+
+          contenedor.dataset.integraciones =
+            JSON.stringify(integraciones);
+
+          actualizarIntegracionesSeleccionadas(
+            proyecto
+          );
+        }
+      );
+    });
 }
 
 
@@ -2064,6 +2262,13 @@ function renderizarProyectosEquipo(
           integracion:
             String(p.integracion || ""),
 
+          integraciones:
+            Array.isArray(p.integraciones)
+              ? p.integraciones
+              : p.integracion
+                ? [String(p.integracion)]
+                : [],
+
           estudiantes:
             (p.estudiantes || [])
               .map(function(e) {
@@ -2082,6 +2287,16 @@ function renderizarProyectosEquipo(
 
       });
 
+
+  integraciones = normalizarIntegraciones(integraciones);
+  contenedor.dataset.integraciones =
+    JSON.stringify(integraciones);
+
+  contenedor.classList.add(
+    "d-flex",
+    "flex-wrap",
+    "gap-1"
+  );
 
   contenedor.innerHTML =
     grupos
@@ -2264,8 +2479,22 @@ function renderizarProyectosEquipo(
                     type="text"
                     id="integracion_${numero}"
                     class="form-control txt-integracion"
-                    value="${escaparHtml(grupo.integracion || "")}"
-                    placeholder="Ej: ME0017 - Diseño Mecánico 1 o Semillero de Investigación">
+                    placeholder="Código o nombre del curso">
+
+                  <button
+                    type="button"
+                    class="btn btn-outline-primary mt-2 btn-buscar-integracion">
+                    Buscar curso
+                  </button>
+
+                  <div
+                    class="mt-2 integraciones-seleccionadas"
+                    data-integraciones="${escaparHtml(JSON.stringify(grupo.integraciones || []))}">
+                  </div>
+
+                  <div
+                    class="mt-2 resultados-integracion"
+                    aria-live="polite"></div>
 
                 </div>
 
@@ -2287,6 +2516,10 @@ function renderizarProyectosEquipo(
     .forEach(function(
       proyecto
     ) {
+
+      actualizarIntegracionesSeleccionadas(
+        proyecto
+      );
 
       proyecto
         .querySelector(
@@ -2365,6 +2598,132 @@ function renderizarProyectosEquipo(
         );
 
         if (integracion) {
+          const botonBuscarIntegracion =
+            proyecto.querySelector(
+              ".btn-buscar-integracion"
+            );
+
+          const resultadosIntegracion =
+            proyecto.querySelector(
+              ".resultados-integracion"
+            );
+
+          botonBuscarIntegracion.addEventListener(
+            "click",
+            function() {
+              const criterio =
+                integracion.value.trim();
+
+              if (!criterio) {
+                resultadosIntegracion.textContent =
+                  "Escriba un código o nombre de curso.";
+                return;
+              }
+
+              botonBuscarIntegracion.disabled =
+                true;
+              botonBuscarIntegracion.textContent =
+                "Buscando...";
+              resultadosIntegracion.textContent =
+                "Consultando cursos...";
+
+              google.script.run
+                .withSuccessHandler(function(res) {
+                  botonBuscarIntegracion.disabled =
+                    false;
+                  botonBuscarIntegracion.textContent =
+                    "Buscar curso";
+                  resultadosIntegracion.innerHTML =
+                    "";
+
+                  if (
+                    !res ||
+                    res.status !== "SUCCESS" ||
+                    !Array.isArray(res.cursos) ||
+                    !res.cursos.length
+                  ) {
+                    resultadosIntegracion.textContent =
+                      "No se encontraron cursos con ese criterio.";
+                    return;
+                  }
+
+                  res.cursos.forEach(function(curso) {
+                    const opcion =
+                      document.createElement("button");
+
+                    opcion.type = "button";
+                    opcion.className =
+                      "btn btn-outline-secondary btn-sm w-100 text-start mb-1";
+                    opcion.textContent =
+                      [
+                        curso.codigoCurso,
+                        "Grupo " + curso.numeroGrupo,
+                        curso.nombreDocente
+                      ]
+                        .filter(Boolean)
+                        .join(" - ");
+
+                    opcion.addEventListener(
+                      "click",
+                      function() {
+                        const seleccion =
+                          resultadosIntegracion
+                            .parentElement
+                            .querySelector(
+                              ".integraciones-seleccionadas"
+                            );
+
+                        const integraciones =
+                          JSON.parse(
+                            seleccion.dataset.integraciones ||
+                            "[]"
+                          );
+
+                        const valor =
+                          [
+                            curso.codigoCurso,
+                            "Grupo " + curso.numeroGrupo,
+                            curso.nombreDocente
+                          ]
+                            .filter(Boolean)
+                            .join(" - ");
+
+                        if (!integraciones.includes(valor)) {
+                          integraciones.push(valor);
+                        }
+
+                        seleccion.dataset.integraciones =
+                          JSON.stringify(integraciones);
+                        actualizarIntegracionesSeleccionadas(
+                          proyecto
+                        );
+                        integracion.value = "";
+                        resultadosIntegracion.innerHTML =
+                          "";
+                      }
+                    );
+
+                    resultadosIntegracion.appendChild(
+                      opcion
+                    );
+                  });
+                })
+                .withFailureHandler(function(error) {
+                  botonBuscarIntegracion.disabled =
+                    false;
+                  botonBuscarIntegracion.textContent =
+                    "Buscar curso";
+                  resultadosIntegracion.textContent =
+                    error && error.message
+                      ? error.message
+                      : "No fue posible consultar los cursos.";
+                })
+                .buscarCursosIntegracion(
+                  criterio
+                );
+            }
+          );
+
           integracion.addEventListener(
             "input",
             function() {
@@ -2533,6 +2892,11 @@ function enviarFormulario(e) {
       "selModalidadMuestra"
     ).value;
 
+  const detalleModalidadMuestra =
+    document.getElementById(
+      "txtDetalleModalidad"
+    ).value.trim();
+
   const listaLineasInvest =
     obtenerValoresSeleccionados(
       "linea"
@@ -2665,7 +3029,8 @@ function enviarFormulario(e) {
 
     if (proyectos[i].esPia) {
       if (
-        !proyectos[i].integracion
+        !Array.isArray(proyectos[i].integraciones) ||
+        !proyectos[i].integraciones.length
       ) {
         mostrarErrorValidacion(
           document.querySelectorAll(".proyecto-equipo")[i]
@@ -2728,8 +3093,13 @@ function enviarFormulario(e) {
 
       integracion:
         proyectos[i].esPia
-          ? proyectos[i].integracion
+          ? proyectos[i].integraciones.join(" | ")
           : "",
+
+      integraciones:
+        proyectos[i].esPia
+          ? proyectos[i].integraciones
+          : [],
 
       estudiantes:
         estudiantes
@@ -2766,6 +3136,9 @@ function enviarFormulario(e) {
 
     ModalidadMuestra:
       modalidadMuestra,
+
+    detalleModalidadMuestra:
+      detalleModalidadMuestra,
 
     listaLineasInvest:
       listaLineasInvest,

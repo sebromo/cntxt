@@ -32,13 +32,6 @@ function obtenerDatosEstaticos() {
   // 2. PROYECTO GOOGLE CLOUD / FIRESTORE
   // ==========================================================
 
-  /*
-  * GCP_PROJECT_ID contiene actualmente el ID del
-   * proyecto de Google Cloud donde también está Firestore.
-   *
-  * Se utiliza el proyecto de Google Cloud donde reside Firestore.
-   */
-
   var projectId =
     GCP_PROJECT_ID;
 
@@ -114,8 +107,7 @@ function obtenerDatosEstaticos() {
     throw new Error(
       "Error al consultar los catálogos en Firestore. " +
       "HTTP " +
-      codigo +
-      ": " +
+      codigo + ": " +
       respuesta.getContentText()
     );
 
@@ -138,11 +130,6 @@ function obtenerDatosEstaticos() {
 
   // ==========================================================
   // 8. FIRESTORE → JAVASCRIPT
-  //
-  // Utilizamos la misma función global que ya existe:
-  //
-  // convertirValorFirestore_()
-  //
   // ==========================================================
 
   var datos =
@@ -205,9 +192,6 @@ function obtenerDatosEstaticos() {
 
   // ==========================================================
   // 10. RESULTADO PARA EL FRONTEND
-  //
-  // Se conserva EXACTAMENTE el contrato que ya esperaba
-  // el frontend.
   // ==========================================================
 
   var resultado = {
@@ -2097,6 +2081,204 @@ function consultarGruposDocente_(correo) {
 }
 
 
+function buscarCursosIntegracion(
+  criterio
+) {
+
+  criterio =
+    String(criterio || "").trim();
+
+  if (!criterio) {
+    return {
+      status: "SUCCESS",
+      cursos: []
+    };
+  }
+
+  var resultados = [];
+  var vistos = {};
+
+  [
+    [
+      "codigoCursoFuncional",
+      criterio.toUpperCase()
+    ],
+    [
+      "curso.asignatura",
+      criterio
+    ]
+  ].forEach(function(busqueda) {
+
+    var grupos =
+      buscarGruposPorPrefijo_(
+        busqueda[0],
+        busqueda[1]
+      );
+
+    grupos.forEach(function(grupo) {
+
+      if (
+        grupo.idGrupo &&
+        !vistos[grupo.idGrupo] &&
+        resultados.length < 10
+      ) {
+        vistos[grupo.idGrupo] = true;
+        resultados.push(grupo);
+      }
+
+    });
+
+  });
+
+  return {
+    status: "SUCCESS",
+    cursos: resultados
+  };
+}
+
+
+function buscarGruposPorPrefijo_(
+  fieldPath,
+  criterio
+) {
+
+  var parentPeriodo =
+    "projects/" +
+    GCP_PROJECT_ID +
+    "/databases/(default)/documents/" +
+    "matriculas/" +
+    encodeURIComponent(
+      String(PERIODO_MATRICULAS)
+    );
+
+  var payload = {
+    structuredQuery: {
+      from: [
+        {
+          collectionId: "grupos"
+        }
+      ],
+      where: {
+        compositeFilter: {
+          op: "AND",
+          filters: [
+            {
+              fieldFilter: {
+                field: {
+                  fieldPath: fieldPath
+                },
+                op: "GREATER_THAN_OR_EQUAL",
+                value: {
+                  stringValue: criterio
+                }
+              }
+            },
+            {
+              fieldFilter: {
+                field: {
+                  fieldPath: fieldPath
+                },
+                op: "LESS_THAN",
+                value: {
+                  stringValue: criterio + "\uf8ff"
+                }
+              }
+            }
+          ]
+        }
+      },
+      orderBy: [
+        {
+          field: {
+            fieldPath: fieldPath
+          },
+          direction: "ASCENDING"
+        }
+      ],
+      limit: 10
+    }
+  };
+
+  var respuesta =
+    UrlFetchApp.fetch(
+      "https://firestore.googleapis.com/v1/" +
+      parentPeriodo +
+      ":runQuery",
+      {
+        method: "POST",
+        contentType: "application/json",
+        headers: {
+          Authorization:
+            "Bearer " +
+            ScriptApp.getOAuthToken()
+        },
+        payload: JSON.stringify(payload),
+        muteHttpExceptions: true
+      }
+    );
+
+  var codigo =
+    respuesta.getResponseCode();
+
+  if (codigo < 200 || codigo >= 300) {
+    throw new Error(
+      "Error al consultar cursos de integración. " +
+      "HTTP " +
+      codigo +
+      ": " +
+      respuesta.getContentText()
+    );
+  }
+
+  var resultados =
+    JSON.parse(
+      respuesta.getContentText() || "[]"
+    );
+
+  return resultados
+    .filter(function(resultado) {
+      return resultado && resultado.document;
+    })
+    .map(function(resultado) {
+
+      var datos =
+        convertirValorFirestore_({
+          mapValue: {
+            fields:
+              resultado.document.fields || {}
+          }
+        });
+
+      var docente = datos.docente || {};
+      var curso = datos.curso || {};
+
+      return {
+        idGrupo:
+          String(datos.idGrupo || "").trim(),
+        codigoCurso:
+          String(
+            datos.codigoCursoFuncional ||
+            curso.codigoInterno ||
+            ""
+          ).trim(),
+        nombreCurso:
+          String(curso.asignatura || "").trim(),
+        numeroGrupo:
+          String(datos.numeroGrupo || "").trim(),
+        nombreDocente:
+          [
+            docente.nombresDeDocente,
+            docente.apellidosDeDocente
+          ]
+            .filter(Boolean)
+            .join(" ")
+            .trim()
+      };
+
+    });
+}
+
+
 /**
  * ============================================================
  * DOCENTE + GRUPO
@@ -2452,12 +2634,22 @@ function guardarProyectoAula(payload) {
       var esPia =
         tipoProyecto === "PIA";
 
-      var integracion =
-        String(proyecto.integracion || "").trim();
+      var integraciones =
+        Array.isArray(proyecto.integraciones)
+          ? proyecto.integraciones
+              .map(function(valor) {
+                return String(valor || "").trim();
+              })
+              .filter(Boolean)
+          : String(proyecto.integracion || "").trim()
+            ? [
+                String(proyecto.integracion).trim()
+              ]
+            : [];
 
       if (
         esPia &&
-        !integracion
+        integraciones.length === 0
       ) {
         throw new Error(
           "Los proyectos integradores deben indicar el código y nombre del curso, o el nombre de la estrategia académica con la que se integran."
@@ -2528,8 +2720,11 @@ function guardarProyectoAula(payload) {
         tipo_proyecto: tipoProyecto,
         es_pia: esPia,
         integracion: esPia
-          ? integracion
+          ? integraciones.join(" | ")
           : "",
+        integraciones: esPia
+          ? integraciones
+          : [],
         estudiantes: estudiantes
       });
     });
@@ -2726,6 +2921,11 @@ function guardarProyectoAula(payload) {
 
       ModalidadMuestra:
         String(payload.ModalidadMuestra || "").trim(),
+
+      detalle_modalidad_muestra:
+        String(
+          payload.detalleModalidadMuestra || ""
+        ).trim(),
 
       listaLineasInvest:
         Array.isArray(payload.listaLineasInvest)
@@ -3079,6 +3279,11 @@ function obtenerProyectoPorGrupo(idGrupo) {
     ModalidadMuestra:
       String(datos.ModalidadMuestra || ""),
 
+    detalleModalidadMuestra:
+      String(
+        datos.detalle_modalidad_muestra || ""
+      ),
+
     listaLineasInvest:
       Array.isArray(datos.listaLineasInvest)
         ? datos.listaLineasInvest
@@ -3119,6 +3324,22 @@ function obtenerProyectoPorGrupo(idGrupo) {
                           .filter(Boolean)
                           .join(" - ")
                       : "",
+
+                integraciones:
+                  Array.isArray(
+                    proyecto.integraciones
+                  )
+                    ? proyecto.integraciones
+                        .map(function(valor) {
+                          return String(valor || "").trim();
+                        })
+                        .filter(Boolean)
+                    : typeof proyecto.integracion === "string" &&
+                      proyecto.integracion.trim()
+                      ? [
+                          proyecto.integracion.trim()
+                        ]
+                      : [],
 
                 estudiantes:
                   Array.isArray(
