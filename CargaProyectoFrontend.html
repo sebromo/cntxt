@@ -233,6 +233,10 @@ function alCompletarRespuesta(
     return;
   }
 
+  eliminarBorradorFormulario(
+    cursoSeleccionado.idGrupo
+  );
+
   mensaje.innerHTML = `
     <div class="alert alert-success">
       ✅ ¡Proyecto ${

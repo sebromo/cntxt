@@ -14,6 +14,197 @@ let curriculoSeleccionado = null;
 let estudiantesDisponibles = [];
 let irasManuales = [];
 let solicitudGrupoActual = 0;
+const CLAVE_BORRADOR_FORMULARIO = "encntxt_borrador_proyecto_aula";
+
+
+function obtenerClaveBorrador(
+  idGrupo
+) {
+
+  return (
+    CLAVE_BORRADOR_FORMULARIO +
+    ":" +
+    String(idGrupo || "").trim()
+  );
+}
+
+
+function guardarBorradorFormulario() {
+
+  if (!cursoSeleccionado || !cursoSeleccionado.idGrupo) {
+    return;
+  }
+
+  try {
+    const modalidad =
+      document.getElementById("selModalidadMuestra");
+
+    const detalleModalidad =
+      document.getElementById("txtDetalleModalidad");
+
+    sessionStorage.setItem(
+      obtenerClaveBorrador(cursoSeleccionado.idGrupo),
+      JSON.stringify({
+        idGrupo: String(cursoSeleccionado.idGrupo),
+        autorizacionDatos:
+          document.getElementById("chkAutorizacionDatos").checked,
+        titulo:
+          document.getElementById("txtTitulo").value,
+        enunciado:
+          document.getElementById("txtEnunciado").value,
+        listaIras:
+          curriculoSeleccionado &&
+          Array.isArray(curriculoSeleccionado.iras)
+            ? obtenerValoresSeleccionados("ira")
+            : [],
+        irasManuales: irasManuales.slice(),
+        listaEvidenciasProducto:
+          obtenerValoresSeleccionados("evidenciaProducto"),
+        listaEvidenciasDesempeno:
+          obtenerValoresSeleccionados("evidenciaDesempeno"),
+        ModalidadMuestra: modalidad ? modalidad.value : "",
+        detalleModalidadMuestra:
+          detalleModalidad ? detalleModalidad.value : "",
+        listaLineasInvest:
+          obtenerValoresSeleccionados("linea"),
+        listaAgendaCteiEx:
+          obtenerValoresSeleccionados("agendaCteiEx"),
+        listaProyectos:
+          typeof leerProyectosEquipo === "function"
+            ? leerProyectosEquipo()
+            : []
+      })
+    );
+  } catch (error) {
+    return;
+  }
+}
+
+
+function restaurarBorradorFormulario(
+  idGrupo
+) {
+
+  let borrador;
+
+  try {
+    borrador = JSON.parse(
+      sessionStorage.getItem(
+        obtenerClaveBorrador(idGrupo)
+      ) ||
+      "null"
+    );
+  } catch (error) {
+    return false;
+  }
+
+  if (
+    !borrador ||
+    String(borrador.idGrupo || "") !== String(idGrupo)
+  ) {
+    return false;
+  }
+
+  document.getElementById("chkAutorizacionDatos").checked =
+    Boolean(borrador.autorizacionDatos);
+
+  document.getElementById("txtTitulo").value =
+    String(borrador.titulo || "");
+
+  document.getElementById("txtEnunciado").value =
+    String(borrador.enunciado || "");
+
+  irasManuales = Array.isArray(borrador.irasManuales)
+    ? borrador.irasManuales.map(String).filter(function(valor) {
+        return valor.trim() !== "";
+      })
+    : [];
+
+  cargarIrasGuardadas(
+    (Array.isArray(borrador.listaIras)
+      ? borrador.listaIras
+      : []
+    ).concat(irasManuales)
+  );
+
+  establecerValoresSeleccionados(
+    "evidenciaProducto",
+    borrador.listaEvidenciasProducto
+  );
+
+  establecerValoresSeleccionados(
+    "evidenciaDesempeno",
+    borrador.listaEvidenciasDesempeno
+  );
+
+  const modalidad =
+    document.getElementById("selModalidadMuestra");
+
+  modalidad.value = String(borrador.ModalidadMuestra || "");
+  modalidad.classList.toggle("has-value", Boolean(modalidad.value));
+
+  actualizarDetalleModalidadMuestra(
+    borrador.detalleModalidadMuestra || ""
+  );
+
+  establecerValoresSeleccionados(
+    "linea",
+    borrador.listaLineasInvest
+  );
+
+  establecerValoresSeleccionados(
+    "agendaCteiEx",
+    borrador.listaAgendaCteiEx
+  );
+
+  renderizarProyectosEquipo(
+    Array.isArray(borrador.listaProyectos) &&
+    borrador.listaProyectos.length
+      ? borrador.listaProyectos
+      : [
+          {
+            numeroProyecto: 1,
+            titulo: "",
+            estudiantes: []
+          }
+        ]
+  );
+
+  return true;
+}
+
+
+function eliminarBorradorFormulario(
+  idGrupo
+) {
+
+  try {
+    sessionStorage.removeItem(
+      obtenerClaveBorrador(idGrupo)
+    );
+  } catch (error) {
+    return;
+  }
+}
+
+
+function configurarGuardadoBorrador() {
+
+  const formulario =
+    document.getElementById("formProyecto");
+
+  if (!formulario) return;
+
+  formulario.addEventListener(
+    "input",
+    guardarBorradorFormulario
+  );
+
+  formulario.addEventListener(
+    "change",
+    guardarBorradorFormulario
+  );
+}
 
 
 function escaparHtml(

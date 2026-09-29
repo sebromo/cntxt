@@ -52,9 +52,10 @@ function include(filename) {
   }
 
   return HtmlService
-    .createHtmlOutputFromFile(
+    .createTemplateFromFile(
       filename
     )
+    .evaluate()
     .getContent();
 
 }
