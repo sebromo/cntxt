@@ -60,11 +60,9 @@ function obtenerDatosEstaticos() {
           "GET",
 
         headers: {
-
           Authorization:
             "Bearer " +
             ScriptApp.getOAuthToken()
-
         },
 
         muteHttpExceptions:
@@ -72,7 +70,6 @@ function obtenerDatosEstaticos() {
 
       }
     );
-
 
   var codigo =
     respuesta.getResponseCode();
@@ -2255,24 +2252,20 @@ function buscarGruposPorPrefijo_(
       return {
         idGrupo:
           String(datos.idGrupo || "").trim(),
-        codigoCurso:
+        codigoCursoFuncional:
           String(
             datos.codigoCursoFuncional ||
             curso.codigoInterno ||
             ""
           ).trim(),
-        nombreCurso:
+        asignatura:
           String(curso.asignatura || "").trim(),
         numeroGrupo:
           String(datos.numeroGrupo || "").trim(),
-        nombreDocente:
-          [
-            docente.nombresDeDocente,
-            docente.apellidosDeDocente
-          ]
-            .filter(Boolean)
-            .join(" ")
-            .trim()
+        nombresDeDocente:
+          String(docente.nombresDeDocente || "").trim(),
+        apellidosDeDocente:
+          String(docente.apellidosDeDocente || "").trim()
       };
 
     });
@@ -2636,27 +2629,17 @@ function guardarProyectoAula(payload) {
 
       var integraciones =
         Array.isArray(proyecto.integraciones)
-          ? proyecto.integraciones
-              .map(function(valor) {
-                if (valor && typeof valor === "object") {
-                  return {
-                    idGrupo: String(valor.idGrupo || "").trim(),
-                    codigoCurso: String(valor.codigoCurso || "").trim(),
-                    nombreCurso: String(valor.nombreCurso || "").trim(),
-                    numeroGrupo: String(valor.numeroGrupo || "").trim(),
-                    nombreDocente: String(valor.nombreDocente || "").trim(),
-                    texto: String(valor.texto || "").trim()
-                  };
-                }
-
-                return String(valor || "").trim();
-              })
-              .filter(Boolean)
-          : String(proyecto.integracion || "").trim()
-            ? [
-                String(proyecto.integracion).trim()
-              ]
-            : [];
+          ? proyecto.integraciones.map(function(valor) {
+              return {
+                idGrupo: String(valor.idGrupo || "").trim(),
+                asignatura: String(valor.asignatura || "").trim(),
+                nombresDeDocente: String(valor.nombresDeDocente || "").trim(),
+                apellidosDeDocente: String(valor.apellidosDeDocente || "").trim()
+              };
+            }).filter(function(integracion) {
+              return integracion.idGrupo;
+            })
+          : [];
 
       if (
         esPia &&
@@ -2730,23 +2713,6 @@ function guardarProyectoAula(payload) {
         titulo: tituloProyecto,
         tipo_proyecto: tipoProyecto,
         es_pia: esPia,
-        integracion: esPia
-          ? integraciones.map(function(integracion) {
-              return integracion && typeof integracion === "object"
-                ? [
-                    integracion.codigoCurso,
-                    integracion.nombreCurso,
-                    integracion.numeroGrupo
-                      ? "Grupo " + integracion.numeroGrupo
-                      : "",
-                    integracion.nombreDocente,
-                    integracion.texto
-                  ]
-                    .filter(Boolean)
-                    .join(" - ")
-                : String(integracion);
-            }).join(" | ")
-          : "",
         integraciones: esPia
           ? integraciones
           : [],
@@ -3337,19 +3303,6 @@ function obtenerProyectoPorGrupo(idGrupo) {
                     proyecto.tipo_proyecto || ""
                   ).toUpperCase() === "PIA",
 
-                integracion:
-                  typeof proyecto.integracion === "string"
-                    ? proyecto.integracion
-                    : proyecto.curso_integracion &&
-                      typeof proyecto.curso_integracion === "object"
-                      ? [
-                          proyecto.curso_integracion.codigo,
-                          proyecto.curso_integracion.nombre
-                        ]
-                          .filter(Boolean)
-                          .join(" - ")
-                      : "",
-
                 integraciones:
                   Array.isArray(
                     proyecto.integraciones
@@ -3359,23 +3312,18 @@ function obtenerProyectoPorGrupo(idGrupo) {
                           if (valor && typeof valor === "object") {
                             return {
                               idGrupo: String(valor.idGrupo || "").trim(),
-                              codigoCurso: String(valor.codigoCurso || "").trim(),
-                              nombreCurso: String(valor.nombreCurso || "").trim(),
-                              numeroGrupo: String(valor.numeroGrupo || "").trim(),
-                              nombreDocente: String(valor.nombreDocente || "").trim(),
-                              texto: String(valor.texto || "").trim()
+                              asignatura: String(valor.asignatura || "").trim(),
+                              nombresDeDocente: String(valor.nombresDeDocente || "").trim(),
+                              apellidosDeDocente: String(valor.apellidosDeDocente || "").trim()
                             };
                           }
 
-                          return String(valor || "").trim();
+                          return null;
                         })
-                        .filter(Boolean)
-                    : typeof proyecto.integracion === "string" &&
-                      proyecto.integracion.trim()
-                      ? [
-                          proyecto.integracion.trim()
-                        ]
-                      : [],
+                        .filter(function(integracion) {
+                          return integracion && integracion.idGrupo;
+                        })
+                    : [],
 
                 estudiantes:
                   Array.isArray(

@@ -224,7 +224,28 @@ function normalizarProyecto_(datos, id) {
       titulo: valorTexto_(origen.titulo),
       tipo: valorTexto_(origen.tipo_proyecto || origen.tipoProyecto),
       esPia: origen.es_pia === true || origen.esPia === true,
-      integracion: valorTexto_(origen.integracion),
+      integracion: Array.isArray(origen.integraciones)
+        ? origen.integraciones.map(function(integracion) {
+            if (integracion && typeof integracion === "object") {
+              return [
+                integracion.idGrupo,
+                integracion.asignatura,
+                [
+                  integracion.nombresDeDocente,
+                  integracion.apellidosDeDocente
+                ]
+                  .filter(Boolean)
+                  .join(" ")
+              ]
+                .filter(Boolean)
+                .join(" - ");
+            }
+
+            return "";
+          })
+          .filter(Boolean)
+          .join(" | ")
+        : "",
       estudiantes: estudiantesOrigen.map(function(estudiante) {
         return {
           cedula: valorTexto_(

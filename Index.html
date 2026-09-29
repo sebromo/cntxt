@@ -1985,26 +1985,19 @@ function normalizarIntegraciones(valores) {
   if (!Array.isArray(valores)) return [];
 
   return valores
-    .flatMap(function(valor) {
-      if (valor && typeof valor === "object") {
-        return [valor];
-      }
-
-      return String(valor || "")
-        .split(/\s+\|\s+/)
-        .map(function(item) {
-          return {
-            texto: item.trim()
-          };
-        });
+    .filter(function(valor) {
+      return valor && typeof valor === "object";
+    })
+    .map(function(valor) {
+      return {
+        idGrupo: String(valor.idGrupo || "").trim(),
+        asignatura: String(valor.asignatura || "").trim(),
+        nombresDeDocente: String(valor.nombresDeDocente || "").trim(),
+        apellidosDeDocente: String(valor.apellidosDeDocente || "").trim()
+      };
     })
     .filter(function(integracion) {
-      return integracion && (
-        integracion.texto ||
-        integracion.idGrupo ||
-        integracion.codigoCurso ||
-        integracion.nombreCurso
-      );
+      return integracion.idGrupo;
     });
 }
 
@@ -2015,17 +2008,15 @@ function etiquetaIntegracion(integracion) {
     return String(integracion || "");
   }
 
-  if (integracion.texto) {
-    return String(integracion.texto);
-  }
-
   return [
-    integracion.codigoCurso,
-    integracion.nombreCurso,
-    integracion.numeroGrupo
-      ? "Grupo " + integracion.numeroGrupo
-      : "",
-    integracion.nombreDocente
+    integracion.idGrupo,
+    integracion.asignatura,
+    [
+      integracion.nombresDeDocente,
+      integracion.apellidosDeDocente
+    ]
+      .filter(Boolean)
+      .join(" ")
   ]
     .filter(Boolean)
     .join(" - ");
@@ -2053,11 +2044,6 @@ function leerProyectosEquipo() {
         ".sel-tipo-proyecto"
       );
 
-    const integracion =
-      proyecto.querySelector(
-        ".txt-integracion"
-      );
-
     const integracionesSeleccionadas =
       proyecto.querySelector(
         ".integraciones-seleccionadas"
@@ -2078,17 +2064,6 @@ function leerProyectosEquipo() {
     }
 
     integraciones = normalizarIntegraciones(integraciones);
-
-    if (!integraciones.length) {
-      const textoIntegracion =
-        integracion
-          ? integracion.value.trim()
-          : "";
-
-      integraciones = textoIntegracion
-        ? normalizarIntegraciones([textoIntegracion])
-        : [];
-    }
 
     return {
 
@@ -2688,9 +2663,15 @@ function renderizarProyectosEquipo(
                       "btn btn-outline-secondary btn-sm w-100 text-start mb-1";
                     opcion.textContent =
                       [
-                        curso.codigoCurso,
+                        curso.codigoCursoFuncional,
+                        curso.asignatura,
                         "Grupo " + curso.numeroGrupo,
-                        curso.nombreDocente
+                        [
+                          curso.nombresDeDocente,
+                          curso.apellidosDeDocente
+                        ]
+                          .filter(Boolean)
+                          .join(" ")
                       ]
                         .filter(Boolean)
                         .join(" - ");
@@ -2714,14 +2695,12 @@ function renderizarProyectosEquipo(
                         const valor = {
                           idGrupo:
                             String(curso.idGrupo || ""),
-                          codigoCurso:
-                            String(curso.codigoCurso || ""),
-                          nombreCurso:
-                            String(curso.nombreCurso || ""),
-                          numeroGrupo:
-                            String(curso.numeroGrupo || ""),
-                          nombreDocente:
-                            String(curso.nombreDocente || "")
+                          asignatura:
+                            String(curso.asignatura || ""),
+                          nombresDeDocente:
+                            String(curso.nombresDeDocente || ""),
+                          apellidosDeDocente:
+                            String(curso.apellidosDeDocente || "")
                         };
 
                         const yaSeleccionada =
@@ -3136,13 +3115,6 @@ function enviarFormulario(e) {
 
       esPia:
         proyectos[i].esPia,
-
-      integracion:
-        proyectos[i].esPia
-          ? proyectos[i].integraciones
-              .map(etiquetaIntegracion)
-              .join(" | ")
-          : "",
 
       integraciones:
         proyectos[i].esPia

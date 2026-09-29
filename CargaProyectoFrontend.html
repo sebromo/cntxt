@@ -131,15 +131,10 @@ function cargarProyectosGuardados(
               ? "PIA"
               : "PA",
 
-          integracion:
-            String(p.integracion || ""),
-
           integraciones:
             Array.isArray(p.integraciones)
               ? p.integraciones
-              : p.integracion
-                ? [p.integracion]
-                : [],
+              : [],
 
           estudiantes:
             (p.estudiantes || [])
