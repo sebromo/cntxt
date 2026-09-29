@@ -133,7 +133,7 @@ function exportarProyectos_(libro, documentos) {
   var equipos = [[
     "id_proyecto_aula", "periodo", "id_grupo", "codigo_curso",
     "numero_grupo", "numero_proyecto", "titulo_proyecto",
-    "tipo_proyecto", "es_pia", "integracion"
+    "tipo_proyecto", "es_pia", "contexto", "integracion"
   ]];
   var estudiantes = [[
     "id_proyecto_aula", "periodo", "id_grupo", "codigo_curso",
@@ -162,7 +162,7 @@ function exportarProyectos_(libro, documentos) {
         proyecto.id, proyecto.periodo, proyecto.idGrupo,
         proyecto.codigoCurso, proyecto.numeroGrupo, equipo.numero,
         equipo.titulo, equipo.tipo, equipo.esPia,
-        equipo.integracion
+        equipo.contexto, equipo.integracion
       ]);
 
       equipo.estudiantes.forEach(function(estudiante) {
@@ -224,6 +224,9 @@ function normalizarProyecto_(datos, id) {
       titulo: valorTexto_(origen.titulo),
       tipo: valorTexto_(origen.tipo_proyecto || origen.tipoProyecto),
       esPia: origen.es_pia === true || origen.esPia === true,
+      contexto: Array.isArray(origen.contexto)
+        ? origen.contexto.map(valorTexto_).join(" | ")
+        : valorTexto_(origen.contexto),
       integracion: Array.isArray(origen.integraciones)
         ? origen.integraciones.map(function(integracion) {
             if (integracion && typeof integracion === "object") {

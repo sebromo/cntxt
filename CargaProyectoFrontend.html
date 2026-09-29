@@ -131,6 +131,13 @@ function cargarProyectosGuardados(
               ? "PIA"
               : "PA",
 
+          contexto:
+            Array.isArray(p.contexto)
+              ? p.contexto.map(String)
+              : p.contexto
+                ? [String(p.contexto)]
+                : [],
+
           integraciones:
             Array.isArray(p.integraciones)
               ? p.integraciones

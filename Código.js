@@ -194,6 +194,13 @@ function obtenerDatosEstaticos() {
       ? datos.agendaCteiEx
       : [];
 
+  var contextoProyectos =
+    Array.isArray(
+      datos.contextoProyectos
+    )
+      ? datos.contextoProyectos
+      : [];
+
 
   // ==========================================================
   // 10. RESULTADO PARA EL FRONTEND
@@ -217,7 +224,10 @@ function obtenerDatosEstaticos() {
       lineasInvestigacion,
 
     AgendaCTEIEx:
-      agendaCteiEx
+      agendaCteiEx,
+
+    ContextoProyectos:
+      contextoProyectos
 
   };
 
@@ -1022,6 +1032,71 @@ function sincronizarCatalogosDesdeSheets() {
 
 
     // ============================================================
+    // 7. CONTEXTO DE PROYECTOS
+    // ============================================================
+
+    const hojaContextoProyectos =
+      spreadsheet.getSheetByName(
+        "contextoProyectos"
+      );
+
+    if (!hojaContextoProyectos) {
+      throw new Error(
+        'No se encontró la hoja "contextoProyectos".'
+      );
+    }
+
+    const datosContextoProyectos =
+      hojaContextoProyectos
+        .getDataRange()
+        .getValues();
+
+    if (datosContextoProyectos.length < 2) {
+      throw new Error(
+        'La hoja "contextoProyectos" no contiene datos.'
+      );
+    }
+
+    const encabezadosContextoProyectos =
+      datosContextoProyectos[0].map(function(h) {
+        return String(h).trim();
+      });
+
+    const idxContextoProyectoId =
+      encabezadosContextoProyectos.indexOf("id");
+
+    const idxContextoProyectoNombre =
+      encabezadosContextoProyectos.indexOf("nombre");
+
+    if (
+      idxContextoProyectoId === -1 ||
+      idxContextoProyectoNombre === -1
+    ) {
+      throw new Error(
+        'La hoja "contextoProyectos" debe contener las columnas "id" y "nombre".'
+      );
+    }
+
+    const contextoProyectos =
+      datosContextoProyectos
+        .slice(1)
+        .filter(function(fila) {
+          return (
+            fila[idxContextoProyectoId] !== "" &&
+            fila[idxContextoProyectoId] !== null
+          );
+        })
+        .map(function(fila) {
+          return {
+            id: String(fila[idxContextoProyectoId]).trim(),
+            nombre: String(
+              fila[idxContextoProyectoNombre] || ""
+            ).trim()
+          };
+        });
+
+
+    // ============================================================
     // 7. CONSTRUIR DOCUMENTO
     // ============================================================
 
@@ -1041,6 +1116,9 @@ function sincronizarCatalogosDesdeSheets() {
 
       agendaCteiEx:
         agendaCteiEx,
+
+      contextoProyectos:
+        contextoProyectos,
 
       sincronizacion: {
 
@@ -2712,6 +2790,35 @@ function guardarProyectoAula(payload) {
       var esPia =
         tipoProyecto === "PIA";
 
+      var contextos =
+        Array.isArray(proyecto.contexto)
+          ? proyecto.contexto
+              .map(function(id) {
+                return String(id).trim();
+              })
+              .filter(function(id) {
+                return id !== "";
+              })
+          : String(proyecto.contexto || "").trim()
+            ? [String(proyecto.contexto).trim()]
+            : [];
+
+      if (!contextos.length) {
+        throw new Error(
+          "El proyecto del equipo " +
+          numeroProyecto +
+          " debe indicar el ámbito de contextualización / articulación."
+        );
+      }
+
+      contextos.forEach(function(contexto) {
+        validarIdEnCatalogoProyecto_(
+          contexto,
+          catalogosProyecto.ContextoProyectos,
+          "el ámbito de contextualización / articulación"
+        );
+      });
+
       var integraciones =
         Array.isArray(proyecto.integraciones)
           ? proyecto.integraciones.map(function(valor) {
@@ -2796,6 +2903,7 @@ function guardarProyectoAula(payload) {
       proyectos.push({
         numero_proyecto: numeroProyecto,
         titulo: tituloProyecto,
+        contexto: contextos,
         tipo_proyecto: tipoProyecto,
         es_pia: esPia,
         integraciones: esPia
@@ -3397,6 +3505,13 @@ function obtenerProyectoPorGrupo(idGrupo) {
                   String(
                     proyecto.titulo || ""
                   ),
+
+                contexto:
+                  Array.isArray(proyecto.contexto)
+                    ? proyecto.contexto.map(String)
+                    : proyecto.contexto
+                      ? [String(proyecto.contexto)]
+                      : [],
 
                 esPia:
                   proyecto.es_pia === true ||

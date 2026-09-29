@@ -18,6 +18,18 @@ function actualizarTextoProyecto(
 
   if (!span) return;
 
+  const boton =
+    proyecto.querySelector(
+      ".selector-dropdown"
+    );
+
+  if (boton) {
+    boton.classList.toggle(
+      "has-value",
+      cantidad > 0
+    );
+  }
+
 
   span.textContent =
     cantidad
