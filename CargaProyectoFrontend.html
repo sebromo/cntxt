@@ -134,6 +134,13 @@ function cargarProyectosGuardados(
           integracion:
             String(p.integracion || ""),
 
+          integraciones:
+            Array.isArray(p.integraciones)
+              ? p.integraciones
+              : p.integracion
+                ? [p.integracion]
+                : [],
+
           estudiantes:
             (p.estudiantes || [])
               .map(function(e) {

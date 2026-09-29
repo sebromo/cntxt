@@ -2638,6 +2638,17 @@ function guardarProyectoAula(payload) {
         Array.isArray(proyecto.integraciones)
           ? proyecto.integraciones
               .map(function(valor) {
+                if (valor && typeof valor === "object") {
+                  return {
+                    idGrupo: String(valor.idGrupo || "").trim(),
+                    codigoCurso: String(valor.codigoCurso || "").trim(),
+                    nombreCurso: String(valor.nombreCurso || "").trim(),
+                    numeroGrupo: String(valor.numeroGrupo || "").trim(),
+                    nombreDocente: String(valor.nombreDocente || "").trim(),
+                    texto: String(valor.texto || "").trim()
+                  };
+                }
+
                 return String(valor || "").trim();
               })
               .filter(Boolean)
@@ -2720,7 +2731,21 @@ function guardarProyectoAula(payload) {
         tipo_proyecto: tipoProyecto,
         es_pia: esPia,
         integracion: esPia
-          ? integraciones.join(" | ")
+          ? integraciones.map(function(integracion) {
+              return integracion && typeof integracion === "object"
+                ? [
+                    integracion.codigoCurso,
+                    integracion.nombreCurso,
+                    integracion.numeroGrupo
+                      ? "Grupo " + integracion.numeroGrupo
+                      : "",
+                    integracion.nombreDocente,
+                    integracion.texto
+                  ]
+                    .filter(Boolean)
+                    .join(" - ")
+                : String(integracion);
+            }).join(" | ")
           : "",
         integraciones: esPia
           ? integraciones
@@ -3331,6 +3356,17 @@ function obtenerProyectoPorGrupo(idGrupo) {
                   )
                     ? proyecto.integraciones
                         .map(function(valor) {
+                          if (valor && typeof valor === "object") {
+                            return {
+                              idGrupo: String(valor.idGrupo || "").trim(),
+                              codigoCurso: String(valor.codigoCurso || "").trim(),
+                              nombreCurso: String(valor.nombreCurso || "").trim(),
+                              numeroGrupo: String(valor.numeroGrupo || "").trim(),
+                              nombreDocente: String(valor.nombreDocente || "").trim(),
+                              texto: String(valor.texto || "").trim()
+                            };
+                          }
+
                           return String(valor || "").trim();
                         })
                         .filter(Boolean)

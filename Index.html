@@ -1986,13 +1986,49 @@ function normalizarIntegraciones(valores) {
 
   return valores
     .flatMap(function(valor) {
+      if (valor && typeof valor === "object") {
+        return [valor];
+      }
+
       return String(valor || "")
         .split(/\s+\|\s+/)
         .map(function(item) {
-          return item.trim();
+          return {
+            texto: item.trim()
+          };
         });
     })
-    .filter(Boolean);
+    .filter(function(integracion) {
+      return integracion && (
+        integracion.texto ||
+        integracion.idGrupo ||
+        integracion.codigoCurso ||
+        integracion.nombreCurso
+      );
+    });
+}
+
+
+function etiquetaIntegracion(integracion) {
+
+  if (!integracion || typeof integracion !== "object") {
+    return String(integracion || "");
+  }
+
+  if (integracion.texto) {
+    return String(integracion.texto);
+  }
+
+  return [
+    integracion.codigoCurso,
+    integracion.nombreCurso,
+    integracion.numeroGrupo
+      ? "Grupo " + integracion.numeroGrupo
+      : "",
+    integracion.nombreDocente
+  ]
+    .filter(Boolean)
+    .join(" - ");
 }
 
 
@@ -2050,7 +2086,7 @@ function leerProyectosEquipo() {
           : "";
 
       integraciones = textoIntegracion
-        ? [textoIntegracion]
+        ? normalizarIntegraciones([textoIntegracion])
         : [];
     }
 
@@ -2076,7 +2112,9 @@ function leerProyectosEquipo() {
         ),
 
       integracion:
-        integraciones.join(" | "),
+        integraciones
+          .map(etiquetaIntegracion)
+          .join(" | "),
 
       integraciones:
         integraciones,
@@ -2144,12 +2182,14 @@ function actualizarIntegracionesSeleccionadas(
     integraciones = [];
   }
 
+  integraciones = normalizarIntegraciones(integraciones);
+
   contenedor.innerHTML =
     integraciones
       .map(function(integracion, indice) {
         return `
           <span class="badge text-bg-light border">
-            ${escaparHtml(integracion)}
+            ${escaparHtml(etiquetaIntegracion(integracion))}
             <button
               type="button"
               class="btn btn-sm p-0 ms-1 btn-quitar-integracion"
@@ -2263,11 +2303,13 @@ function renderizarProyectosEquipo(
             String(p.integracion || ""),
 
           integraciones:
-            Array.isArray(p.integraciones)
-              ? p.integraciones
-              : p.integracion
-                ? [String(p.integracion)]
-                : [],
+            normalizarIntegraciones(
+              Array.isArray(p.integraciones)
+                ? p.integraciones
+                : p.integracion
+                  ? [String(p.integracion)]
+                  : []
+            ),
 
           estudiantes:
             (p.estudiantes || [])
@@ -2287,16 +2329,6 @@ function renderizarProyectosEquipo(
 
       });
 
-
-  integraciones = normalizarIntegraciones(integraciones);
-  contenedor.dataset.integraciones =
-    JSON.stringify(integraciones);
-
-  contenedor.classList.add(
-    "d-flex",
-    "flex-wrap",
-    "gap-1"
-  );
 
   contenedor.innerHTML =
     grupos
@@ -2679,16 +2711,30 @@ function renderizarProyectosEquipo(
                             "[]"
                           );
 
-                        const valor =
-                          [
-                            curso.codigoCurso,
-                            "Grupo " + curso.numeroGrupo,
-                            curso.nombreDocente
-                          ]
-                            .filter(Boolean)
-                            .join(" - ");
+                        const valor = {
+                          idGrupo:
+                            String(curso.idGrupo || ""),
+                          codigoCurso:
+                            String(curso.codigoCurso || ""),
+                          nombreCurso:
+                            String(curso.nombreCurso || ""),
+                          numeroGrupo:
+                            String(curso.numeroGrupo || ""),
+                          nombreDocente:
+                            String(curso.nombreDocente || "")
+                        };
 
-                        if (!integraciones.includes(valor)) {
+                        const yaSeleccionada =
+                          integraciones.some(function(integracion) {
+                            return valor.idGrupo &&
+                              integracion.idGrupo === valor.idGrupo;
+                          }) ||
+                          integraciones.some(function(integracion) {
+                            return etiquetaIntegracion(integracion) ===
+                              etiquetaIntegracion(valor);
+                          });
+
+                        if (!yaSeleccionada) {
                           integraciones.push(valor);
                         }
 
@@ -3093,7 +3139,9 @@ function enviarFormulario(e) {
 
       integracion:
         proyectos[i].esPia
-          ? proyectos[i].integraciones.join(" | ")
+          ? proyectos[i].integraciones
+              .map(etiquetaIntegracion)
+              .join(" | ")
           : "",
 
       integraciones:
