@@ -41,6 +41,42 @@ function escaparHtml(
 }
 
 
+function desplazarAError(
+  elemento
+) {
+
+  if (!elemento) return;
+
+  elemento.scrollIntoView({
+    behavior: "smooth",
+    block: "center"
+  });
+
+}
+
+
+function mostrarErrorEstado(
+  mensaje
+) {
+
+  const contenedor =
+    document.getElementById(
+      "mensajeEstado"
+    );
+
+  if (!contenedor) return;
+
+  contenedor.innerHTML = `
+    <div class="alert alert-danger">
+      ❌ Error:
+      ${escaparHtml(mensaje)}
+    </div>
+  `;
+
+  desplazarAError(contenedor);
+}
+
+
 function alOcurrirError(
   err
 ) {
@@ -53,18 +89,14 @@ function alOcurrirError(
   btn.disabled = false;
   btn.textContent = "Guardar Proyecto de Aula";
 
-  document.getElementById(
-    "mensajeEstado"
-  ).innerHTML = `
-    <div class="alert alert-danger">
-      ❌ Error al guardar:
-      ${escaparHtml(
-        err && err.message
-          ? err.message
-          : String(err)
-      )}
-    </div>
-  `;
+  mostrarErrorEstado(
+    "Error al guardar: " +
+    (
+      err && err.message
+        ? err.message
+        : String(err)
+    )
+  );
 }
 
 

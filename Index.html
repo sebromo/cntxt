@@ -774,7 +774,7 @@
               class="form-control"
               rows="4"
               maxlength="2000"
-              placeholder="Indique fecha, hora y requerimientos u observaciones adicionales."></textarea>
+              placeholder="Si tiene requerimientos específicos de montaje y logística que requiere para su curso indíquelos aquí, de lo contrario escriba N/A.&#10; &#10; Si su entrega es en aula abierta, cerrada o externa, indique fecha, hora y lugar."></textarea>
           </div>
 
         </div>
@@ -1135,6 +1135,10 @@ function mostrarErrorValidacion(elemento, mensaje) {
   aviso.textContent = mensaje;
 
   obtenerContenedorError(elemento).appendChild(aviso);
+
+  desplazarAError(
+    obtenerContenedorError(elemento)
+  );
 }
 
 
@@ -1278,8 +1282,6 @@ function actualizarDetalleModalidadMuestra(
     detalle.value = String(valorInicial || "");
   }
 
-  detalle.placeholder =
-    "Indique fecha, hora y requerimientos u observaciones adicionales.";
 }
 
 
@@ -1622,18 +1624,14 @@ function activarFormulario(
       secciones.style.display =
         "block";
 
-      document.getElementById(
-        "mensajeEstado"
-      ).innerHTML = `
-        <div class="alert alert-danger">
-          Error al cargar el currículo:
-          ${escaparHtml(
-            error && error.message
-              ? error.message
-              : String(error)
-          )}
-        </div>
-      `;
+      mostrarErrorEstado(
+        "Error al cargar el currículo: " +
+        (
+          error && error.message
+            ? error.message
+            : String(error)
+        )
+      );
 
       restaurarBotonGrupo(
         botonGrupo,
@@ -1729,18 +1727,14 @@ function activarFormulario(
       secciones.style.display =
         "block";
 
-      document.getElementById(
-        "mensajeEstado"
-      ).innerHTML = `
-        <div class="alert alert-danger">
-          Error al cargar los catálogos:
-          ${escaparHtml(
-            error && error.message
-              ? error.message
-              : String(error)
-          )}
-        </div>
-      `;
+      mostrarErrorEstado(
+        "Error al cargar los catálogos: " +
+        (
+          error && error.message
+            ? error.message
+            : String(error)
+        )
+      );
 
       restaurarBotonGrupo(
         botonGrupo,
@@ -3269,10 +3263,19 @@ function enviarFormulario(e) {
     return;
   }
 
-  if (!modalidadMuestra) {
+  if (!modalidadMuestra.trim()) {
     mostrarErrorValidacion(
       document.getElementById("selModalidadMuestra"),
-      "Debe seleccionar una modalidad de muestra."
+      "Debe indicar un espacio de presentación o entrega."
+    );
+
+    return;
+  }
+
+  if (!detalleModalidadMuestra) {
+    mostrarErrorValidacion(
+      document.getElementById("txtDetalleModalidad"),
+      "Debe ingresar la información adicional de la modalidad."
     );
 
     return;
@@ -3452,6 +3455,10 @@ function enviarFormulario(e) {
     listaProyectos.push({
       numeroProyecto:
         numero,
+
+      titulo:
+        tituloProyecto,
+
         tipoProyecto,
 
       contexto:

@@ -225,16 +225,11 @@ function alCompletarRespuesta(
 
   if (!res || res.status !== "SUCCESS") {
     btn.textContent = "Guardar Proyecto de Aula";
-    mensaje.innerHTML = `
-      <div class="alert alert-danger">
-        ❌ Error:
-        ${escaparHtml(
-          res && res.message
-            ? res.message
-            : "Ocurrió un error desconocido."
-        )}
-      </div>
-    `;
+    mostrarErrorEstado(
+      res && res.message
+        ? res.message
+        : "Ocurrió un error desconocido."
+    );
     return;
   }
 

@@ -68,17 +68,11 @@ function cargarEstudiantesDelGrupo(
           "block";
 
 
-        document.getElementById(
-          "contenedorGruposEstudiantes"
-        ).innerHTML = `
-          <div class="alert alert-warning">
-            ${escaparHtml(
-              res && res.message
-                ? res.message
-                : "No fue posible cargar los estudiantes."
-            )}
-          </div>
-        `;
+        mostrarErrorEstado(
+          res && res.message
+            ? res.message
+            : "No fue posible cargar los estudiantes."
+        );
 
 
         callback(false);
@@ -119,18 +113,14 @@ function cargarEstudiantesDelGrupo(
         [];
 
 
-      document.getElementById(
-        "contenedorGruposEstudiantes"
-      ).innerHTML = `
-        <div class="alert alert-danger">
-          Error al cargar estudiantes:
-          ${escaparHtml(
-            error && error.message
-              ? error.message
-              : String(error)
-          )}
-        </div>
-      `;
+      mostrarErrorEstado(
+        "Error al cargar estudiantes: " +
+        (
+          error && error.message
+            ? error.message
+            : String(error)
+        )
+      );
 
       document.getElementById(
         "seccionesFormulario"

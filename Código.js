@@ -2715,6 +2715,17 @@ function guardarProyectoAula(payload) {
       });
     });
 
+    if (
+      !String(
+        payload.detalleModalidadMuestra ||
+        ""
+      ).trim()
+    ) {
+      throw new Error(
+        "Debe ingresar la información adicional de la modalidad."
+      );
+    }
+
     // ---------------------------------------------------------
     // Validar proyectos
     // ---------------------------------------------------------
@@ -2731,6 +2742,7 @@ function guardarProyectoAula(payload) {
     var proyectos = [];
     var numerosProyectos = {};
     var todosLosEstudiantes = [];
+    var equiposPorEstudiante = {};
 
     payload.listaProyectos.forEach(function(proyecto) {
 
@@ -2877,6 +2889,19 @@ function guardarProyectoAula(payload) {
           }
 
           if (
+            Object.prototype.hasOwnProperty.call(
+              equiposPorEstudiante,
+              cedula
+            )
+          ) {
+            throw new Error(
+              "El estudiante " +
+              cedula +
+              " no puede pertenecer a más de un equipo."
+            );
+          }
+
+          if (
             !Number.isInteger(equipoNumero) ||
             equipoNumero !== numeroProyecto
           ) {
@@ -2888,6 +2913,8 @@ function guardarProyectoAula(payload) {
               "."
             );
           }
+
+          equiposPorEstudiante[cedula] = numeroProyecto;
 
           todosLosEstudiantes.push({
             cedula: cedula,
