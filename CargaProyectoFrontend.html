@@ -76,7 +76,7 @@ function cargarIrasGuardadas(
   construirDesplegableMultiple(
     contenedor,
     "ira",
-    "Seleccionar indicadores IRA",
+    "Seleccionar resultados de aprendizaje",
     iras.map(function(ira) {
 
       return {
@@ -273,8 +273,6 @@ function limpiarFormularioParaNuevoGrupo() {
 
   document.getElementById("formProyecto").reset();
   document.getElementById("btnGuardar").textContent = "Guardar Proyecto de Aula";
-  establecerEstadoCurso("Listo para diligenciar");
-  establecerDetalleCurso("");
   document.getElementById("mensajeEstado").innerHTML = "";
   document.getElementById("contenedorGruposEstudiantes").innerHTML = "";
   document.getElementById("listaIrasManuales").innerHTML = "";
@@ -285,7 +283,8 @@ function limpiarFormularioParaNuevoGrupo() {
   [
     ["contenedorEvidenciasProducto", "Seleccionar evidencias de producto"],
     ["contenedorEvidenciasDesempeno", "Seleccionar evidencias de desempeño"],
-    ["contenedorLineas", "Seleccionar líneas de investigación"]
+    ["contenedorLineas", "Seleccionar líneas de investigación"],
+    ["contenedorAgendaCteiEx", "Seleccionar agenda CTeI+Ex"]
   ].forEach(function(item) {
     const contenedor = document.getElementById(item[0]);
 
@@ -305,6 +304,15 @@ function limpiarFormularioParaNuevoGrupo() {
     modalidadMuestra.value = "";
     modalidadMuestra.classList.remove("has-value");
   }
+
+  const detalleModalidad =
+    document.getElementById("txtDetalleModalidad");
+
+  if (detalleModalidad) {
+    detalleModalidad.value = "";
+  }
+
+  actualizarDetalleModalidadMuestra();
 }
 
 </script>

@@ -187,6 +187,14 @@ function obtenerDatosEstaticos() {
       : [];
 
 
+  var agendaCteiEx =
+    Array.isArray(
+      datos.agendaCteiEx
+    )
+      ? datos.agendaCteiEx
+      : [];
+
+
   // ==========================================================
   // 10. RESULTADO PARA EL FRONTEND
   // ==========================================================
@@ -206,7 +214,10 @@ function obtenerDatosEstaticos() {
       modalidadesMuestra,
 
     LineasInvestigacion:
-      lineasInvestigacion
+      lineasInvestigacion,
+
+    AgendaCTEIEx:
+      agendaCteiEx
 
   };
 
@@ -946,7 +957,72 @@ function sincronizarCatalogosDesdeSheets() {
 
 
     // ============================================================
-    // 5. CONSTRUIR DOCUMENTO
+    // 6. AGENDA CTeI+Ex
+    // ============================================================
+
+    const hojaAgendaCteiEx =
+      spreadsheet.getSheetByName(
+        "ctei+ex"
+      );
+
+    if (!hojaAgendaCteiEx) {
+      throw new Error(
+        'No se encontró la hoja "ctei+ex".'
+      );
+    }
+
+    const datosAgendaCteiEx =
+      hojaAgendaCteiEx
+        .getDataRange()
+        .getValues();
+
+    if (datosAgendaCteiEx.length < 2) {
+      throw new Error(
+        'La hoja "ctei+ex" no contiene datos.'
+      );
+    }
+
+    const encabezadosAgendaCteiEx =
+      datosAgendaCteiEx[0].map(function(h) {
+        return String(h).trim();
+      });
+
+    const idxAgendaCteiExId =
+      encabezadosAgendaCteiEx.indexOf("id");
+
+    const idxAgendaCteiExNombre =
+      encabezadosAgendaCteiEx.indexOf("nombre");
+
+    if (
+      idxAgendaCteiExId === -1 ||
+      idxAgendaCteiExNombre === -1
+    ) {
+      throw new Error(
+        'La hoja "ctei+ex" debe contener las columnas "id" y "nombre".'
+      );
+    }
+
+    const agendaCteiEx =
+      datosAgendaCteiEx
+        .slice(1)
+        .filter(function(fila) {
+          return (
+            fila[idxAgendaCteiExId] !== "" &&
+            fila[idxAgendaCteiExId] !== null
+          );
+        })
+        .map(function(fila) {
+          return {
+            id: String(fila[idxAgendaCteiExId]).trim(),
+            nombre: String(
+              fila[idxAgendaCteiExNombre] || ""
+            ).trim()
+          };
+        });
+
+
+    // ============================================================
+    // 7. CONSTRUIR DOCUMENTO
     // ============================================================
 
     const catalogos = {
@@ -962,6 +1038,9 @@ function sincronizarCatalogosDesdeSheets() {
 
       lineasInvestigacion:
         lineasInvestigacion,
+
+      agendaCteiEx:
+        agendaCteiEx,
 
       sincronizacion: {
 
@@ -980,7 +1059,7 @@ function sincronizarCatalogosDesdeSheets() {
 
 
     // ============================================================
-    // 6. CONVERSIÓN JAVASCRIPT → FIRESTORE REST
+    // 8. CONVERSIÓN JAVASCRIPT → FIRESTORE REST
     //
     // Se utiliza exactamente el mismo mecanismo que ya usa
     // el resto de tu Código.gs:
@@ -1148,7 +1227,10 @@ function sincronizarCatalogosDesdeSheets() {
           modalidadesMuestra.length,
 
         lineasInvestigacion:
-          lineasInvestigacion.length
+          lineasInvestigacion.length,
+
+        agendaCteiEx:
+          agendaCteiEx.length
 
       }
 
@@ -2102,7 +2184,7 @@ function buscarCursosIntegracion(
     ],
     [
       "curso.asignatura",
-      criterio
+      criterio.toUpperCase()
     ]
   ].forEach(function(busqueda) {
 
@@ -2116,8 +2198,7 @@ function buscarCursosIntegracion(
 
       if (
         grupo.idGrupo &&
-        !vistos[grupo.idGrupo] &&
-        resultados.length < 10
+        !vistos[grupo.idGrupo]
       ) {
         vistos[grupo.idGrupo] = true;
         resultados.push(grupo);
@@ -2192,7 +2273,6 @@ function buscarGruposPorPrefijo_(
           direction: "ASCENDING"
         }
       ],
-      limit: 10
     }
   };
 
@@ -2510,6 +2590,11 @@ function guardarProyectoAula(payload) {
         payload.listaLineasInvest,
         catalogosProyecto.LineasInvestigacion,
         "la línea de investigación"
+      ],
+      [
+        payload.listaAgendaCteiEx,
+        catalogosProyecto.AgendaCTEIEx,
+        "la agenda CTeI+Ex"
       ]
     ];
 
@@ -2929,6 +3014,17 @@ function guardarProyectoAula(payload) {
               })
           : [],
 
+      listaAgendaCteiEx:
+        Array.isArray(payload.listaAgendaCteiEx)
+          ? payload.listaAgendaCteiEx
+              .map(function(id) {
+                return String(id).trim();
+              })
+              .filter(function(id) {
+                return id !== "";
+              })
+          : [],
+
       proyectos:
         proyectos
     };
@@ -3278,6 +3374,11 @@ function obtenerProyectoPorGrupo(idGrupo) {
     listaLineasInvest:
       Array.isArray(datos.listaLineasInvest)
         ? datos.listaLineasInvest
+        : [],
+
+    listaAgendaCteiEx:
+      Array.isArray(datos.listaAgendaCteiEx)
+        ? datos.listaAgendaCteiEx
         : [],
 
     listaProyectos:

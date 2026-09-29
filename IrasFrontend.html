@@ -51,7 +51,7 @@ function cargarIrasDelCurso(curriculo) {
   construirDesplegableMultiple(
     contenedor,
     "ira",
-    "Seleccionar indicadores IRA",
+    "Seleccionar resultados de aprendizaje",
     iras.map(function(ira) {
 
       return {
@@ -82,7 +82,7 @@ function agregarIraManual() {
 
     mostrarErrorValidacion(
       input,
-      "Escriba el Indicador de Resultado de Aprendizaje antes de agregarlo."
+    "Escriba el resultado de aprendizaje antes de agregarlo."
     );
 
     input.focus();
@@ -104,7 +104,7 @@ function agregarIraManual() {
 
     mostrarErrorValidacion(
       input,
-      "Ese indicador IRA ya fue agregado."
+      "Ese resultado de aprendizaje ya fue agregado."
     );
 
     input.focus();
@@ -156,7 +156,7 @@ function renderizarIrasManuales() {
           <div class="ira-manual-item d-flex justify-content-between align-items-center">
 
             <span>
-              <strong>IRA ${indice + 1}:</strong>
+              <strong>Resultado ${indice + 1}:</strong>
               ${escaparHtml(ira)}
             </span>
 

@@ -21,7 +21,6 @@
       --color-success: green;
       --color-success-dark: darkgreen;
       --color-success-soft: #e8f3f1;
-      --color-accent: yellow;
       --color-text: #2b2b2b;
       --color-label: #34434e;
       --color-muted: #6e6878;
@@ -128,8 +127,19 @@
     }
 
     .catalogo-select {
+      appearance: none;
+      background-color: var(--color-surface);
+      background-image:
+        linear-gradient(45deg, transparent 50%, var(--color-muted) 50%),
+        linear-gradient(135deg, var(--color-muted) 50%, transparent 50%);
+      background-position:
+        calc(100% - 18px) 50%,
+        calc(100% - 13px) 50%;
+      background-repeat: no-repeat;
+      background-size: 5px 5px, 5px 5px;
       color: var(--color-muted);
       min-height: 42px;
+      padding-right: 42px;
     }
 
     .catalogo-select.has-value {
@@ -151,14 +161,19 @@
     .selected-course-badge,
     .user-context {
       border-radius: var(--radius);
-      padding: 12px;
-      margin-bottom: 15px;
+      padding: 10px 12px;
+      margin-bottom: 12px;
     }
 
     .selected-course-badge {
       background: var(--color-primary-soft);
       border: 1px solid var(--color-border-soft);
       color: var(--color-primary-dark);
+    }
+
+    .selected-course-badge .badge {
+      font-size: .85rem;
+      font-weight: var(--font-weight-emphasis);
     }
 
     .user-context {
@@ -228,8 +243,43 @@
       box-shadow: 0 0 0 .18rem var(--color-focus-ring);
     }
 
-    .required-asterisk {
-      color: var(--color-required);
+    .campo-ayuda {
+      align-items: center;
+      background: transparent;
+      border: 0;
+      color: var(--color-primary);
+      display: inline-flex;
+      font-size: .78rem;
+      font-weight: var(--font-weight-emphasis);
+      height: 1.25rem;
+      justify-content: center;
+      margin-left: 4px;
+      padding: 0;
+      vertical-align: middle;
+      width: 1.25rem;
+    }
+
+    .campo-ayuda::before {
+      border: 1px solid currentColor;
+      border-radius: 50%;
+      content: "";
+      inset: 2px;
+      position: absolute;
+    }
+
+    .campo-ayuda {
+      position: relative;
+    }
+
+    .campo-ayuda:hover,
+    .campo-ayuda:focus {
+      color: var(--color-primary-dark);
+      outline: none;
+    }
+
+    .campo-ayuda:focus-visible {
+      border-radius: 50%;
+      box-shadow: 0 0 0 .16rem var(--color-focus-ring);
     }
 
     .campo-con-error {
@@ -267,8 +317,8 @@
 
     a {
       color: var(--color-primary);
-      text-decoration-color: var(--color-accent);
-      text-decoration-thickness: 2px;
+      text-decoration-color: currentColor;
+      text-decoration-thickness: 1px;
       text-underline-offset: 3px;
     }
 
@@ -312,6 +362,20 @@
 
     .proyecto-equipo-header {
       margin-bottom: 14px;
+    }
+
+    .integracion-busqueda {
+      align-items: stretch;
+    }
+
+    .integracion-busqueda .btn-buscar-integracion {
+      white-space: nowrap;
+    }
+
+    .mensaje-resultados-integracion {
+      color: var(--color-muted);
+      font-size: .85rem;
+      margin-bottom: 10px;
     }
 
     .proyecto-equipo-numero {
@@ -534,92 +598,94 @@
       <div class="selected-course-badge col-12 d-flex justify-content-between align-items-center">
 
         <div class="curso-contexto">
-          <strong>Curso Seleccionado:</strong>
+          <strong>Curso seleccionado:</strong>
           <span id="lblCursoSeleccionado"></span>
-          |
-          <strong>Grupo:</strong>
-          <span id="lblGrupoSeleccionado"></span>
-
-          <div
-            id="lblDetalleCurso"
-            class="curso-contexto-detalle">
-          </div>
         </div>
-
-        <span id="lblEstadoCurso" class="badge bg-primary fs-6">
-          Listo para diligenciar
-        </span>
 
       </div>
 
       <div class="col-12">
         <label class="form-label">
           Título de la experiencia de aprendizaje
-          <span class="required-asterisk">*</span>
+          <button type="button" class="campo-ayuda" data-ayuda-titulo="Título de la experiencia de aprendizaje" data-ayuda-texto="Escriba un título claro y concreto para la experiencia de aprendizaje." aria-label="Ayuda para el título de la experiencia de aprendizaje">i</button>
         </label>
 
         <input
           type="text"
           id="txtTitulo"
           class="form-control"
-          placeholder="Ingrese un título para la experiencia de aprendizaje planteada a sus estudiantes"
+          placeholder="Ejemplo: Diseño de una máquina sostenible"
           required>
       </div>
 
       <div class="col-12">
         <label class="form-label">
           Enunciado / Descripción
-          <span class="required-asterisk">*</span>
+          <button type="button" class="campo-ayuda" data-ayuda-titulo="Enunciado y descripción" data-ayuda-texto="Describa los objetivos, actividades y resultados esperados de la experiencia." aria-label="Ayuda para el enunciado y la descripción">i</button>
         </label>
 
         <textarea
           id="txtEnunciado"
           class="form-control"
-          rows="3"
-          placeholder="Describa la experiencia de aprendizaje planteada a sus estudiantes en relacion con el proyecto de aula (PA) o el Proyecto Integrador de Aula (PIA), incluyendo los objetivos, actividades y resultados esperados."
+          rows="5"
+          placeholder="Describa la experiencia, sus objetivos, actividades y resultados esperados."
           required></textarea>
       </div>
 
       <div class="col-12">
 
-        <label class="form-label">
-          Indicadores de Resultado de Aprendizaje (IRA) asociados:
-          <span class="required-asterisk">*</span>
-        </label>
+        <div class="row g-3">
 
-        <div id="contenedorIras" class="dropdown mb-2"></div>
+          <div class="col-md-6">
+            <label class="form-label">
+              Resultados de aprendizaje
+              <button type="button" class="campo-ayuda" data-ayuda-titulo="Resultados de aprendizaje" data-ayuda-texto="Seleccione los resultados de aprendizaje relacionados con el proyecto." aria-label="Ayuda para resultados de aprendizaje">i</button>
+            </label>
 
-        <div id="contenedorIrasManuales" style="display:none;">
+            <div id="contenedorIras" class="dropdown mb-2"></div>
 
-          <div class="alert alert-warning py-2">
-            <strong>
-              ⚠️ No hay indicadores IRA disponibles para este curso.
-            </strong>
+            <div id="contenedorIrasManuales" style="display:none;">
 
-            <div class="small mt-1">
-              Puede registrar manualmente los indicadores de resultado
-              de aprendizaje asociados al proyecto.
+              <div class="alert alert-warning py-2">
+                <strong>
+                  ⚠️ No hay resultados de aprendizaje disponibles para este curso.
+                </strong>
+
+                <div class="small mt-1">
+                  Puede registrar manualmente los resultados de aprendizaje asociados al proyecto.
+                </div>
+              </div>
+
+              <div class="input-group mb-2">
+
+                <input
+                  type="text"
+                  id="txtIraManual"
+                  class="form-control"
+                  placeholder="Escriba el resultado de aprendizaje">
+
+                <button
+                  type="button"
+                  class="btn btn-outline-primary"
+                  onclick="agregarIraManual()">
+                  + Agregar
+                </button>
+
+              </div>
+
+              <div id="listaIrasManuales" class="mb-3"></div>
+
             </div>
           </div>
 
-          <div class="input-group mb-2">
+          <div class="col-md-6">
+            <label class="form-label">
+              Líneas de investigación
+              <button type="button" class="campo-ayuda" data-ayuda-titulo="Líneas de investigación" data-ayuda-texto="Seleccione las líneas de investigación relacionadas con el proyecto." aria-label="Ayuda para líneas de investigación">i</button>
+            </label>
 
-            <input
-              type="text"
-              id="txtIraManual"
-              class="form-control"
-              placeholder="Escriba el Indicador de Resultado de Aprendizaje">
-
-            <button
-              type="button"
-              class="btn btn-outline-primary"
-              onclick="agregarIraManual()">
-              + Agregar IRA
-            </button>
-
+            <div id="contenedorLineas" class="dropdown"></div>
           </div>
-
-          <div id="listaIrasManuales" class="mb-3"></div>
 
         </div>
 
@@ -627,8 +693,8 @@
 
           <div class="col-md-6">
             <label class="form-label">
-              Evidencias de Producto (entregable tangible / digital)
-              <span class="required-asterisk">*</span>
+              Evidencias de producto
+              <button type="button" class="campo-ayuda" data-ayuda-titulo="Evidencias de producto" data-ayuda-texto="Seleccione los productos o entregables que evidenciarán el aprendizaje." aria-label="Ayuda para evidencias de producto">i</button>
             </label>
 
             <div id="contenedorEvidenciasProducto" class="dropdown"></div>
@@ -636,17 +702,21 @@
 
           <div class="col-md-6">
             <label class="form-label">
-              Evidencias de Desempeño (sustentación / ejecución)
-              <span class="required-asterisk">*</span>
+              Evidencias de desempeño
+              <button type="button" class="campo-ayuda" data-ayuda-titulo="Evidencias de desempeño" data-ayuda-texto="Seleccione las actividades de sustentación o ejecución que evidenciarán el desempeño." aria-label="Ayuda para evidencias de desempeño">i</button>
             </label>
 
             <div id="contenedorEvidenciasDesempeno" class="dropdown"></div>
           </div>
 
+        </div>
+
+        <div class="row g-3 mt-1">
+
           <div class="col-md-6">
             <label class="form-label">
               Modalidad de Muestra
-              <span class="required-asterisk">*</span>
+              <button type="button" class="campo-ayuda" data-ayuda-titulo="Modalidad de muestra" data-ayuda-texto="Seleccione la modalidad en la que se presentará el proyecto." aria-label="Ayuda para la modalidad de muestra">i</button>
             </label>
 
             <select
@@ -660,34 +730,41 @@
 
             </select>
 
-            <div
-              id="contenedorDetalleModalidad"
-              class="mt-3"
-              style="display:none;">
-
-              <label
-                for="txtDetalleModalidad"
-                class="form-label">
-                Información adicional de la modalidad
-              </label>
-
-              <textarea
-                id="txtDetalleModalidad"
-                class="form-control"
-                rows="3"
-                maxlength="2000"
-                placeholder="Ingrese la información adicional"></textarea>
-
-            </div>
           </div>
 
           <div class="col-md-6">
             <label class="form-label">
-              Líneas de Investigación Relacionadas
-              <span class="required-asterisk">*</span>
+              Agenda CTeI+Ex
+              <button type="button" class="campo-ayuda" data-ayuda-titulo="Agenda CTeI+Ex" data-ayuda-texto="La agenda de Ciencia, Tecnología e Innovación + Extensión es una propuesta que surge de un ejercicio sistémico y reflexivo que permite definir la estrategia para el desarrollo de capacidades institucionales en ciencia, tecnología, innovación y extensión; basada en la resolución de problemas, así como la formulación de escenarios futuros o desarrollos estratégicos para la Institución, que permita atender los retos específicos a corto, mediano y largo plazo que demanda el entorno." aria-label="Abrir ayuda sobre Agenda CTeI+Ex">i</button>
             </label>
 
-            <div id="contenedorLineas" class="dropdown"></div>
+            <div id="contenedorAgendaCteiEx" class="dropdown"></div>
+          </div>
+
+        </div>
+
+        <div class="row g-3 mt-1">
+
+          <div
+            id="contenedorDetalleModalidad"
+            class="col-12"
+            style="display:none;">
+            <label class="form-label">
+              Información adicional de la modalidad
+              <button
+                type="button"
+                class="campo-ayuda"
+                data-bs-toggle="modal"
+                data-bs-target="#modalAyudaModalidad"
+                aria-label="Abrir ayuda sobre la información adicional de la modalidad">i</button>
+            </label>
+
+            <textarea
+              id="txtDetalleModalidad"
+              class="form-control"
+              rows="4"
+              maxlength="2000"
+              placeholder="Indique fecha, hora y requerimientos u observaciones adicionales."></textarea>
           </div>
 
         </div>
@@ -765,6 +842,170 @@
   <div id="mensajeEstado" class="mt-3"></div>
 
 </form>
+
+  <div
+    class="modal fade"
+    id="modalAyudaModalidad"
+    tabindex="-1"
+    aria-labelledby="modalAyudaModalidadTitulo"
+    aria-hidden="true">
+
+    <div class="modal-dialog modal-dialog-scrollable modal-lg modal-dialog-centered">
+
+      <div class="modal-content">
+
+        <div class="modal-header">
+          <h5
+            class="modal-title"
+            id="modalAyudaModalidadTitulo">
+            Información adicional de la modalidad
+          </h5>
+
+          <button
+            type="button"
+            class="btn-close"
+            data-bs-dismiss="modal"
+            aria-label="Cerrar">
+          </button>
+        </div>
+
+        <div class="modal-body small">
+          <p>
+            Por favor, especifique la fecha y hora de la muestra e indique si
+            tiene requerimientos específicos u observaciones adicionales.
+          </p>
+
+          <p>
+            Recuerde que la institución cuenta con recursos limitados, tanto en
+            dispositivos tecnológicos como en espacios.
+          </p>
+
+          <p>
+            Para los requerimientos, diligencie la información así:
+            <strong>Dispositivo - Cantidad - Función</strong>. Si no tiene
+            ningún requerimiento especial, escriba <strong>NA</strong>.
+          </p>
+
+          <p>
+            Indique la hora de inicio y finalización de la muestra, por ejemplo:
+            <strong>07:00 a 22:00</strong>. De acuerdo con la hora propuesta,
+            solo se considerará una hora antes y una hora después para el montaje
+            y el desmontaje. Agradecemos el compromiso y la puntualidad.
+          </p>
+
+          <p>
+            Si selecciona entrega en <strong>AULA</strong> o
+            <strong>MUESTRA PÚBLICA INTERNA</strong>, indique:
+            <strong>Fecha - Bloque - Aula</strong>. Ejemplo:
+            <strong>Junio 3 - Bloque 13 - Aula 211</strong>. Si la clase es
+            remota, incluya también el enlace de conexión.
+          </p>
+
+          <p class="mb-0">
+            Si selecciona entrega en <strong>ESPACIO EXTERNO</strong>, indique:
+            <strong>Fecha - Lugar - Hora</strong>. Ejemplo:
+            <strong>Junio 3 - Alpujarra - 10:00 am</strong>. Incluya también
+            cualquier requerimiento específico u observación adicional.
+          </p>
+        </div>
+
+        <div class="modal-footer">
+          <button
+            type="button"
+            class="btn btn-secondary btn-sm"
+            data-bs-dismiss="modal">
+            Cerrar
+          </button>
+        </div>
+
+      </div>
+
+    </div>
+
+  </div>
+
+  <div
+    class="modal fade"
+    id="modalAyudaFormulario"
+    tabindex="-1"
+    aria-labelledby="modalAyudaFormularioTitulo"
+    aria-hidden="true">
+
+    <div class="modal-dialog modal-dialog-scrollable modal-md modal-dialog-centered">
+
+      <div class="modal-content">
+
+        <div class="modal-header">
+          <h5
+            class="modal-title"
+            id="modalAyudaFormularioTitulo">
+            Ayuda del formulario
+          </h5>
+
+          <button
+            type="button"
+            class="btn-close"
+            data-bs-dismiss="modal"
+            aria-label="Cerrar">
+          </button>
+        </div>
+
+        <div class="modal-body">
+          <p id="modalAyudaFormularioTexto" class="mb-0"></p>
+        </div>
+
+        <div class="modal-footer">
+          <button
+            type="button"
+            class="btn btn-secondary btn-sm"
+            data-bs-dismiss="modal">
+            Cerrar
+          </button>
+        </div>
+
+      </div>
+
+    </div>
+
+  </div>
+
+  <div
+    class="modal fade"
+    id="modalResultadosIntegracion"
+    tabindex="-1"
+    aria-labelledby="modalResultadosIntegracionTitulo"
+    aria-hidden="true">
+
+    <div class="modal-dialog modal-dialog-scrollable modal-lg modal-dialog-centered">
+
+      <div class="modal-content">
+
+        <div class="modal-header">
+          <h5
+            class="modal-title"
+            id="modalResultadosIntegracionTitulo">
+            Resultados de búsqueda
+          </h5>
+
+          <button
+            type="button"
+            class="btn-close"
+            data-bs-dismiss="modal"
+            aria-label="Cerrar">
+          </button>
+        </div>
+
+        <div
+          id="modalResultadosIntegracionCuerpo"
+          class="modal-body"
+          aria-live="polite">
+        </div>
+
+      </div>
+
+    </div>
+
+  </div>
 
   <div
     class="modal fade"
@@ -849,7 +1090,25 @@
 <script>
 
 
-window.onload = cargarDatosIniciales;
+document.addEventListener("click", function(evento) {
+  const botonAyuda = evento.target.closest("[data-ayuda-texto]");
+  if (!botonAyuda) return;
+
+  const modal = document.getElementById("modalAyudaFormulario");
+  const titulo = document.getElementById("modalAyudaFormularioTitulo");
+  const texto = document.getElementById("modalAyudaFormularioTexto");
+
+  if (!modal || !titulo || !texto) return;
+
+  titulo.textContent = botonAyuda.dataset.ayudaTitulo || "Ayuda del formulario";
+  texto.textContent = botonAyuda.dataset.ayudaTexto;
+  bootstrap.Modal.getOrCreateInstance(modal).show();
+});
+
+
+window.onload = function() {
+  cargarDatosIniciales();
+};
 
 
 function obtenerControlValidacion(elemento) {
@@ -960,6 +1219,12 @@ function poblarDesplegablesEstaticos() {
       "Seleccionar evidencias de desempeño",
       DB_ESTATICA.EvidenciasDesempeno || []
     ],
+    [
+      "contenedorAgendaCteiEx",
+      "agendaCteiEx",
+      "Seleccionar agenda CTeI+Ex",
+      DB_ESTATICA.AgendaCTEIEx || []
+    ],
   ];
 
   catalogos.forEach(function(catalogo) {
@@ -1032,13 +1297,6 @@ function actualizarDetalleModalidadMuestra(
 
   if (!modalidad || !contenedor || !detalle) return;
 
-  const opcion =
-    modalidad.options[modalidad.selectedIndex];
-
-  const texto = String(
-    opcion ? opcion.textContent : ""
-  ).toLowerCase();
-
   if (!modalidad.value) {
     modalidad.classList.remove("has-value");
     contenedor.style.display = "none";
@@ -1049,30 +1307,14 @@ function actualizarDetalleModalidadMuestra(
 
   modalidad.classList.add("has-value");
   contenedor.style.display = "block";
-  detalle.required =
-    texto.indexOf("muestra publica") === -1 &&
-    texto.indexOf("muestra pública") === -1;
+  detalle.required = true;
 
   if (valorInicial !== undefined) {
     detalle.value = String(valorInicial || "");
   }
 
-  if (
-    texto.indexOf("muestra publica") !== -1 ||
-    texto.indexOf("muestra pública") !== -1
-  ) {
-    detalle.placeholder =
-      "Dispositivo - Cantidad - Función, o NA";
-  } else if (texto.indexOf("aula abierta") !== -1) {
-    detalle.placeholder =
-      "Fecha - Bloque - Aula - Enlace si es remoto";
-  } else if (texto.indexOf("extern") !== -1) {
-    detalle.placeholder =
-      "Fecha - Lugar - Hora";
-  } else {
-    detalle.placeholder =
-      "Ingrese la información adicional";
-  }
+  detalle.placeholder =
+    "Indique fecha, hora y requerimientos u observaciones adicionales.";
 }
 
 
@@ -1236,18 +1478,21 @@ function establecerValoresSeleccionados(
       evidenciaProducto: "contenedorEvidenciasProducto",
       evidenciaDesempeno: "contenedorEvidenciasDesempeno",
       modalidadMuestra: "contenedorModalidadMuestra",
-      linea: "contenedorLineas"
+      linea: "contenedorLineas",
+      agendaCteiEx: "contenedorAgendaCteiEx"
     }[nombre]);
 
 
   actualizarTextoDesplegable(
     contenedor,
     nombre === "ira"
-      ? "Seleccionar indicadores IRA"
+      ? "Seleccionar resultados de aprendizaje"
       : nombre === "evidenciaProducto"
         ? "Seleccionar evidencias de producto"
         : nombre === "evidenciaDesempeno"
           ? "Seleccionar evidencias de desempeño"
+              : nombre === "agendaCteiEx"
+                ? "Seleccionar agenda CTeI+Ex"
           : nombre === "modalidadMuestra"
             ? "Seleccionar modalidad de muestra"
             : "Seleccionar líneas de investigación"
@@ -1311,22 +1556,7 @@ function activarFormulario(
   document.getElementById(
     "lblCursoSeleccionado"
   ).textContent =
-    `${codCurso} - ${nombreCurso}`;
-
-
-  document.getElementById(
-    "lblGrupoSeleccionado"
-  ).textContent =
-    idGrupo;
-
-
-  establecerEstadoCurso(
-    "Cargando..."
-  );
-
-  establecerDetalleCurso(
-    "Cargando información del curso..."
-  );
+    `${idGrupo} - ${nombreCurso}`;
 
 
   const secciones =
@@ -1492,6 +1722,11 @@ function activarFormulario(
         LineasInvestigacion:
           Array.isArray(res.LineasInvestigacion)
             ? res.LineasInvestigacion
+            : [],
+
+        AgendaCTEIEx:
+          Array.isArray(res.AgendaCTEIEx)
+            ? res.AgendaCTEIEx
             : []
       };
 
@@ -1677,15 +1912,6 @@ function cargarProyectoExistente(
           "block";
 
 
-        establecerEstadoCurso(
-          "Listo para diligenciar"
-        );
-
-        establecerDetalleCurso(
-          "Este grupo aún no tiene un Proyecto de Aula registrado."
-        );
-
-
         renderizarProyectosEquipo([
           {
             numeroProyecto: 1,
@@ -1825,6 +2051,13 @@ function cargarProyectoExistente(
             : []
         );
 
+        establecerValoresSeleccionados(
+          "agendaCteiEx",
+          Array.isArray(p.listaAgendaCteiEx)
+            ? p.listaAgendaCteiEx
+            : []
+        );
+
 
         cargarProyectosGuardados(
           Array.isArray(
@@ -1841,15 +2074,6 @@ function cargarProyectoExistente(
 
         btn.textContent =
           "Actualizar Proyecto de Aula";
-
-
-        establecerEstadoCurso(
-          "Proyecto registrado"
-        );
-
-        establecerDetalleCurso(
-          "Puedes revisarlo y actualizarlo."
-        );
 
 
         secciones.style.display =
@@ -2386,7 +2610,7 @@ function renderizarProyectosEquipo(
 
               <label class="form-label mb-0">
                 Título del proyecto del equipo ${numero}
-                <span class="required-asterisk">*</span>
+                <button type="button" class="campo-ayuda" data-ayuda-titulo="Título del proyecto del equipo" data-ayuda-texto="Escriba el título del proyecto específico que desarrollará este equipo." aria-label="Ayuda para el título del proyecto del equipo">i</button>
               </label>
 
               <button
@@ -2415,7 +2639,7 @@ function renderizarProyectosEquipo(
 
               <label class="form-label">
                 Integrantes del equipo
-                <span class="required-asterisk">*</span>
+                <button type="button" class="campo-ayuda" data-ayuda-titulo="Integrantes del equipo" data-ayuda-texto="Seleccione los estudiantes que integran este equipo." aria-label="Ayuda para los integrantes del equipo">i</button>
               </label>
 
               <div class="dropdown">
@@ -2455,7 +2679,7 @@ function renderizarProyectosEquipo(
                   class="form-label"
                   for="tipo_proyecto_${numero}">
                   ¿Es un Proyecto de Aula (PA) o un Proyecto Integrador de Aula (PIA)?
-                  <span class="required-asterisk">*</span>
+                  <button type="button" class="campo-ayuda" data-ayuda-titulo="Tipo de proyecto" data-ayuda-texto="Indique si el equipo desarrolla un PA o un PIA." aria-label="Ayuda para el tipo de proyecto">i</button>
                 </label>
 
                 <select
@@ -2479,29 +2703,27 @@ function renderizarProyectosEquipo(
 
                   <label class="form-label" for="integracion_${numero}">
                     Ingrese el código y nombre del curso, o el nombre de la estrategia académica con la que se integra
-                    <span class="required-asterisk">*</span>
+                    <button type="button" class="campo-ayuda" data-ayuda-titulo="Integración del proyecto" data-ayuda-texto="Busque y seleccione uno o más cursos o estrategias relacionados con el PIA." aria-label="Ayuda para la integración del proyecto">i</button>
                   </label>
 
-                  <input
-                    type="text"
-                    id="integracion_${numero}"
-                    class="form-control txt-integracion"
-                    placeholder="Código o nombre del curso">
+                  <div class="input-group integracion-busqueda">
+                    <input
+                      type="text"
+                      id="integracion_${numero}"
+                      class="form-control txt-integracion"
+                      placeholder="Código o nombre del curso">
 
-                  <button
-                    type="button"
-                    class="btn btn-outline-primary mt-2 btn-buscar-integracion">
-                    Buscar curso
-                  </button>
+                    <button
+                      type="button"
+                      class="btn btn-outline-secondary btn-sm btn-buscar-integracion">
+                      Buscar
+                    </button>
+                  </div>
 
                   <div
                     class="mt-2 integraciones-seleccionadas"
                     data-integraciones="${escaparHtml(JSON.stringify(grupo.integraciones || []))}">
                   </div>
-
-                  <div
-                    class="mt-2 resultados-integracion"
-                    aria-live="polite"></div>
 
                 </div>
 
@@ -2514,7 +2736,6 @@ function renderizarProyectosEquipo(
 
       })
       .join("");
-
 
   contenedor
     .querySelectorAll(
@@ -2610,11 +2831,6 @@ function renderizarProyectosEquipo(
               ".btn-buscar-integracion"
             );
 
-          const resultadosIntegracion =
-            proyecto.querySelector(
-              ".resultados-integracion"
-            );
-
           botonBuscarIntegracion.addEventListener(
             "click",
             function() {
@@ -2622,25 +2838,46 @@ function renderizarProyectosEquipo(
                 integracion.value.trim();
 
               if (!criterio) {
-                resultadosIntegracion.textContent =
-                  "Escriba un código o nombre de curso.";
+                integracion.focus();
                 return;
               }
+
+              const modal =
+                document.getElementById(
+                  "modalResultadosIntegracion"
+                );
+
+              const cuerpoModal =
+                document.getElementById(
+                  "modalResultadosIntegracionCuerpo"
+                );
+
+              const tituloModal =
+                document.getElementById(
+                  "modalResultadosIntegracionTitulo"
+                );
+
+              if (!modal || !cuerpoModal || !tituloModal) return;
 
               botonBuscarIntegracion.disabled =
                 true;
               botonBuscarIntegracion.textContent =
                 "Buscando...";
-              resultadosIntegracion.textContent =
+              tituloModal.textContent =
+                "Resultados para: " + criterio;
+              cuerpoModal.textContent =
                 "Consultando cursos...";
+              bootstrap.Modal.getOrCreateInstance(
+                modal
+              ).show();
 
               google.script.run
                 .withSuccessHandler(function(res) {
                   botonBuscarIntegracion.disabled =
                     false;
                   botonBuscarIntegracion.textContent =
-                    "Buscar curso";
-                  resultadosIntegracion.innerHTML =
+                    "Buscar";
+                  cuerpoModal.innerHTML =
                     "";
 
                   if (
@@ -2649,10 +2886,26 @@ function renderizarProyectosEquipo(
                     !Array.isArray(res.cursos) ||
                     !res.cursos.length
                   ) {
-                    resultadosIntegracion.textContent =
+                    cuerpoModal.textContent =
                       "No se encontraron cursos con ese criterio.";
                     return;
                   }
+
+                  const aviso =
+                    document.createElement("p");
+
+                  aviso.className =
+                    "mensaje-resultados-integracion";
+                  aviso.textContent =
+                    "Seleccione el curso que desea integrar al proyecto.";
+                  cuerpoModal.appendChild(aviso);
+
+                  const lista =
+                    document.createElement("div");
+
+                  lista.className =
+                    "d-grid gap-2";
+                  cuerpoModal.appendChild(lista);
 
                   res.cursos.forEach(function(curso) {
                     const opcion =
@@ -2660,7 +2913,7 @@ function renderizarProyectosEquipo(
 
                     opcion.type = "button";
                     opcion.className =
-                      "btn btn-outline-secondary btn-sm w-100 text-start mb-1";
+                      "btn btn-outline-secondary text-start";
                     opcion.textContent =
                       [
                         curso.codigoCursoFuncional,
@@ -2680,11 +2933,9 @@ function renderizarProyectosEquipo(
                       "click",
                       function() {
                         const seleccion =
-                          resultadosIntegracion
-                            .parentElement
-                            .querySelector(
-                              ".integraciones-seleccionadas"
-                            );
+                          proyecto.querySelector(
+                            ".integraciones-seleccionadas"
+                          );
 
                         const integraciones =
                           JSON.parse(
@@ -2723,12 +2974,13 @@ function renderizarProyectosEquipo(
                           proyecto
                         );
                         integracion.value = "";
-                        resultadosIntegracion.innerHTML =
-                          "";
+                        bootstrap.Modal.getOrCreateInstance(
+                          modal
+                        ).hide();
                       }
                     );
 
-                    resultadosIntegracion.appendChild(
+                    lista.appendChild(
                       opcion
                     );
                   });
@@ -2737,8 +2989,8 @@ function renderizarProyectosEquipo(
                   botonBuscarIntegracion.disabled =
                     false;
                   botonBuscarIntegracion.textContent =
-                    "Buscar curso";
-                  resultadosIntegracion.textContent =
+                    "Buscar";
+                  cuerpoModal.textContent =
                     error && error.message
                       ? error.message
                       : "No fue posible consultar los cursos.";
@@ -2895,7 +3147,7 @@ function enviarFormulario(e) {
       irasCatalogo.length
         ? document.getElementById("contenedorIras")
         : document.getElementById("contenedorIrasManuales"),
-      "Debe seleccionar o registrar al menos un Indicador de Resultado de Aprendizaje (IRA)."
+      "Debe seleccionar o registrar al menos un resultado de aprendizaje."
     );
 
     return;
@@ -2925,6 +3177,11 @@ function enviarFormulario(e) {
   const listaLineasInvest =
     obtenerValoresSeleccionados(
       "linea"
+    );
+
+  const listaAgendaCteiEx =
+    obtenerValoresSeleccionados(
+      "agendaCteiEx"
     );
 
 
@@ -2960,6 +3217,15 @@ function enviarFormulario(e) {
     mostrarErrorValidacion(
       document.getElementById("contenedorLineas"),
       "Debe seleccionar al menos una línea de investigación."
+    );
+
+    return;
+  }
+
+  if (!listaAgendaCteiEx.length) {
+    mostrarErrorValidacion(
+      document.getElementById("contenedorAgendaCteiEx"),
+      "Debe seleccionar al menos una opción de la agenda CTeI+Ex."
     );
 
     return;
@@ -3162,6 +3428,9 @@ function enviarFormulario(e) {
 
     listaLineasInvest:
       listaLineasInvest,
+
+    listaAgendaCteiEx:
+      listaAgendaCteiEx,
 
     listaProyectos:
       listaProyectos

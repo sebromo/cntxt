@@ -4,7 +4,8 @@ let DB_ESTATICA = {
   EvidenciasProducto: [],
   EvidenciasDesempeno: [],
   ModalidadesMuestra: [],
-  LineasInvestigacion: []
+  LineasInvestigacion: [],
+  AgendaCTEIEx: []
 };
 
 let cursoSeleccionado = null;
@@ -68,18 +69,6 @@ function alOcurrirError(
 
 function cargarDatosIniciales() {
   cargarUsuarioAutenticado();
-}
-
-
-function establecerEstadoCurso(texto) {
-  const estado = document.getElementById("lblEstadoCurso");
-  if (estado) estado.textContent = texto;
-}
-
-
-function establecerDetalleCurso(texto) {
-  const detalle = document.getElementById("lblDetalleCurso");
-  if (detalle) detalle.textContent = texto || "";
 }
 
 
