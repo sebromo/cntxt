@@ -616,7 +616,7 @@
       <div class="col-12">
         <label class="form-label">
           Nombre de la experiencia de aprendizaje
-          <button type="button" class="campo-ayuda" data-bs-toggle="modal" data-bs-target="#modalAyudaFormulario" data-ayuda-titulo="Nombre de la experiencia de aprendizaje" data-ayuda-texto="Escriba un título claro y concreto para la experiencia de aprendizaje según como lo haya planteado en la planificación curricular del curso y/o en la concertación de evaluaciones." aria-label="Ayuda para el título de la experiencia de aprendizaje">i</button>
+          <button type="button" class="campo-ayuda" data-bs-toggle="modal" data-bs-target="#modalAyudaFormulario" data-ayuda-id="nombreExperiencia" aria-label="Ayuda para el título de la experiencia de aprendizaje">i</button>
         </label>
 
         <input
@@ -630,7 +630,7 @@
       <div class="col-12">
         <label class="form-label">
           Descripción experiencia de aprendizaje
-          <button type="button" class="campo-ayuda" data-bs-toggle="modal" data-bs-target="#modalAyudaFormulario" data-ayuda-titulo="Descripción experiencia de aprendizaje" data-ayuda-texto="En este campo, registre la experiencia de aprendizaje que usted diseñó para el curso. Esta experiencia constituye el planteamiento común a partir del cual los estudiantes desarrollarán sus proyectos. Describa los objetivos, actividades y resultados esperados de la experiencia." aria-label="Ayuda para el enunciado y la descripción">i</button>
+          <button type="button" class="campo-ayuda" data-bs-toggle="modal" data-bs-target="#modalAyudaFormulario" data-ayuda-id="descripcionExperiencia" aria-label="Ayuda para el enunciado y la descripción">i</button>
         </label>
 
         <textarea
@@ -647,8 +647,8 @@
 
           <div class="col-md-6">
             <label class="form-label">
-              Resultados de aprendizaje
-              <button type="button" class="campo-ayuda" data-bs-toggle="modal" data-bs-target="#modalAyudaFormulario" data-ayuda-titulo="Resultados de aprendizaje" data-ayuda-texto="Seleccione los resultados de aprendizaje relacionados con el proyecto." aria-label="Ayuda para resultados de aprendizaje">i</button>
+              Indicadores de Resultado de aprendizaje
+              <button type="button" class="campo-ayuda" data-bs-toggle="modal" data-bs-target="#modalAyudaFormulario" data-ayuda-id="resultadosAprendizaje" aria-label="Ayuda para resultados de aprendizaje">i</button>
             </label>
 
             <div id="contenedorIras" class="dropdown mb-2"></div>
@@ -690,7 +690,7 @@
           <div class="col-md-6">
             <label class="form-label">
               Líneas de investigación
-              <button type="button" class="campo-ayuda" data-bs-toggle="modal" data-bs-target="#modalAyudaFormulario" data-ayuda-titulo="Líneas de investigación" data-ayuda-texto="Seleccione las líneas de investigación relacionadas con el proyecto." aria-label="Ayuda para líneas de investigación">i</button>
+              <button type="button" class="campo-ayuda" data-bs-toggle="modal" data-bs-target="#modalAyudaFormulario" data-ayuda-id="lineasInvestigacion" aria-label="Ayuda para líneas de investigación">i</button>
             </label>
 
             <div id="contenedorLineas" class="dropdown"></div>
@@ -703,7 +703,7 @@
           <div class="col-md-6">
             <label class="form-label">
               Evidencias de producto
-              <button type="button" class="campo-ayuda" data-bs-toggle="modal" data-bs-target="#modalAyudaFormulario" data-ayuda-titulo="Evidencias de producto" data-ayuda-texto="Seleccione los productos o entregables que evidenciarán el aprendizaje." aria-label="Ayuda para evidencias de producto">i</button>
+              <button type="button" class="campo-ayuda" data-bs-toggle="modal" data-bs-target="#modalAyudaFormulario" data-ayuda-id="evidenciasProducto" aria-label="Ayuda para evidencias de producto">i</button>
             </label>
 
             <div id="contenedorEvidenciasProducto" class="dropdown"></div>
@@ -712,7 +712,7 @@
           <div class="col-md-6">
             <label class="form-label">
               Evidencias de desempeño
-              <button type="button" class="campo-ayuda" data-bs-toggle="modal" data-bs-target="#modalAyudaFormulario" data-ayuda-titulo="Evidencias de desempeño" data-ayuda-texto="Seleccione las actividades de sustentación o ejecución que evidenciarán el desempeño." aria-label="Ayuda para evidencias de desempeño">i</button>
+              <button type="button" class="campo-ayuda" data-bs-toggle="modal" data-bs-target="#modalAyudaFormulario" data-ayuda-id="evidenciasDesempeno" aria-label="Ayuda para evidencias de desempeño">i</button>
             </label>
 
             <div id="contenedorEvidenciasDesempeno" class="dropdown"></div>
@@ -724,8 +724,8 @@
 
           <div class="col-md-6">
             <label class="form-label">
-              Modalidad de Muestra
-              <button type="button" class="campo-ayuda" data-bs-toggle="modal" data-bs-target="#modalAyudaFormulario" data-ayuda-titulo="Modalidad de muestra" data-ayuda-texto="Seleccione la modalidad en la que se presentará el proyecto." aria-label="Ayuda para la modalidad de muestra">i</button>
+              Espacio de presentación o entrega
+              <button type="button" class="campo-ayuda" data-bs-toggle="modal" data-bs-target="#modalAyudaFormulario" data-ayuda-id="modalidadMuestra" aria-label="Ayuda para la modalidad de muestra">i</button>
             </label>
 
             <select
@@ -744,7 +744,7 @@
           <div class="col-md-6">
             <label class="form-label">
               Agenda CTeI+Ex
-              <button type="button" class="campo-ayuda" data-bs-toggle="modal" data-bs-target="#modalAyudaFormulario" data-ayuda-titulo="Agenda CTeI+Ex" data-ayuda-texto="La agenda de Ciencia, Tecnología e Innovación + Extensión es una propuesta que surge de un ejercicio sistémico y reflexivo que permite definir la estrategia para el desarrollo de capacidades institucionales en ciencia, tecnología, innovación y extensión; basada en la resolución de problemas, así como la formulación de escenarios futuros o desarrollos estratégicos para la Institución, que permita atender los retos específicos a corto, mediano y largo plazo que demanda el entorno." aria-label="Abrir ayuda sobre Agenda CTeI+Ex">i</button>
+              <button type="button" class="campo-ayuda" data-bs-toggle="modal" data-bs-target="#modalAyudaFormulario" data-ayuda-id="agendaCteiEx" aria-label="Abrir ayuda sobre Agenda CTeI+Ex">i</button>
             </label>
 
             <div id="contenedorAgendaCteiEx" class="dropdown"></div>
@@ -765,8 +765,7 @@
                 class="campo-ayuda"
                 data-bs-toggle="modal"
                 data-bs-target="#modalAyudaFormulario"
-                data-ayuda-titulo="Información adicional de la modalidad"
-                data-ayuda-texto="Por favor, especifique la fecha y hora de la muestra e indique si tiene requerimientos específicos u observaciones adicionales.\n\nRecuerde que la institución cuenta con recursos limitados, tanto en dispositivos tecnológicos como en espacios.\n\nPara los requerimientos, diligencie la información así: Dispositivo - Cantidad - Función. Si no tiene ningún requerimiento especial, escriba NA.\n\nIndique la hora de inicio y finalización de la muestra, por ejemplo: 07:00 a 22:00. De acuerdo con la hora propuesta, solo se considerará una hora antes y una hora después para el montaje y el desmontaje. Agradecemos el compromiso y la puntualidad.\n\nSi selecciona entrega en AULA o MUESTRA PÚBLICA INTERNA, indique: Fecha - Bloque - Aula. Ejemplo: Junio 3 - Bloque 13 - Aula 211. Si la clase es remota, incluya también el enlace de conexión.\n\nSi selecciona entrega en ESPACIO EXTERNO, indique: Fecha - Lugar - Hora. Ejemplo: Junio 3 - Alpujarra - 10:00 am. Incluya también cualquier requerimiento específico u observación adicional."
+                data-ayuda-id="informacionModalidad"
                 aria-label="Abrir ayuda sobre la información adicional de la modalidad">i</button>
             </label>
 
@@ -794,7 +793,7 @@
     <div class="card-body">
 
       <p class="small text-muted">
-        Registre los proyectos específicos desarrollados por cada equipo de estudiantes a partir de la experiencia de aprendizaje anterior. Cada equipo puede desarrollar un proyecto diferente y asignarle su propio título.Con base en la experiencia de aprendizaje diseñada para los estudiantes, indique los proyectos que cada equipo llevará a cabo. Por favor, relacione los nombres de los integrantes junto al proyecto asignado. Puede añadir el número de equipos y proyectos segun lo requiera el curso.
+        Registre los proyectos específicos que desarrollará cada equipo a partir de la experiencia de aprendizaje definida anteriormente. Cada equipo puede desarrollar un proyecto diferente y asignarle su propio título. Seleccione los integrantes que conforman cada equipo y agregue tantos equipos como requiera el curso.
 
       </p>
 
@@ -881,10 +880,10 @@
         </div>
 
         <div class="modal-body small">
-          <p
+          <div
             id="modalAyudaFormularioTexto"
             class="mb-0"
-            style="white-space: pre-line;"></p>
+            ></div>
         </div>
 
         <div class="modal-footer">
@@ -1014,6 +1013,7 @@
 <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
 
 <?!= include('NucleoFrontend'); ?>
+<?!= include('AyudasFrontend'); ?>
 <?!= include('AutenticacionFrontend'); ?>
 <?!= include('IrasFrontend'); ?>
 <?!= include('CargaProyectoFrontend'); ?>
@@ -1029,16 +1029,16 @@ document
     const botonAyuda = evento.relatedTarget;
     const titulo = document.getElementById("modalAyudaFormularioTitulo");
     const texto = document.getElementById("modalAyudaFormularioTexto");
+    const ayuda =
+      AYUDAS_FORMULARIO[botonAyuda && botonAyuda.dataset.ayudaId];
 
-    if (!botonAyuda || !titulo || !texto) return;
+    if (!botonAyuda || !titulo || !texto || !ayuda) return;
 
     titulo.textContent =
-      botonAyuda.dataset.ayudaTitulo ||
-      "Ayuda del formulario";
+      ayuda.titulo;
 
-    texto.textContent =
-      (botonAyuda.dataset.ayudaTexto || "")
-        .replace(/\\n/g, "\n");
+    texto.innerHTML =
+      ayuda.contenido;
   });
 
 
@@ -2608,7 +2608,7 @@ function renderizarProyectosEquipo(
 
               <label class="form-label mb-0">
                 Título del proyecto del equipo ${numero}
-                <button type="button" class="campo-ayuda" data-bs-toggle="modal" data-bs-target="#modalAyudaFormulario" data-ayuda-titulo="Título del proyecto del equipo" data-ayuda-texto="Escriba el título del proyecto específico que desarrollará este equipo." aria-label="Ayuda para el título del proyecto del equipo">i</button>
+                <button type="button" class="campo-ayuda" data-bs-toggle="modal" data-bs-target="#modalAyudaFormulario" data-ayuda-id="tituloProyectoEquipo" aria-label="Ayuda para el título del proyecto del equipo">i</button>
               </label>
 
               <button
@@ -2637,7 +2637,7 @@ function renderizarProyectosEquipo(
 
               <label class="form-label">
                 Integrantes del equipo
-                <button type="button" class="campo-ayuda" data-bs-toggle="modal" data-bs-target="#modalAyudaFormulario" data-ayuda-titulo="Integrantes del equipo" data-ayuda-texto="Seleccione los estudiantes que integran este equipo." aria-label="Ayuda para los integrantes del equipo">i</button>
+                <button type="button" class="campo-ayuda" data-bs-toggle="modal" data-bs-target="#modalAyudaFormulario" data-ayuda-id="integrantesEquipo" aria-label="Ayuda para los integrantes del equipo">i</button>
               </label>
 
               <div class="dropdown">
@@ -2677,7 +2677,7 @@ function renderizarProyectosEquipo(
                   class="form-label"
                   for="contexto_proyecto_${numero}">
                   Ámbito de contextualización / articulación
-                  <button type="button" class="campo-ayuda" data-bs-toggle="modal" data-bs-target="#modalAyudaFormulario" data-ayuda-titulo="Ámbito de contextualización / articulación" data-ayuda-texto="Seleccione el ámbito desde el cual se contextualiza o articula el proyecto del equipo." aria-label="Ayuda para el ámbito de contextualización o articulación">i</button>
+                  <button type="button" class="campo-ayuda" data-bs-toggle="modal" data-bs-target="#modalAyudaFormulario" data-ayuda-id="contextoProyecto" aria-label="Ayuda para el ámbito de contextualización o articulación">i</button>
                 </label>
 
                 <div
@@ -2694,7 +2694,7 @@ function renderizarProyectosEquipo(
                   class="form-label"
                   for="tipo_proyecto_${numero}">
                   ¿Es un Proyecto de Aula (PA) o un Proyecto Integrador de Aula (PIA)?
-                  <button type="button" class="campo-ayuda" data-bs-toggle="modal" data-bs-target="#modalAyudaFormulario" data-ayuda-titulo="Tipo de proyecto" data-ayuda-texto="Indique si el equipo desarrolla un PA o un PIA." aria-label="Ayuda para el tipo de proyecto">i</button>
+                  <button type="button" class="campo-ayuda" data-bs-toggle="modal" data-bs-target="#modalAyudaFormulario" data-ayuda-id="tipoProyecto" aria-label="Ayuda para el tipo de proyecto">i</button>
                 </label>
 
                 <select
@@ -2718,7 +2718,7 @@ function renderizarProyectosEquipo(
 
                   <label class="form-label" for="integracion_${numero}">
                     ¿Con qué curso(s) o se integra este proyecto?
-                    <button type="button" class="campo-ayuda" data-bs-toggle="modal" data-bs-target="#modalAyudaFormulario" data-ayuda-titulo="Integración del proyecto" data-ayuda-texto="Busque y seleccione uno o más cursos o estrategias relacionados con el PIA." aria-label="Ayuda para la integración del proyecto">i</button>
+                    <button type="button" class="campo-ayuda" data-bs-toggle="modal" data-bs-target="#modalAyudaFormulario" data-ayuda-id="integracionProyecto" aria-label="Ayuda para la integración del proyecto">i</button>
                   </label>
 
                   <div class="input-group integracion-busqueda">
@@ -3450,15 +3450,9 @@ function enviarFormulario(e) {
       });
 
     listaProyectos.push({
-
       numeroProyecto:
         numero,
-
-      tipoProyecto:
         tipoProyecto,
-
-      titulo:
-        tituloProyecto,
 
       contexto:
         proyectos[i].contexto,
