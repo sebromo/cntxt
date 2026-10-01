@@ -1,0 +1,15 @@
+export interface Env {
+  ALLOWED_ORIGIN: string;
+  GOOGLE_ALLOWED_DOMAIN: string;
+  GOOGLE_CLIENT_ID: string;
+  GOOGLE_SERVICE_ACCOUNT_JSON: string;
+  GCP_PROJECT_ID: string;
+  FIRESTORE_DATABASE: string;
+  PERIODO_MATRICULAS: string;
+  PERIODO_OPERATIVO: string;
+  CACHE_SECONDS: string;
+  ENVIRONMENT: string;
+  GOOGLE_SHEETS_INFO_ID: string;
+  GOOGLE_SHEETS_ENROLLMENTS_ID: string;
+  GOOGLE_SHEETS_ENROLLMENTS_TAB: string;
+}

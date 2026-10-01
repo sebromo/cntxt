@@ -1,0 +1,24 @@
+{
+  "$schema": "https://developers.cloudflare.com/workers/wrangler/config-schema.json",
+  "name": "cntxt-api",
+  "main": "src/index.ts",
+  "compatibility_date": "2025-02-14",
+  "compatibility_flags": ["nodejs_compat"],
+  "vars": {
+    "ALLOWED_ORIGIN": "http://localhost:5173,https://cntxt-web-staging.pages.dev,https://staging.cntxt-web-staging.pages.dev",
+    "GOOGLE_ALLOWED_DOMAIN": "pascualbravo.edu.co",
+    "GOOGLE_CLIENT_ID": "63389208974-ghlbj4bkhu0b8tldaqg7nfhdrr7eviqe.apps.googleusercontent.com",
+    "GCP_PROJECT_ID": "celtic-origin-508311-g0",
+    "FIRESTORE_DATABASE": "(default)",
+    "PERIODO_MATRICULAS": "20262",
+    "PERIODO_OPERATIVO": "20262",
+    "CACHE_SECONDS": "300",
+    "ENVIRONMENT": "staging",
+    "GOOGLE_SHEETS_INFO_ID": "1zRpNdV4miNFQVBZdTnOKQCKwDLL7QeNUSkEQVLx00wI",
+    "GOOGLE_SHEETS_ENROLLMENTS_ID": "1_VKgbtzut39tqNhM-tfEDUnm3D1yOCeRpsC2uM3CxQw",
+    "GOOGLE_SHEETS_ENROLLMENTS_TAB": "Hoja1"
+  },
+  "triggers": {
+    "crons": ["0 */6 * * *"]
+  }
+}
