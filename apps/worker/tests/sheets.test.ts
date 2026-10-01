@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildEnrollmentGroups } from "../src/sync/sheets";
+import { buildCurricula, buildEnrollmentGroups } from "../src/sync/sheets";
 
 const headers = [
   "Periodo", "CodigoEstudiante", "TipoDeIdentificacion", "Identificacion", "ApellidosDeEstudiante", "NombresDeEstudiante", "Email", "EmailInstitucional", "TelefonoEstudiante", "CelularEstudiante", "DireccionEstudiante", "EstadoDeEstudiante", "Programa", "Convenio", "Departamento", "CodigoInterno", "Asignatura", "AsignaturaSinonimo", "Grupo", "Jornada", "EstadoDeAsignatura", "Horario", "IdentificacionDocente", "ApellidosDeDocente", "NombresDeDocente", "EmailDocente", "EmailInstitucionalDocente"
@@ -23,5 +23,17 @@ describe("Sheets enrollment mapping", () => {
       Departamento: "MECÁNICA",
       EstadoDeAsignatura: "Matriculada"
     });
+  });
+});
+
+describe("Sheets curriculum mapping", () => {
+  it("groups course rows and IRA records using the legacy curriculum contract", () => {
+    const curricula = buildCurricula([
+      [["codigoCurso", "ME0017", "ME0018"], ["nombreCurso", "Diseño mecánico", "Dinámica"], ["unidadResultadoAprendizaje", "Diseño", "Movimiento"], ["URA", "", ""], ["IRA 1", "Diseñar soluciones mecánicas", "Evaluar movimiento"], ["IRA 2", "Evaluar prototipos", "Modelar sistemas"]],
+      [["codigoCurso", "ME0017"], ["nombreCurso", "Diseño mecánico"], ["IRA 3", "Validar prototipos"]],
+      []
+    ]);
+    expect(curricula.get("ME0017")).toMatchObject({ codigo_curso: "ME0017", nombre: "Diseño mecánico", unidad_resultado_aprendizaje: "Diseño", iras: [{ id: "IRA 1" }, { id: "IRA 2" }, { id: "IRA 3" }] });
+    expect(curricula.get("ME0018")).toMatchObject({ codigo_curso: "ME0018", nombre: "Dinámica", iras: [{ id: "IRA 1" }, { id: "IRA 2" }] });
   });
 });

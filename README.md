@@ -87,7 +87,7 @@ Publicar el Worker, si se modifica su código:
 npx wrangler deploy -c apps/worker/wrangler.jsonc
 ```
 
-La sincronización Sheets -> Firestore se ejecuta mediante el Cron `0 */6 * * *` y escribe únicamente en `configuracion_cf` y `matriculas_cf`. La cuenta de servicio necesita acceso de lectura a las dos hojas configuradas y el secreto `GOOGLE_SERVICE_ACCOUNT_JSON` debe existir en el Worker.
+La sincronización Sheets -> Firestore se ejecuta mediante el Cron `0 */6 * * *` y escribe en `configuracion_cf`, `matriculas_cf` y `curriculos_cf`. Los currículos se leen de los tres libros configurados en `GOOGLE_SHEETS_CURRICULUM_IDS`; la cuenta de servicio necesita acceso de lectura a `Info_PB`, la hoja de matrículas y esos tres libros. El secreto `GOOGLE_SERVICE_ACCOUNT_JSON` debe existir en el Worker.
 
 ## Limitaciones actuales
 

@@ -17,6 +17,17 @@ const readValues = async (firestore: FirestoreClient, spreadsheetId: string, ran
   return body.values ?? [];
 };
 
+const readWorkbookRows = async (firestore: FirestoreClient, spreadsheetId: string): Promise<SheetRows[]> => {
+  const token = await firestore.accessTokenFor("https://www.googleapis.com/auth/spreadsheets.readonly");
+  const metadataResponse = await fetch(`https://sheets.googleapis.com/v4/spreadsheets/${encodeURIComponent(spreadsheetId)}?fields=sheets.properties.title`, {
+    headers: { authorization: `Bearer ${token}` }
+  });
+  if (!metadataResponse.ok) throw new Error(`Google Sheets rechazó el libro ${spreadsheetId} (${metadataResponse.status}). Comparte la hoja con la cuenta de servicio del Worker.`);
+  const metadata = await metadataResponse.json() as { sheets?: Array<{ properties?: { title?: string } }> };
+  const title = metadata.sheets?.[0]?.properties?.title ?? "";
+  return title ? [await readValues(firestore, spreadsheetId, title)] : [];
+};
+
 const rowsAsObjects = (rows: SheetRows): Array<Record<string, Cell>> => {
   const headers = (rows[0] ?? []).map((header) => stringValue(header));
   return rows.slice(1).filter((row) => row.some(nonEmpty)).map((row) => Object.fromEntries(headers.map((header, index) => [header, row[index] ?? ""])));
@@ -95,9 +106,81 @@ const syncEnrollments = async (firestore: FirestoreClient, env: Env): Promise<nu
   return groups.size;
 };
 
-export const syncSheetsToCf = async (env: Env): Promise<{ catalogs: number; groups: number }> => {
+const normalizeHeader = (value: Cell): string => stringValue(value).toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]/g, "");
+
+const curriculumRows = (rows: SheetRows): Array<Record<string, string>> => {
+  const courseCodes = rows[0] ?? [];
+  const parameterRows = new Map<string, Cell[]>();
+  for (const row of rows.slice(1)) {
+    const parameter = normalizeHeader(row[0] ?? null);
+    if (parameter) parameterRows.set(parameter, row);
+  }
+
+  const nameRow = parameterRows.get("nombrecurso") ?? parameterRows.get("nombre");
+  const unitRow = parameterRows.get("unidadresultadoaprendizaje") ?? parameterRows.get("unidadresultadodeaprendizaje") ?? parameterRows.get("unidad");
+  const result: Array<Record<string, string>> = [];
+  for (let column = 1; column < courseCodes.length; column += 1) {
+    const codigo = stringValue(courseCodes[column]);
+    if (!codigo) continue;
+    for (const [parameter, row] of parameterRows) {
+      if (!parameter.startsWith("ira") || !nonEmpty(row[column])) continue;
+      result.push({
+        codigo,
+        nombre: stringValue(nameRow?.[column]),
+        unidad: stringValue(unitRow?.[column]),
+        iraId: stringValue(row[0]),
+        indicador: stringValue(row[column])
+      });
+    }
+    if (!result.some((row) => row.codigo === codigo)) {
+      result.push({ codigo, nombre: stringValue(nameRow?.[column]), unidad: stringValue(unitRow?.[column]), iraId: "", indicador: "" });
+    }
+  }
+  return result;
+};
+
+export const buildCurricula = (sources: SheetRows[]): Map<string, Record<string, unknown>> => {
+  const curricula = new Map<string, Record<string, unknown>>();
+  for (const rows of sources) {
+    for (const row of curriculumRows(rows)) {
+      if (!row.codigo) continue;
+      const curriculum = curricula.get(row.codigo) ?? {
+        codigo_curso: row.codigo,
+        nombre: row.nombre,
+        unidad_resultado_aprendizaje: row.unidad,
+        unidades_didacticas: [],
+        iras: []
+      };
+      if (!String(curriculum.nombre ?? "") && row.nombre) curriculum.nombre = row.nombre;
+      if (!String(curriculum.unidad_resultado_aprendizaje ?? "") && row.unidad) curriculum.unidad_resultado_aprendizaje = row.unidad;
+      const iras = curriculum.iras as Array<{ id: string; indicador: string }>;
+      if (row.indicador && !iras.some((ira) => ira.id === (row.iraId || row.indicador) || ira.indicador === row.indicador)) {
+        iras.push({ id: row.iraId || String(iras.length + 1), indicador: row.indicador });
+      }
+      curricula.set(row.codigo, curriculum);
+    }
+  }
+  return curricula;
+};
+
+const syncCurricula = async (firestore: FirestoreClient, env: Env): Promise<number> => {
+  const spreadsheetIds = env.GOOGLE_SHEETS_CURRICULUM_IDS.split(",").map((value) => value.trim()).filter(Boolean);
+  if (spreadsheetIds.length !== 3) throw new Error("Se requieren exactamente tres libros en GOOGLE_SHEETS_CURRICULUM_IDS.");
+  const sources = (await Promise.all(spreadsheetIds.map((id) => readWorkbookRows(firestore, id)))).flat();
+  const curricula = buildCurricula(sources);
+  if (!curricula.size) throw new Error("No se encontraron filas curriculares válidas en los tres libros de Google Sheets.");
+  for (const [code, curriculum] of curricula) {
+    const encoded = toFirestore({ ...curriculum, sincronizacion: { fuente: "Google Sheets API", fecha: new Date() } });
+    if (!("mapValue" in encoded)) throw new Error(`No fue posible serializar el currículo ${code}.`);
+    await firestore.patchDocument(`curriculos_cf/${encodeURIComponent(code)}`, encoded.mapValue.fields);
+  }
+  return curricula.size;
+};
+
+export const syncSheetsToCf = async (env: Env): Promise<{ catalogs: number; groups: number; curricula: number }> => {
   const firestore = new FirestoreClient(env);
   const catalogs = await syncCatalogs(firestore, env);
   const groups = await syncEnrollments(firestore, env);
-  return { catalogs, groups };
+  const curricula = await syncCurricula(firestore, env);
+  return { catalogs, groups, curricula };
 };

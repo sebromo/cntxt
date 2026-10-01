@@ -15,7 +15,7 @@
 | Firestore REST | PARTIAL | `apps/worker/src/firestore/client.ts` | Requiere secreto de cuenta de servicio. |
 | Repositorio Firestore | DONE | `apps/worker/src/repositories/cntxt.ts` | Usa exclusivamente las colecciones aisladas `_cf`; conserva IDs, subrutas y campos observados. |
 | Frontend React | PARTIAL | `apps/web/src/App.tsx` | Flujo principal funcional; requiere pruebas E2E y catálogo real. |
-| Sincronización Sheets | DEFERRED | `Código.js` original | Permanece temporalmente en Apps Script. |
+| Sincronización Sheets | PARTIAL | `apps/worker/src/sync/sheets.ts` | Catálogos, matrículas y currículos se sincronizan al espacio `_cf`; exportaciones administrativas permanecen en Apps Script. |
 | Exportación administrativa | DEFERRED | `exportprojects.js` original | No se expone como endpoint público. |
 | Firestore rules/indexes | BLOCKED | No existen en el clon | Requiere acceso a Firebase/GCP. |
 
