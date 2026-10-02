@@ -90,9 +90,22 @@ function cargarUsuarioAutenticado() {
 
       grupos.forEach(function(g) {
 
+        const sinonimoCurso =
+          String(
+            g.asignaturaSinonimo ||
+            ""
+          )
+            .trim()
+            .replace(
+              /^[A-Z0-9]+\s*-\s*/i,
+              ""
+            );
+
         const nombreCurso =
           String(
-            g.nombreCurso || ""
+            sinonimoCurso ||
+            g.nombreCurso ||
+            ""
           ).trim() ||
           "Curso sin nombre en los datos sincronizados";
 

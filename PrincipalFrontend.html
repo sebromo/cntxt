@@ -1215,6 +1215,26 @@ function etiquetaIntegracion(integracion) {
 }
 
 
+function obtenerNombreCursoIntegracion(curso) {
+
+  const sinonimo =
+    String(curso && curso.asignaturaSinonimo || "")
+      .trim();
+
+  return String(
+    sinonimo ||
+    curso && curso.asignatura ||
+    ""
+  )
+    .trim()
+    .replace(
+      /^[A-Z0-9]+\s*-\s*/i,
+      ""
+    )
+    .trim();
+}
+
+
 function leerProyectosEquipo() {
 
   return Array.from(
@@ -1962,6 +1982,9 @@ function renderizarProyectosEquipo(
                   cuerpoModal.appendChild(lista);
 
                   res.cursos.forEach(function(curso) {
+                    const nombreCurso =
+                      obtenerNombreCursoIntegracion(curso);
+
                     const opcion =
                       document.createElement("button");
 
@@ -1971,7 +1994,7 @@ function renderizarProyectosEquipo(
                     opcion.textContent =
                       [
                         curso.codigoCursoFuncional,
-                        curso.asignatura,
+                        nombreCurso,
                         "Grupo " + curso.numeroGrupo,
                         [
                           curso.nombresDeDocente,
@@ -2001,7 +2024,7 @@ function renderizarProyectosEquipo(
                           idGrupo:
                             String(curso.idGrupo || ""),
                           asignatura:
-                            String(curso.asignatura || ""),
+                            nombreCurso,
                           nombresDeDocente:
                             String(curso.nombresDeDocente || ""),
                           apellidosDeDocente:
