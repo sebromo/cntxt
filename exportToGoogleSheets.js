@@ -45,6 +45,8 @@ const BQ_CONFIG = {
 
   HASH_PREFIX: 'CNTXT_BQ_HASH_',
   HASH_MATRICULAS: 'CNTXT_BQ_HASH_MATRICULAS_SHEETS',
+  PROJECTS_SCHEMA_VERSION_KEY: 'CNTXT_BQ_PROJECTS_SCHEMA_VERSION',
+  PROJECTS_SCHEMA_VERSION: '2',
   CATALOG_CACHE_KEY: 'CNTXT_CATALOGOS'
 };
 
@@ -54,11 +56,8 @@ const BQ_CONFIG = {
  ***************************************************************/
 
 const SHEETS_CONFIG = {
-  // Si el proyecto está vinculado al Spreadsheet, puede quedar ''.
   SPREADSHEET_ID: '1_VKgbtzut39tqNhM-tfEDUnm3D1yOCeRpsC2uM3CxQw',
-
-  SHEET_NAME: 'Hoja1',
-  HEADER_ROW: 1
+  SHEET_NAME: 'Hoja1'
 };
 
 
@@ -416,9 +415,6 @@ function obtenerHojaMatriculas_() {
 
 /***************************************************************
  * VALIDACIÓN DE ENCABEZADOS
- *
- * No se modifican los encabezados.
- * Si uno no es válido para BigQuery, se detiene la carga.
  ***************************************************************/
 
 function validarEncabezadosMatriculas_(encabezados) {
@@ -513,6 +509,12 @@ function sincronizarTodoLoDemasDesdeFirebase() {
     const hashes = {};
     let actualizadas = 0;
     let sinCambios = 0;
+    const propiedadesScript =
+      PropertiesService.getScriptProperties();
+    const migrarEsquemaProyectos =
+      propiedadesScript.getProperty(
+        BQ_CONFIG.PROJECTS_SCHEMA_VERSION_KEY
+      ) !== BQ_CONFIG.PROJECTS_SCHEMA_VERSION;
 
     Object.keys(modelo).forEach(function(nombreTabla) {
 
@@ -528,7 +530,10 @@ function sincronizarTodoLoDemasDesdeFirebase() {
 
       hashes[clave] = hash;
 
-      if (propiedades[clave] === hash) {
+      if (
+        propiedades[clave] === hash &&
+        !(nombreTabla === 'proyectos' && migrarEsquemaProyectos)
+      ) {
 
         console.log(
           'Sin cambios: ' +
@@ -536,6 +541,7 @@ function sincronizarTodoLoDemasDesdeFirebase() {
         );
 
         sinCambios++;
+
         return;
       }
 
@@ -560,6 +566,11 @@ function sincronizarTodoLoDemasDesdeFirebase() {
         hashes,
         false
       );
+
+    propiedadesScript.setProperty(
+      BQ_CONFIG.PROJECTS_SCHEMA_VERSION_KEY,
+      BQ_CONFIG.PROJECTS_SCHEMA_VERSION
+    );
 
     console.log(
       'Tablas actualizadas: ' +
@@ -684,6 +695,7 @@ function construirModeloAnalitico_(
     const idGrupo =
       normalizarString_(datos.id_grupo);
 
+
     /***********************************************************
      * EXPERIENCIA
      ***********************************************************/
@@ -767,6 +779,7 @@ function construirModeloAnalitico_(
       });
     }
 
+
     /***********************************************************
      * LÍNEAS
      ***********************************************************/
@@ -829,6 +842,7 @@ function construirModeloAnalitico_(
       });
     });
 
+
     /***********************************************************
      * IRAs
      ***********************************************************/
@@ -882,6 +896,7 @@ function construirModeloAnalitico_(
           timestamp
       });
     });
+
 
     /***********************************************************
      * EVIDENCIAS PRODUCTO
@@ -941,6 +956,7 @@ function construirModeloAnalitico_(
       });
     });
 
+
     /***********************************************************
      * EVIDENCIAS DESEMPEÑO
      ***********************************************************/
@@ -999,6 +1015,7 @@ function construirModeloAnalitico_(
       });
     });
 
+
     /***********************************************************
      * AGENDA CTEI
      ***********************************************************/
@@ -1056,6 +1073,7 @@ function construirModeloAnalitico_(
           timestamp
       });
     });
+
 
     /***********************************************************
      * PROYECTOS
@@ -1123,6 +1141,7 @@ function construirModeloAnalitico_(
         });
       }
 
+
       /*********************************************************
        * CONTEXTOS
        *********************************************************/
@@ -1186,6 +1205,7 @@ function construirModeloAnalitico_(
             timestamp
         });
       });
+
 
       /*********************************************************
        * INTEGRACIONES
@@ -1274,6 +1294,7 @@ function construirModeloAnalitico_(
             timestamp
         });
       });
+
 
       /*********************************************************
        * ESTUDIANTES DEL PROYECTO
@@ -2105,18 +2126,11 @@ function asegurarTablaVaciaBigQuery_(
 
   try {
 
-    BigQuery.Tables.get(
+    BigQuery.Tables.delete(
       BQ_CONFIG.PROJECT_ID,
       BQ_CONFIG.DATASET_ID,
       nombreTabla
     );
-
-    ejecutarQueryBigQuery_(
-      'TRUNCATE TABLE ' +
-      fq_(nombreTabla)
-    );
-
-    return;
 
   } catch (e) {
 
@@ -2351,61 +2365,6 @@ function esperarJobBigQuery_(jobId) {
         BQ_CONFIG.POLL_MAX_MS
       );
   }
-}
-
-
-function ejecutarQueryBigQuery_(sql) {
-
-  const job = {
-
-    jobReference: {
-
-      projectId:
-        BQ_CONFIG.PROJECT_ID,
-
-      jobId:
-        crearJobId_('sql'),
-
-      location:
-        BQ_CONFIG.LOCATION
-    },
-
-    configuration: {
-
-      query: {
-
-        query:
-          sql,
-
-        useLegacySql:
-          false
-      }
-    }
-  };
-
-  const resultado =
-    BigQuery.Jobs.insert(
-      job,
-      BQ_CONFIG.PROJECT_ID
-    );
-
-  return esperarJobBigQuery_(
-    resultado.jobReference.jobId
-  );
-}
-
-
-function fq_(nombre) {
-
-  return (
-    '`' +
-    BQ_CONFIG.PROJECT_ID +
-    '.' +
-    BQ_CONFIG.DATASET_ID +
-    '.' +
-    nombre +
-    '`'
-  );
 }
 
 
@@ -2754,52 +2713,6 @@ function arraySeguro_(valor) {
   return Array.isArray(valor)
     ? valor
     : [];
-}
-
-
-function valorCampo_(
-  objeto,
-  nombres
-) {
-
-  if (
-    !objeto ||
-    typeof objeto !== 'object'
-  ) {
-    return null;
-  }
-
-  for (
-    let i = 0;
-    i < nombres.length;
-    i++
-  ) {
-
-    const nombre =
-      nombres[i];
-
-    if (
-      !Object.prototype.hasOwnProperty.call(
-        objeto,
-        nombre
-      )
-    ) {
-      continue;
-    }
-
-    const valor =
-      objeto[nombre];
-
-    if (
-      valor !== undefined &&
-      valor !== null &&
-      valor !== ''
-    ) {
-      return valor;
-    }
-  }
-
-  return null;
 }
 
 
