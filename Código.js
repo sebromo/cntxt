@@ -1689,7 +1689,8 @@ function obtenerContextoUsuario() {
         "ERROR",
 
       message:
-        "No se encontraron grupos asignados para el correo institucional autenticado."
+        "No se encontraron grupos asignados para el correo institucional autenticado: " +
+        correo
 
     };
 
