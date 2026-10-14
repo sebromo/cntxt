@@ -19,6 +19,12 @@
     "GOOGLE_SHEETS_ENROLLMENTS_TAB": "Hoja1",
     "GOOGLE_SHEETS_CURRICULUM_IDS": "1io7L_Q-FQCdnBdj9AoEWHpd4xL4b3MnmWTEtoYO0Ofw,18kwEx_tb_BXp-sKlbYh6Ep5HIUPV02dA7YsXb69rSRY,1UMY-lcEJGVVNkX0eI_7Q19neq8cDX0_JnVbUzPZPU-4"
   },
+  "hyperdrive": [
+  {
+    "binding": "HYPERDRIVE",
+    "id": "f3483b17b86445d3b417a59abf38f3a6"
+  }
+],
   "triggers": {
     "crons": ["0 */6 * * *"]
   }

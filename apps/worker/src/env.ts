@@ -13,4 +13,5 @@ export interface Env {
   GOOGLE_SHEETS_ENROLLMENTS_ID: string;
   GOOGLE_SHEETS_ENROLLMENTS_TAB: string;
   GOOGLE_SHEETS_CURRICULUM_IDS: string;
+  HYPERDRIVE: Hyperdrive;
 }
