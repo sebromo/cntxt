@@ -10,9 +10,9 @@ export interface ApiErrorBody {
 
 export interface Docente {
   idDocente: string;
-  nombre: string;
-  apellido: string;
-  email: string;
+  nombreDocente: string;
+  apellidoDocente: string;
+  emailDocenteInstitucional: string;
 }
 
 export interface Grupo {
@@ -23,39 +23,22 @@ export interface Grupo {
   idDocente: string;
   nombreDocente: string;
   apellidoDocente: string;
-  emailDocente: string;
+  emailDocenteInstitucional: string;
 }
 
 export interface CursoIntegracion {
   idGrupo: string;
   codigoCursoFuncional: string;
-  asignatura: string;
+  nombreCurso: string;
   numeroGrupo: string;
-  nombresDeDocente: string;
-  apellidosDeDocente: string;
+  nombreDocente: string;
+  apellidoDocente: string;
 }
 
 export interface Estudiante {
-  identificacion?: string;
-  nombres?: string;
-  apellidos?: string;
-  email?: string;
-  emailInstitucional?: string;
-  CodigoEstudiante?: string;
-  TipoDeIdentificacion?: string;
-  Identificacion: string;
-  ApellidosDeEstudiante?: string;
-  NombresDeEstudiante?: string;
-  Email?: string;
-  EmailInstitucional?: string;
-  TelefonoEstudiante?: string;
-  CelularEstudiante?: string;
-  DireccionEstudiante?: string;
-  EstadoDeEstudiante?: string;
-  Programa?: string;
-  Convenio?: string;
-  Departamento?: string;
-  EstadoDeAsignatura?: string;
+  identificacion: string;
+  nombres: string;
+  apellidos: string;
 }
 
 export interface CatalogItem {
@@ -74,11 +57,28 @@ export interface Catalogos {
 }
 
 export interface Ira {
-  id?: string | number;
+  id?: string;
+  codigo?: string;
+  uraId?: string;
+  eraId?: string;
+  uraNombre?: string;
+  eraNombre?: string;
   indicador?: string;
   nombre?: string;
   descripcion?: string;
   [key: string]: unknown;
+}
+
+export interface Era {
+  id: string;
+  nombre: string;
+  iras: Ira[];
+}
+
+export interface Ura {
+  id: string;
+  nombre: string;
+  eras: Era[];
 }
 
 export interface Curriculo {
@@ -86,14 +86,18 @@ export interface Curriculo {
   nombre: string;
   unidadResultadoAprendizaje: string;
   unidadesDidacticas: unknown[];
+  uras: Ura[];
   iras: Ira[];
 }
 
+export const curriculumIraKey = (uraId: string, eraId: string, iraId: string): string =>
+  JSON.stringify([uraId, eraId, iraId]);
+
 export interface Integracion {
   idGrupo: string;
-  asignatura: string;
-  nombresDeDocente: string;
-  apellidosDeDocente: string;
+  nombreCurso: string;
+  nombreDocente: string;
+  apellidoDocente: string;
 }
 
 export interface ProyectoEquipo {
@@ -102,25 +106,26 @@ export interface ProyectoEquipo {
   contexto: string[];
   esPia: boolean;
   integraciones: Integracion[];
-  estudiantes: Array<{ cedula: string; equipoNumero: number }>;
+  estudiantes: Array<{ identificacion: string; equipoNumero: number }>;
 }
 
 export interface ProyectoAula {
   idProyectoAula: string;
-  periodo: number;
+  periodo: string;
   idGrupo: string;
   codigoCurso: string;
   numeroGrupo: string;
   idDocente: string;
   nombreDocente: string;
   apellidoDocente: string;
-  emailDocente: string;
+  emailDocenteInstitucional: string;
   programa: string;
   titulo: string;
   enunciado: string;
   estado: string;
   fechaCreacion: string;
   fechaActualizacion: string;
+  version: number;
   autorizacionDatos: boolean;
   listaIras: string[];
   listaEvidenciasProducto: string[];
@@ -134,6 +139,7 @@ export interface ProyectoAula {
 
 export interface ProyectoPayload {
   idGrupo: string;
+  expectedVersion?: number;
   autorizacionDatos: boolean;
   titulo: string;
   enunciado: string;

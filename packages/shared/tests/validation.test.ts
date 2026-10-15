@@ -29,7 +29,7 @@ const validPayload: ProyectoPayload = {
     contexto: ["contexto"],
     esPia: false,
     integraciones: [],
-    estudiantes: [{ cedula: "123", equipoNumero: 1 }]
+    estudiantes: [{ identificacion: "123", equipoNumero: 1 }]
   }]
 };
 
@@ -47,7 +47,7 @@ describe("validateProjectPayload", () => {
         contexto: ["contexto"],
         esPia: false,
         integraciones: [],
-        estudiantes: [{ cedula: "999", equipoNumero: 1 }, { cedula: "999", equipoNumero: 1 }]
+        estudiantes: [{ identificacion: "999", equipoNumero: 1 }, { identificacion: "999", equipoNumero: 1 }]
       }]
     };
     expect(() => validateProjectPayload(invalid, catalogs, new Set(["123"]))).toThrow(ValidationError);

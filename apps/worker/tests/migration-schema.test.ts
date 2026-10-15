@@ -1,0 +1,92 @@
+import { readFile } from "node:fs/promises";
+import { describe, expect, it } from "vitest";
+
+const schemaSql = readFile(new URL("../src/db/migrations/001_initial.sql", import.meta.url), "utf8");
+const teacherEmailSql = readFile(new URL("../src/db/migrations/002_teacher_email_default.sql", import.meta.url), "utf8");
+const unassignedTeacherSql = readFile(new URL("../src/db/migrations/003_unassigned_teacher_groups.sql", import.meta.url), "utf8");
+const curriculumHierarchySql = readFile(new URL("../src/db/migrations/004_curriculum_hierarchy.sql", import.meta.url), "utf8");
+const explicitEntityColumnNamesSql = readFile(new URL("../src/db/migrations/005_explicit_entity_column_names.sql", import.meta.url), "utf8");
+const institutionalTeacherEmailSql = readFile(new URL("../src/db/migrations/006_institutional_teacher_email.sql", import.meta.url), "utf8");
+
+describe("initial CNTXT PostgreSQL migration", () => {
+  it("creates the relational entities in the isolated schema", async () => {
+    const sql = await schemaSql;
+    for (const table of [
+      "periods", "teachers", "courses", "academic_groups", "students",
+      "enrollments", "curricula", "curriculum_iras", "catalog_items",
+      "classroom_projects", "project_iras", "project_catalog_items",
+      "project_teams", "team_contexts", "team_integrations", "team_members"
+    ]) {
+      expect(sql).toContain(`CREATE TABLE cntxt.${table}`);
+    }
+  });
+
+  it("preserves academic identifiers as text and constrains relationships", async () => {
+    const sql = await schemaSql;
+    expect(sql).toContain("student_id text PRIMARY KEY");
+    expect(sql).toContain("course_code text PRIMARY KEY");
+    expect(sql).toContain("group_number text NOT NULL");
+    expect(sql).toContain("REFERENCES cntxt.enrollments(period_id, group_id, student_id)");
+    expect(sql).toContain("REFERENCES cntxt.academic_groups(period_id, group_id, course_code, teacher_id, group_number)");
+    expect(sql).toContain("CHECK (team_number BETWEEN 1 AND 999)");
+    expect(sql).toContain("version integer NOT NULL DEFAULT 1 CHECK (version > 0)");
+    expect(sql).not.toMatch(/\b(DROP DATABASE|DROP SCHEMA|TRUNCATE)\b/i);
+  });
+
+  it("defaults missing teacher emails to an empty string", async () => {
+    expect(await teacherEmailSql).toContain("ALTER COLUMN email SET DEFAULT ''");
+  });
+
+  it("allows groups to retain enrollments before a teacher identity is assigned", async () => {
+    const sql = await unassignedTeacherSql;
+    expect(sql).toContain("ALTER COLUMN teacher_id DROP NOT NULL");
+    expect(sql).toContain("teacher_email_snapshot text NOT NULL DEFAULT ''");
+    expect(sql).toContain("teacher_first_name_snapshot text NOT NULL DEFAULT ''");
+  });
+
+  it("models URA, ERA and IRA identity as a hierarchy", async () => {
+    const sql = await curriculumHierarchySql;
+    expect(sql).toContain("CREATE TABLE cntxt.curriculum_uras");
+    expect(sql).toContain("CREATE TABLE cntxt.curriculum_eras");
+    expect(sql).toContain("PRIMARY KEY (course_code, ura_id, era_id, ira_id)");
+    expect(sql).toContain("REFERENCES cntxt.curriculum_eras(course_code, ura_id, era_id)");
+    expect(sql).toContain("REFERENCES cntxt.curriculum_iras(course_code, ura_id, era_id, ira_id)");
+    expect(sql).not.toMatch(/\b(DROP DATABASE|DROP SCHEMA|TRUNCATE)\b/i);
+  });
+
+  it("renames generic entity names to explicit columns without changing stored identifiers", async () => {
+    const sql = await explicitEntityColumnNamesSql;
+    for (const rename of [
+      "cntxt.teachers\n  RENAME COLUMN email TO teacher_email",
+      "cntxt.teachers\n  RENAME COLUMN first_name TO teacher_first_name",
+      "cntxt.teachers\n  RENAME COLUMN last_name TO teacher_last_name",
+      "cntxt.students\n  RENAME COLUMN first_name TO student_first_name",
+      "cntxt.students\n  RENAME COLUMN last_name TO student_last_name",
+      "cntxt.courses\n  RENAME COLUMN name TO course_name",
+      "cntxt.courses\n  RENAME COLUMN alias TO course_alias",
+      "cntxt.curricula\n  RENAME COLUMN name TO curriculum_name",
+      "cntxt.catalog_items\n  RENAME COLUMN name TO catalog_item_name",
+      "cntxt.classroom_projects\n  RENAME COLUMN title TO project_title",
+      "cntxt.classroom_projects\n  RENAME COLUMN statement TO project_statement",
+      "cntxt.project_teams\n  RENAME COLUMN title TO team_title",
+      "cntxt.curriculum_iras\n  RENAME COLUMN indicator TO ira_indicator",
+      "cntxt.project_iras\n  RENAME COLUMN indicator_snapshot TO ira_indicator_snapshot"
+    ]) {
+      expect(sql).toContain(rename);
+    }
+    expect(sql).toContain("teachers_email_lower_idx\n  RENAME TO teachers_teacher_email_lower_idx");
+    expect(sql).toContain("courses_name_prefix_idx\n  RENAME TO courses_course_name_prefix_idx");
+    expect(sql).not.toMatch(/\b(DROP|TRUNCATE)\b/i);
+  });
+
+  it("restricts teacher email storage to the institutional source", async () => {
+    const sql = await institutionalTeacherEmailSql;
+    expect(sql).toContain("RENAME COLUMN teacher_email TO teacher_email_institutional");
+    expect(sql).toContain("RENAME COLUMN teacher_email_snapshot TO teacher_email_institutional_snapshot");
+    expect(sql).toContain("ALTER TABLE cntxt.classroom_projects");
+    expect(sql).not.toContain("UPDATE cntxt.classroom_projects");
+    expect(sql).toContain("SET teacher_email_institutional = ''");
+    expect(sql).toContain("SET teacher_email_institutional_snapshot = ''");
+    expect(sql).not.toMatch(/\b(DROP|TRUNCATE)\b/i);
+  });
+});

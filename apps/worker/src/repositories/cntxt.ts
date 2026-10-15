@@ -1,211 +1,670 @@
-import type { Catalogos, CursoIntegracion, Curriculo, Estudiante, Grupo, ProyectoAula, ProyectoPayload } from "@cntxt/shared";
-import { FirestoreClient, fromFirestore, toFirestore, type FirestoreFields } from "../firestore/client";
+import type {
+  CatalogItem,
+  Catalogos,
+  CursoIntegracion,
+  Curriculo,
+  Estudiante,
+  Grupo,
+  ProyectoAula,
+  ProyectoPayload
+} from "@cntxt/shared";
+import { curriculumIraKey, validateProjectPayload } from "@cntxt/shared";
+import type { Client, QueryResultRow } from "pg";
 import type { Env } from "../env";
 import { HttpError } from "../errors";
+import { withClient } from "../db/postgres";
 
-const asRecord = (value: unknown): Record<string, unknown> => value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : {};
-const asString = (value: unknown): string => String(value ?? "").trim();
-const asArray = <T>(value: unknown): T[] => Array.isArray(value) ? value as T[] : [];
-const pathSegment = (value: string): string => encodeURIComponent(value);
-
-const studentFromDocument = (value: unknown): Estudiante => {
-  const student = asRecord(value);
-  return {
-    ...student as unknown as Estudiante,
-    identificacion: asString(student.identificacion || student.Identificacion),
-    nombres: asString(student.nombres || student.NombresDeEstudiante),
-    apellidos: asString(student.apellidos || student.ApellidosDeEstudiante),
-    email: asString(student.email || student.Email),
-    emailInstitucional: asString(student.emailInstitucional || student.EmailInstitucional)
-  };
+type GroupRow = QueryResultRow & {
+  id_grupo: string;
+  codigo_curso: string;
+  nombre_curso: string;
+  numero_grupo: string;
+  id_docente: string | null;
+  nombre_docente: string;
+  apellido_docente: string;
+  email_docente_institucional: string;
 };
 
-const COLLECTIONS = {
-  configuration: "configuracion_cf",
-  curricula: "curriculos_cf",
-  enrollments: "matriculas_cf",
-  classroomProjects: "proyectos_aula_cf"
-} as const;
+type CatalogCategory =
+  | "product_evidence"
+  | "performance_evidence"
+  | "sample_modality"
+  | "research_line"
+  | "agenda"
+  | "project_context";
+
+const CATEGORY_TO_API_KEY: Record<CatalogCategory, keyof Catalogos> = {
+  product_evidence: "EvidenciasProducto",
+  performance_evidence: "EvidenciasDesempeno",
+  sample_modality: "ModalidadesMuestra",
+  research_line: "LineasInvestigacion",
+  agenda: "AgendaCTEIEx",
+  project_context: "ContextoProyectos"
+};
+
+const categoryForApiKey: Record<keyof Catalogos, CatalogCategory> = {
+  EvidenciasProducto: "product_evidence",
+  EvidenciasDesempeno: "performance_evidence",
+  ModalidadesMuestra: "sample_modality",
+  LineasInvestigacion: "research_line",
+  AgendaCTEIEx: "agenda",
+  ContextoProyectos: "project_context"
+};
+
+const text = (value: unknown): string => String(value ?? "").trim();
+
+const toGroup = (row: GroupRow): Grupo => ({
+  idGrupo: row.id_grupo,
+  codigoCurso: row.codigo_curso,
+  nombreCurso: row.nombre_curso,
+  numeroGrupo: row.numero_grupo,
+  idDocente: row.id_docente ?? "",
+  nombreDocente: row.nombre_docente,
+  apellidoDocente: row.apellido_docente,
+  emailDocenteInstitucional: row.email_docente_institucional
+});
+
+const groupSelect = `
+  SELECT
+    g.group_id AS id_grupo,
+    g.course_code AS codigo_curso,
+    COALESCE(NULLIF(c.course_alias, ''), c.course_name, '') AS nombre_curso,
+    g.group_number AS numero_grupo,
+    g.teacher_id AS id_docente,
+    COALESCE(t.teacher_first_name, g.teacher_first_name_snapshot, '') AS nombre_docente,
+    COALESCE(t.teacher_last_name, g.teacher_last_name_snapshot, '') AS apellido_docente,
+    COALESCE(NULLIF(t.teacher_email_institutional, ''), g.teacher_email_institutional_snapshot, '') AS email_docente_institucional
+  FROM cntxt.academic_groups g
+  LEFT JOIN cntxt.teachers t ON t.teacher_id = g.teacher_id
+  JOIN cntxt.courses c ON c.course_code = g.course_code
+`;
+
+const catalogsWithClient = async (client: Client): Promise<Catalogos> => {
+  const result = await client.query<{
+    category: CatalogCategory;
+    item_id: string;
+    catalog_item_name: string;
+    group_inv: string;
+  }>(`
+    SELECT category, item_id, catalog_item_name, group_inv
+    FROM cntxt.catalog_items
+    WHERE active
+    ORDER BY category, item_id
+  `);
+  const catalogs: Catalogos = {
+    EvidenciasProducto: [],
+    EvidenciasDesempeno: [],
+    ModalidadesMuestra: [],
+    LineasInvestigacion: [],
+    AgendaCTEIEx: [],
+    ContextoProyectos: []
+  };
+  for (const row of result.rows) {
+    const item: CatalogItem = {
+      id: row.item_id,
+      nombre: row.catalog_item_name,
+      ...(row.category === "research_line" && row.group_inv ? { grupoInv: row.group_inv } : {})
+    };
+    catalogs[CATEGORY_TO_API_KEY[row.category]].push(item);
+  }
+  return catalogs;
+};
+
+const groupForUserWithClient = async (
+  client: Client,
+  idGrupo: string,
+  email: string,
+  period: string,
+  lock = false
+): Promise<GroupRow> => {
+  const result = await client.query<GroupRow>(`
+    ${groupSelect}
+    WHERE g.period_id = $1 AND g.group_id = $2 AND g.active
+    ${lock ? "FOR SHARE OF g" : ""}
+  `, [period, idGrupo]);
+  const group = result.rows[0];
+  if (!group) {
+    const exists = await client.query(
+      "SELECT 1 FROM cntxt.academic_groups WHERE period_id = $1 AND group_id = $2",
+      [period, idGrupo]
+    );
+    if (exists.rowCount) throw new HttpError(403, "GROUP_FORBIDDEN", "El grupo no está asignado al usuario.");
+    throw new HttpError(404, "GROUP_NOT_FOUND", "El grupo no existe.");
+  }
+  if (group.email_docente_institucional.toLowerCase() !== email.toLowerCase()) {
+    throw new HttpError(403, "GROUP_FORBIDDEN", "El grupo no está asignado al usuario.");
+  }
+  return group;
+};
+
+const bulkInsert = async (
+  client: Client,
+  table: string,
+  columns: string[],
+  rows: unknown[][]
+): Promise<void> => {
+  if (!rows.length) return;
+  const values: unknown[] = [];
+  const tuples = rows.map((row) => {
+    const placeholders = row.map((value) => {
+      values.push(value);
+      return `$${values.length}`;
+    });
+    return `(${placeholders.join(", ")})`;
+  });
+  await client.query(
+    `INSERT INTO ${table} (${columns.join(", ")}) VALUES ${tuples.join(", ")}`,
+    values
+  );
+};
 
 export class CntxtRepository {
-  private readonly firestore: FirestoreClient;
-  constructor(private readonly env: Env) {
-    this.firestore = new FirestoreClient(env);
-  }
+  constructor(private readonly env: Env) {}
 
-  private documentPath(collection: string, id: string): string {
-    return `${collection}/${pathSegment(id)}`;
+  async ping(): Promise<void> {
+    await withClient(this.env, async (client) => {
+      await client.query("SELECT 1");
+    });
   }
 
   async catalogs(): Promise<Catalogos> {
-    const document = await this.firestore.getDocument(this.documentPath(COLLECTIONS.configuration, "catalogos"));
-    if (!document) throw new HttpError(503, "CATALOGS_UNAVAILABLE", "No existe el documento de catálogos.");
-    const data = asRecord(Object.fromEntries(Object.entries(document.fields ?? {}).map(([key, value]) => [key, fromFirestore(value)])));
-    return {
-      EvidenciasProducto: asArray(data.evidenciasProducto),
-      EvidenciasDesempeno: asArray(data.evidenciasDesempeno),
-      ModalidadesMuestra: asArray(data.modalidadesMuestra),
-      LineasInvestigacion: asArray(data.lineasInvestigacion),
-      AgendaCTEIEx: asArray(data.agendaCteiEx),
-      ContextoProyectos: asArray(data.contextoProyectos)
-    } as Catalogos;
-  }
-
-  private groupFromDocument(document: { fields?: FirestoreFields }): Grupo {
-    const data = asRecord(Object.fromEntries(Object.entries(document.fields ?? {}).map(([key, value]) => [key, fromFirestore(value)])));
-    const course = asRecord(data.curso);
-    const teacher = asRecord(data.docente);
-    return {
-      idGrupo: asString(data.idGrupo),
-      codigoCurso: asString(data.codigoCursoFuncional),
-      nombreCurso: asString(course.asignaturaSinonimo || course.asignatura),
-      numeroGrupo: asString(data.numeroGrupo),
-      idDocente: asString(teacher.identificacionDocente),
-      nombreDocente: asString(teacher.nombresDeDocente),
-      apellidoDocente: asString(teacher.apellidosDeDocente),
-      emailDocente: asString(teacher.emailInstitucionalDocente || teacher.emailDocente).toLowerCase()
-    };
-  }
-
-  private groupParent(): string {
-    return `projects/${this.env.GCP_PROJECT_ID}/databases/${this.env.FIRESTORE_DATABASE}/documents/${COLLECTIONS.enrollments}/${pathSegment(this.env.PERIODO_MATRICULAS)}`;
+    return withClient(this.env, catalogsWithClient);
   }
 
   async groupsForEmail(email: string): Promise<Grupo[]> {
-    const normalizedEmail = email.trim().toLowerCase();
-    const query = {
-      from: [{ collectionId: "grupos" }],
-      where: { fieldFilter: { field: { fieldPath: "docente.emailInstitucionalDocente" }, op: "EQUAL", value: { stringValue: normalizedEmail } } }
-    };
-    const documents = await this.firestore.runQuery(this.groupParent(), query);
-    if (documents.length > 0) return documents.map((document) => this.groupFromDocument(document));
-
-    // Keep staging usable when an existing Firestore index/query representation lags the imported data.
-    const allGroups = await this.firestore.runQuery(this.groupParent(), { from: [{ collectionId: "grupos" }] });
-    const matches = allGroups
-      .map((document) => this.groupFromDocument(document))
-      .filter((group) => group.emailDocente === normalizedEmail);
-    return matches;
-  }
-
-  async groupForUser(idGrupo: string, email: string): Promise<Grupo> {
-    const document = await this.firestore.getDocument(`${COLLECTIONS.enrollments}/${pathSegment(this.env.PERIODO_MATRICULAS)}/grupos/${pathSegment(idGrupo)}`);
-    if (!document) throw new HttpError(404, "GROUP_NOT_FOUND", "El grupo no existe.");
-    const group = this.groupFromDocument(document);
-    if (group.emailDocente !== email.toLowerCase()) throw new HttpError(403, "GROUP_FORBIDDEN", "El grupo no está asignado al usuario.");
-    return group;
+    return withClient(this.env, async (client) => {
+      const result = await client.query<GroupRow>(`
+        ${groupSelect}
+        WHERE g.period_id = $1 AND g.active
+          AND lower(COALESCE(NULLIF(t.teacher_email_institutional, ''), g.teacher_email_institutional_snapshot, '')) = lower($2)
+        ORDER BY g.course_code,
+          CASE WHEN g.group_number ~ '^[0-9]+$' THEN g.group_number::numeric END NULLS LAST,
+          g.group_number
+      `, [this.env.PERIODO_MATRICULAS, email.trim()]);
+      return result.rows.map(toGroup);
+    });
   }
 
   async studentsForGroup(idGrupo: string, email: string): Promise<Estudiante[]> {
-    const document = await this.firestore.getDocument(`${COLLECTIONS.enrollments}/${pathSegment(this.env.PERIODO_MATRICULAS)}/grupos/${pathSegment(idGrupo)}`);
-    if (!document) throw new HttpError(404, "GROUP_NOT_FOUND", "El grupo no existe.");
-    const group = this.groupFromDocument(document);
-    if (group.emailDocente !== email.toLowerCase()) throw new HttpError(403, "GROUP_FORBIDDEN", "El grupo no está asignado al usuario.");
-    const data = asRecord(Object.fromEntries(Object.entries(document.fields ?? {}).map(([key, value]) => [key, fromFirestore(value)])));
-    return asArray<unknown>(data.estudiantes).map(studentFromDocument);
+    return withClient(this.env, async (client) => {
+      await groupForUserWithClient(client, idGrupo, email, this.env.PERIODO_MATRICULAS);
+      const result = await client.query<{
+        student_id: string;
+        student_first_name: string;
+        student_last_name: string;
+      }>(`
+        SELECT s.student_id, s.student_first_name, s.student_last_name
+        FROM cntxt.enrollments e
+        JOIN cntxt.students s ON s.student_id = e.student_id
+        WHERE e.period_id = $1 AND e.group_id = $2 AND e.active
+        ORDER BY s.student_last_name, s.student_first_name, s.student_id
+      `, [this.env.PERIODO_MATRICULAS, idGrupo]);
+      return result.rows.map((row) => ({
+        identificacion: row.student_id,
+        nombres: row.student_first_name,
+        apellidos: row.student_last_name
+      }));
+    });
   }
 
   async curriculum(code: string): Promise<Curriculo | null> {
-    const document = await this.firestore.getDocument(this.documentPath(COLLECTIONS.curricula, code));
-    if (!document) return null;
-    const data = asRecord(Object.fromEntries(Object.entries(document.fields ?? {}).map(([key, value]) => [key, fromFirestore(value)])));
-    return {
-      codigoCurso: asString(data.codigo_curso || code),
-      nombre: asString(data.nombre),
-      unidadResultadoAprendizaje: asString(data.unidad_resultado_aprendizaje),
-      unidadesDidacticas: asArray(data.unidades_didacticas),
-      iras: asArray(data.iras)
-    } as Curriculo;
+    return withClient(this.env, async (client) => {
+      const curriculum = await client.query<{
+        course_code: string;
+        curriculum_name: string;
+        learning_outcome: string;
+      }>(`
+        SELECT course_code, curriculum_name, learning_outcome
+        FROM cntxt.curricula
+        WHERE course_code = $1 AND active
+      `, [code]);
+      const row = curriculum.rows[0];
+      if (!row) return null;
+      const [uras, eras, iras] = await Promise.all([
+        client.query<{ ura_id: string; description: string }>(`
+          SELECT ura_id, description
+          FROM cntxt.curriculum_uras
+          WHERE course_code = $1 AND active
+          ORDER BY ordinal
+        `, [code]),
+        client.query<{ ura_id: string; era_id: string; description: string }>(`
+          SELECT ura_id, era_id, description
+          FROM cntxt.curriculum_eras
+          WHERE course_code = $1 AND active
+          ORDER BY ura_id, ordinal
+        `, [code]),
+        client.query<{ ura_id: string; era_id: string; ira_id: string; ira_indicator: string }>(`
+          SELECT ura_id, era_id, ira_id, ira_indicator
+          FROM cntxt.curriculum_iras
+          WHERE course_code = $1 AND active
+          ORDER BY ura_id, era_id, ordinal
+        `, [code])
+      ]);
+      const curriculumUras = uras.rows.map((ura) => ({
+        id: ura.ura_id,
+        nombre: ura.description,
+        eras: [] as Array<{ id: string; nombre: string; iras: Array<{
+          id: string; codigo: string; uraId: string; eraId: string;
+          uraNombre: string; eraNombre: string; indicador: string;
+        }> }>
+      }));
+      const uraById = new Map(curriculumUras.map((ura) => [ura.id, ura]));
+      for (const era of eras.rows) {
+        uraById.get(era.ura_id)?.eras.push({
+          id: era.era_id,
+          nombre: era.description,
+          iras: []
+        });
+      }
+      const eraByKey = new Map(curriculumUras.flatMap((ura) =>
+        ura.eras.map((era) => [JSON.stringify([ura.id, era.id]), { ura, era }] as const)
+      ));
+      for (const ira of iras.rows) {
+        const parents = eraByKey.get(JSON.stringify([ira.ura_id, ira.era_id]));
+        if (!parents) continue;
+        parents.era.iras.push({
+          id: curriculumIraKey(ira.ura_id, ira.era_id, ira.ira_id),
+          codigo: ira.ira_id,
+          uraId: ira.ura_id,
+          eraId: ira.era_id,
+          uraNombre: parents.ura.nombre,
+          eraNombre: parents.era.nombre,
+          indicador: ira.ira_indicator
+        });
+      }
+      const flatIras = curriculumUras.flatMap((ura) => ura.eras.flatMap((era) => era.iras));
+      return {
+        codigoCurso: row.course_code,
+        nombre: row.curriculum_name,
+        unidadResultadoAprendizaje: row.learning_outcome,
+        unidadesDidacticas: [],
+        uras: curriculumUras,
+        iras: flatIras
+      };
+    });
   }
 
   async searchCourses(criterion: string): Promise<CursoIntegracion[]> {
-    const normalized = criterion.trim().toUpperCase();
-    const search = async (fieldPath: string): Promise<Array<{ name: string; fields?: FirestoreFields }>> => this.firestore.runQuery(this.groupParent(), {
-      from: [{ collectionId: "grupos" }],
-      where: { compositeFilter: { op: "AND", filters: [
-        { fieldFilter: { field: { fieldPath }, op: "GREATER_THAN_OR_EQUAL", value: { stringValue: normalized } } },
-        { fieldFilter: { field: { fieldPath }, op: "LESS_THAN", value: { stringValue: `${normalized}\uf8ff` } } }
-      ] } },
-      orderBy: [{ field: { fieldPath }, direction: "ASCENDING" }],
-      limit: 50
+    const prefix = criterion.trim().toUpperCase();
+    return withClient(this.env, async (client) => {
+      const result = await client.query<{
+        id_grupo: string;
+        codigo_curso: string;
+        nombre_curso: string;
+        numero_grupo: string;
+        nombre_docente: string;
+        apellido_docente: string;
+      }>(`
+        SELECT
+          g.group_id AS id_grupo,
+          g.course_code AS codigo_curso,
+          COALESCE(NULLIF(c.course_alias, ''), c.course_name, '') AS nombre_curso,
+          g.group_number AS numero_grupo,
+          t.teacher_first_name AS nombre_docente,
+          t.teacher_last_name AS apellido_docente
+        FROM cntxt.academic_groups g
+        JOIN cntxt.courses c ON c.course_code = g.course_code
+        JOIN cntxt.teachers t ON t.teacher_id = g.teacher_id
+        WHERE g.period_id = $1 AND g.active
+          AND (
+            starts_with(upper(g.course_code), $2)
+            OR starts_with(upper(COALESCE(NULLIF(c.course_alias, ''), c.course_name, '')), $2)
+          )
+        ORDER BY g.course_code,
+          CASE WHEN g.group_number ~ '^[0-9]+$' THEN g.group_number::numeric END NULLS LAST,
+          g.group_number
+        LIMIT 100
+      `, [this.env.PERIODO_MATRICULAS, prefix]);
+      const seen = new Set<string>();
+      return result.rows.filter((row) => {
+        if (seen.has(row.id_grupo)) return false;
+        seen.add(row.id_grupo);
+        return true;
+      }).map((row) => ({
+        idGrupo: row.id_grupo,
+        codigoCursoFuncional: row.codigo_curso,
+        nombreCurso: row.nombre_curso,
+        numeroGrupo: row.numero_grupo,
+        nombreDocente: row.nombre_docente,
+        apellidoDocente: row.apellido_docente
+      }));
     });
-    const documents = (await Promise.all([search("codigoCursoFuncional"), search("curso.asignatura")])).flat();
-    const seen = new Set<string>();
-    const results: CursoIntegracion[] = [];
-    for (const document of documents) {
-      const data = asRecord(Object.fromEntries(Object.entries(document.fields ?? {}).map(([key, value]) => [key, fromFirestore(value)])));
-      const course = asRecord(data.curso);
-      const teacher = asRecord(data.docente);
-      const result: CursoIntegracion = {
-        idGrupo: asString(data.idGrupo), codigoCursoFuncional: asString(data.codigoCursoFuncional || course.codigoInterno),
-        asignatura: asString(course.asignatura), numeroGrupo: asString(data.numeroGrupo),
-        nombresDeDocente: asString(teacher.nombresDeDocente), apellidosDeDocente: asString(teacher.apellidosDeDocente)
-      };
-      if (result.idGrupo && !seen.has(result.idGrupo)) { seen.add(result.idGrupo); results.push(result); }
-    }
-    return results;
-  }
-
-  private projectId(group: Grupo): string {
-    return `${this.env.PERIODO_OPERATIVO}-${group.idDocente}-${group.codigoCurso}-${group.numeroGrupo}`;
   }
 
   async projectForGroup(idGrupo: string, email: string): Promise<ProyectoAula | null> {
-    const group = await this.groupForUser(idGrupo, email);
-    const document = await this.firestore.getDocument(this.documentPath(COLLECTIONS.classroomProjects, this.projectId(group)));
-    if (!document) return null;
-    return this.projectFromDocument(document);
+    return withClient(this.env, async (client) => {
+      await groupForUserWithClient(client, idGrupo, email, this.env.PERIODO_MATRICULAS);
+      const result = await client.query<{
+        project_id: string;
+        period_id: string;
+        group_id: string;
+        course_code: string;
+        group_number: string;
+        teacher_id: string;
+        teacher_first_name_snapshot: string;
+        teacher_last_name_snapshot: string;
+        teacher_email_institutional_snapshot: string;
+        course_name_snapshot: string;
+        program_snapshot: string | null;
+        project_title: string;
+        project_statement: string;
+        status: string;
+        data_authorized: boolean;
+        created_at: Date;
+        updated_at: Date;
+        version: number;
+        sample_modality_id: string;
+        sample_modality_detail: string;
+      }>(`
+        SELECT p.*
+        FROM cntxt.classroom_projects p
+        WHERE p.period_id = $1 AND p.group_id = $2
+      `, [this.env.PERIODO_OPERATIVO, idGrupo]);
+      const row = result.rows[0];
+      if (!row) return null;
+
+      const [iras, catalogItems, teams, contexts, integrations, members] = await Promise.all([
+        client.query<{ ira_id: string }>(
+          "SELECT ira_id FROM cntxt.project_iras WHERE project_id = $1 ORDER BY ordinal", [row.project_id]
+        ),
+        client.query<{ category: CatalogCategory; item_id: string }>(
+            "SELECT category, item_id FROM cntxt.project_catalog_items WHERE project_id = $1 ORDER BY category, ordinal", [row.project_id]
+        ),
+        client.query<{ team_number: number; team_title: string; project_type: "PA" | "PIA" }>(
+          "SELECT team_number, team_title, project_type FROM cntxt.project_teams WHERE project_id = $1 ORDER BY team_number", [row.project_id]
+        ),
+        client.query<{ team_number: number; context_id: string }>(
+          "SELECT team_number, context_id FROM cntxt.team_contexts WHERE project_id = $1 ORDER BY team_number, ordinal", [row.project_id]
+        ),
+        client.query<{
+          team_number: number;
+          integration_group_id: string;
+          course_name_snapshot: string;
+          teacher_first_name_snapshot: string;
+          teacher_last_name_snapshot: string;
+        }>(
+          "SELECT team_number, integration_group_id, course_name_snapshot, teacher_first_name_snapshot, teacher_last_name_snapshot FROM cntxt.team_integrations WHERE project_id = $1 ORDER BY team_number, ordinal", [row.project_id]
+        ),
+        client.query<{ team_number: number; student_id: string }>(
+          "SELECT team_number, student_id FROM cntxt.team_members WHERE project_id = $1 ORDER BY team_number, ordinal", [row.project_id]
+        )
+      ]);
+
+      const selected = new Map<keyof Catalogos, string[]>();
+      for (const item of catalogItems.rows) {
+        const key = CATEGORY_TO_API_KEY[item.category];
+        const values = selected.get(key) ?? [];
+        values.push(item.item_id);
+        selected.set(key, values);
+      }
+      const teamContexts = new Map<number, string[]>();
+      for (const context of contexts.rows) {
+        const values = teamContexts.get(context.team_number) ?? [];
+        values.push(context.context_id);
+        teamContexts.set(context.team_number, values);
+      }
+      const teamIntegrations = new Map<number, ProyectoAula["listaProyectos"][number]["integraciones"]>();
+      for (const integration of integrations.rows) {
+        const values = teamIntegrations.get(integration.team_number) ?? [];
+        values.push({
+          idGrupo: integration.integration_group_id,
+          nombreCurso: integration.course_name_snapshot,
+          nombreDocente: integration.teacher_first_name_snapshot,
+          apellidoDocente: integration.teacher_last_name_snapshot
+        });
+        teamIntegrations.set(integration.team_number, values);
+      }
+      const teamStudents = new Map<number, ProyectoAula["listaProyectos"][number]["estudiantes"]>();
+      for (const member of members.rows) {
+        const values = teamStudents.get(member.team_number) ?? [];
+        values.push({ identificacion: member.student_id, equipoNumero: member.team_number });
+        teamStudents.set(member.team_number, values);
+      }
+
+      return {
+        idProyectoAula: row.project_id,
+        periodo: row.period_id,
+        idGrupo: row.group_id,
+        codigoCurso: row.course_code,
+        numeroGrupo: row.group_number,
+        idDocente: row.teacher_id,
+        nombreDocente: row.teacher_first_name_snapshot,
+        apellidoDocente: row.teacher_last_name_snapshot,
+        emailDocenteInstitucional: row.teacher_email_institutional_snapshot,
+        programa: row.program_snapshot ?? "",
+        titulo: row.project_title,
+        enunciado: row.project_statement,
+        estado: row.status,
+        fechaCreacion: row.created_at.toISOString(),
+        fechaActualizacion: row.updated_at.toISOString(),
+        autorizacionDatos: row.data_authorized,
+        listaIras: iras.rows.map((ira) => ira.ira_id),
+        listaEvidenciasProducto: selected.get("EvidenciasProducto") ?? [],
+        listaEvidenciasDesempeno: selected.get("EvidenciasDesempeno") ?? [],
+        ModalidadMuestra: row.sample_modality_id,
+        detalleModalidadMuestra: row.sample_modality_detail,
+        listaLineasInvest: selected.get("LineasInvestigacion") ?? [],
+        listaAgendaCteiEx: selected.get("AgendaCTEIEx") ?? [],
+        listaProyectos: teams.rows.map((team) => ({
+          numeroProyecto: team.team_number,
+          titulo: team.team_title,
+          contexto: teamContexts.get(team.team_number) ?? [],
+          esPia: team.project_type === "PIA",
+          integraciones: teamIntegrations.get(team.team_number) ?? [],
+          estudiantes: teamStudents.get(team.team_number) ?? []
+        })),
+        version: row.version
+      };
+    });
   }
 
-  private projectFromDocument(document: { fields?: FirestoreFields }): ProyectoAula {
-    const data = asRecord(Object.fromEntries(Object.entries(document.fields ?? {}).map(([key, value]) => [key, fromFirestore(value)])));
-    return {
-      idProyectoAula: asString(data.id_proyecto_aula), periodo: Number(data.periodo ?? 0), idGrupo: asString(data.id_grupo),
-      codigoCurso: asString(data.codigo_curso), numeroGrupo: asString(data.numero_grupo), idDocente: asString(data.id_docente),
-      nombreDocente: asString(data.nombre_docente), apellidoDocente: asString(data.apellido_docente), emailDocente: asString(data.email_docente),
-      programa: asString(data.programa), titulo: asString(data.titulo), enunciado: asString(data.enunciado), estado: asString(data.estado),
-      fechaCreacion: asString(data.fecha_creacion), fechaActualizacion: asString(data.fecha_actualizacion), autorizacionDatos: data.autorizacion_datos === true,
-      listaIras: asArray(data.iras), listaEvidenciasProducto: asArray(data.listaEvidenciasProducto), listaEvidenciasDesempeno: asArray(data.listaEvidenciasDesempeno),
-      ModalidadMuestra: asString(data.ModalidadMuestra), detalleModalidadMuestra: asString(data.detalle_modalidad_muestra),
-      listaLineasInvest: asArray(data.listaLineasInvest), listaAgendaCteiEx: asArray(data.listaAgendaCteiEx),
-      listaProyectos: asArray<Record<string, unknown>>(data.proyectos).map((rawProject) => ({
-        numeroProyecto: Number(rawProject.numero_proyecto ?? 0), titulo: asString(rawProject.titulo),
-        contexto: asArray(rawProject.contexto).map(asString),
-        esPia: rawProject.es_pia === true || asString(rawProject.tipo_proyecto).toUpperCase() === "PIA",
-        integraciones: asArray<Record<string, unknown>>(rawProject.integraciones).map((integration) => ({
-          idGrupo: asString(integration.idGrupo), asignatura: asString(integration.asignatura),
-          nombresDeDocente: asString(integration.nombresDeDocente), apellidosDeDocente: asString(integration.apellidosDeDocente)
-        })).filter((integration) => integration.idGrupo),
-        estudiantes: asArray<Record<string, unknown>>(rawProject.estudiantes).map((student) => ({
-          cedula: asString(student.cedula), equipoNumero: Number(student.equipo_numero ?? 0)
-        }))
-      }))
-    } as ProyectoAula;
-  }
+  async saveProject(payload: ProyectoPayload, email: string): Promise<{ id: string; updated: boolean; version: number }> {
+    return withClient(this.env, async (client) => {
+      await client.query("BEGIN");
+      try {
+        const group = await groupForUserWithClient(
+          client, payload.idGrupo, email, this.env.PERIODO_MATRICULAS, true
+        );
+        if (!group.id_docente) {
+          throw new HttpError(409, "TEACHER_ASSIGNMENT_INCOMPLETE", "El docente asignado aún no tiene identificación en la matrícula.");
+        }
+        const projectId = `${this.env.PERIODO_OPERATIVO}-${group.id_docente}-${group.codigo_curso}-${group.numero_grupo}`;
+        await client.query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", [projectId]);
 
-  async saveProject(payload: ProyectoPayload, email: string): Promise<{ id: string; updated: boolean }> {
-    const group = await this.groupForUser(payload.idGrupo, email);
-    const existing = await this.firestore.getDocument(this.documentPath(COLLECTIONS.classroomProjects, this.projectId(group)));
-    const now = new Date();
-    const existingData = existing ? asRecord(Object.fromEntries(Object.entries(existing.fields ?? {}).map(([key, value]) => [key, fromFirestore(value)]))) : {};
-    const id = this.projectId(group);
-    const project = {
-      id_proyecto_aula: id, periodo: Number(this.env.PERIODO_OPERATIVO), id_grupo: payload.idGrupo, autorizacion_datos: true,
-      fecha_autorizacion_datos: now, codigo_curso: group.codigoCurso, numero_grupo: group.numeroGrupo, id_docente: group.idDocente,
-      nombre_docente: group.nombreDocente, apellido_docente: group.apellidoDocente, email_docente: email, programa: null,
-      titulo: payload.titulo.trim(), enunciado: payload.enunciado.trim(), estado: "Enviado",
-      fecha_creacion: existingData.fecha_creacion ? new Date(String(existingData.fecha_creacion)) : now, fecha_actualizacion: now,
-      iras: payload.listaIras.map(String), listaEvidenciasProducto: payload.listaEvidenciasProducto.map(String),
-      listaEvidenciasDesempeno: payload.listaEvidenciasDesempeno.map(String), ModalidadMuestra: payload.ModalidadMuestra,
-      detalle_modalidad_muestra: payload.detalleModalidadMuestra.trim(), listaLineasInvest: payload.listaLineasInvest.map(String),
-      listaAgendaCteiEx: payload.listaAgendaCteiEx.map(String), proyectos: payload.listaProyectos.map((item) => ({
-        numero_proyecto: item.numeroProyecto, titulo: item.titulo.trim(), contexto: item.contexto, tipo_proyecto: item.esPia ? "PIA" : "PA",
-        es_pia: item.esPia, integraciones: item.esPia ? item.integraciones : [], estudiantes: item.estudiantes.map((student) => ({ cedula: student.cedula, equipo_numero: student.equipoNumero }))
-      }))
-    };
-    const serialized = toFirestore(project);
-    if (!("mapValue" in serialized)) throw new HttpError(500, "SERIALIZATION_ERROR", "No fue posible serializar el proyecto.");
-    await this.firestore.patchDocument(this.documentPath(COLLECTIONS.classroomProjects, id), serialized.mapValue.fields);
-    return { id, updated: Boolean(existing) };
+        const [catalogs, students, existing] = await Promise.all([
+          catalogsWithClient(client),
+          client.query<{ student_id: string }>(`
+            SELECT student_id FROM cntxt.enrollments
+            WHERE period_id = $1 AND group_id = $2 AND active
+          `, [this.env.PERIODO_MATRICULAS, payload.idGrupo]),
+          client.query<{ version: number }>(
+            "SELECT version FROM cntxt.classroom_projects WHERE project_id = $1 FOR UPDATE", [projectId]
+          )
+        ]);
+        const enrolledIds = new Set(students.rows.map((student) => student.student_id));
+        validateProjectPayload(payload, catalogs, enrolledIds);
+
+        const integrationIds = [...new Set(payload.listaProyectos.flatMap((team) =>
+          team.esPia ? team.integraciones.map((integration) => integration.idGrupo) : []
+        ))];
+        let integrationRows: Array<{
+          group_id: string;
+          course_name: string;
+          teacher_first_name: string;
+          teacher_last_name: string;
+        }> = [];
+        if (integrationIds.length) {
+          const integrations = await client.query<{
+            group_id: string;
+            course_name: string;
+            teacher_first_name: string;
+            teacher_last_name: string;
+          }>(`
+            SELECT g.group_id, COALESCE(NULLIF(c.course_alias, ''), c.course_name, '') AS course_name,
+              t.teacher_first_name,
+              t.teacher_last_name
+            FROM cntxt.academic_groups g
+            JOIN cntxt.courses c ON c.course_code = g.course_code
+            JOIN cntxt.teachers t ON t.teacher_id = g.teacher_id
+            WHERE g.period_id = $1 AND g.active AND g.group_id = ANY($2::text[])
+          `, [this.env.PERIODO_MATRICULAS, integrationIds]);
+          integrationRows = integrations.rows;
+          if (integrationRows.length !== integrationIds.length) {
+            throw new HttpError(422, "INVALID_INTEGRATION", "Una integración apunta a un grupo que no existe en el período vigente.");
+          }
+        }
+        const integrationById = new Map(integrationRows.map((row) => [row.group_id, row]));
+        const current = existing.rows[0];
+        if (current && payload.expectedVersion !== current.version) {
+          throw new HttpError(409, "PROJECT_CONFLICT", "El proyecto cambió desde que fue cargado. Recarga el grupo antes de guardar.");
+        }
+        if (!current && payload.expectedVersion !== undefined) {
+          throw new HttpError(409, "PROJECT_CONFLICT", "El proyecto ya no existe. Recarga el grupo antes de guardar.");
+        }
+
+        let version: number;
+        const updated = Boolean(current);
+        await client.query(
+          "INSERT INTO cntxt.periods (period_id) VALUES ($1) ON CONFLICT (period_id) DO UPDATE SET active = true",
+          [this.env.PERIODO_OPERATIVO]
+        );
+        if (current) {
+          const update = await client.query<{ version: number }>(`
+            UPDATE cntxt.classroom_projects SET
+              teacher_first_name_snapshot = $2, teacher_last_name_snapshot = $3,
+              teacher_email_institutional_snapshot = $4, course_name_snapshot = $5,
+              project_title = $6, project_statement = $7, sample_modality_id = $8,
+              sample_modality_detail = $9, data_authorized_at = now(),
+              updated_at = now(), version = version + 1
+            WHERE project_id = $1 AND version = $10
+            RETURNING version
+          `, [
+            projectId, group.nombre_docente, group.apellido_docente, email,
+            group.nombre_curso, payload.titulo.trim(), payload.enunciado.trim(),
+            payload.ModalidadMuestra, payload.detalleModalidadMuestra.trim(),
+            current.version
+          ]);
+          if (!update.rows[0]) {
+            throw new HttpError(409, "PROJECT_CONFLICT", "El proyecto cambió desde que fue cargado. Recarga el grupo antes de guardar.");
+          }
+          version = update.rows[0].version;
+          await client.query("DELETE FROM cntxt.project_iras WHERE project_id = $1", [projectId]);
+          await client.query("DELETE FROM cntxt.project_catalog_items WHERE project_id = $1", [projectId]);
+          await client.query("DELETE FROM cntxt.project_teams WHERE project_id = $1", [projectId]);
+        } else {
+          const insert = await client.query<{ version: number }>(`
+            INSERT INTO cntxt.classroom_projects (
+              project_id, period_id, enrollment_period_id, group_id, course_code, teacher_id, group_number,
+              teacher_first_name_snapshot, teacher_last_name_snapshot, teacher_email_institutional_snapshot,
+              course_name_snapshot, data_authorized, data_authorized_at, project_title, project_statement,
+              sample_modality_id, sample_modality_detail
+            ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,true,now(),$12,$13,$14,$15)
+            RETURNING version
+          `, [
+            projectId, this.env.PERIODO_OPERATIVO, this.env.PERIODO_MATRICULAS,
+            payload.idGrupo, group.codigo_curso, group.id_docente, group.numero_grupo,
+            group.nombre_docente, group.apellido_docente, email, group.nombre_curso,
+            payload.titulo.trim(), payload.enunciado.trim(),
+            payload.ModalidadMuestra, payload.detalleModalidadMuestra.trim()
+          ]);
+          version = insert.rows[0]?.version ?? 1;
+        }
+
+        const curriculumIras = await client.query<{
+          ira_id: string; ura_id: string; era_id: string; ira_indicator: string;
+        }>(`
+          SELECT ira_id, ura_id, era_id, ira_indicator
+          FROM cntxt.curriculum_iras
+          WHERE course_code = $1
+        `, [group.codigo_curso]);
+        const curriculumIraByKey = new Map(curriculumIras.rows.map((ira) => [
+          curriculumIraKey(ira.ura_id, ira.era_id, ira.ira_id), ira
+        ]));
+        const iraRows = payload.listaIras.map((selectedId, ordinal) => {
+          const id = text(selectedId);
+          const curriculumIra = curriculumIraByKey.get(id);
+          return [
+            projectId, group.codigo_curso, id,
+            curriculumIra?.ira_id ?? null,
+            curriculumIra?.ira_indicator ?? "", ordinal,
+            curriculumIra?.ura_id ?? "", curriculumIra?.era_id ?? ""
+          ];
+        });
+        await bulkInsert(client, "cntxt.project_iras", [
+          "project_id", "course_code", "ira_id", "curriculum_ira_id", "ira_indicator_snapshot", "ordinal",
+          "ura_id", "era_id"
+        ], iraRows);
+
+        const catalogRows: unknown[][] = [];
+        for (const [apiKey, ids] of Object.entries({
+          EvidenciasProducto: payload.listaEvidenciasProducto,
+          EvidenciasDesempeno: payload.listaEvidenciasDesempeno,
+          LineasInvestigacion: payload.listaLineasInvest,
+          AgendaCTEIEx: payload.listaAgendaCteiEx
+        }) as Array<[keyof Catalogos, string[]]>) {
+          ids.forEach((itemId, ordinal) => catalogRows.push([
+            projectId, categoryForApiKey[apiKey], text(itemId), ordinal
+          ]));
+        }
+        catalogRows.push([projectId, "sample_modality", payload.ModalidadMuestra, 0]);
+        await bulkInsert(client, "cntxt.project_catalog_items", [
+          "project_id", "category", "item_id", "ordinal"
+        ], catalogRows);
+
+        const teamRows = payload.listaProyectos.map((team) => [
+          projectId, team.numeroProyecto, team.titulo.trim(), team.esPia ? "PIA" : "PA"
+        ]);
+        await bulkInsert(client, "cntxt.project_teams", ["project_id", "team_number", "team_title", "project_type"], teamRows);
+        const contextRows = payload.listaProyectos.flatMap((team) =>
+          team.contexto.map((contextId, ordinal) => [
+            projectId, team.numeroProyecto, "project_context", text(contextId), ordinal
+          ])
+        );
+        await bulkInsert(client, "cntxt.team_contexts", [
+          "project_id", "team_number", "category", "context_id", "ordinal"
+        ], contextRows);
+        const teamIntegrationRows = payload.listaProyectos.flatMap((team) => team.esPia
+          ? team.integraciones.map((integration, ordinal) => {
+            const details = integrationById.get(integration.idGrupo);
+            if (!details) throw new HttpError(422, "INVALID_INTEGRATION", "Una integración apunta a un grupo no válido.");
+            return [
+              projectId, team.numeroProyecto, this.env.PERIODO_MATRICULAS,
+              integration.idGrupo, ordinal, details.course_name, details.teacher_first_name,
+              details.teacher_last_name
+            ];
+          })
+          : []
+        );
+        await bulkInsert(client, "cntxt.team_integrations", [
+          "project_id", "team_number", "integration_period_id", "integration_group_id", "ordinal",
+          "course_name_snapshot", "teacher_first_name_snapshot", "teacher_last_name_snapshot"
+        ], teamIntegrationRows);
+        const memberRows = payload.listaProyectos.flatMap((team) =>
+          team.estudiantes.map((student, ordinal) => [
+            projectId, this.env.PERIODO_MATRICULAS, payload.idGrupo,
+            team.numeroProyecto, text(student.identificacion), ordinal
+          ])
+        );
+        await bulkInsert(client, "cntxt.team_members", [
+          "project_id", "period_id", "group_id", "team_number", "student_id", "ordinal"
+        ], memberRows);
+
+        await client.query("COMMIT");
+        return { id: projectId, updated, version };
+      } catch (error) {
+        await client.query("ROLLBACK");
+        if (error instanceof HttpError) throw error;
+        const databaseError = error as { code?: string };
+        if (databaseError.code === "23503" || databaseError.code === "23514") {
+          throw new HttpError(422, "PROJECT_INTEGRITY_ERROR", "Los datos del proyecto ya no corresponden con los registros académicos vigentes.");
+        }
+        if (databaseError.code === "23505") {
+          throw new HttpError(409, "PROJECT_CONFLICT", "Ya existe un proyecto con la clave del grupo.");
+        }
+        throw error;
+      }
+    });
   }
 }
+
+export { catalogsWithClient };

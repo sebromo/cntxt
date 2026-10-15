@@ -24,10 +24,14 @@ const requireCatalogIds = (
     return;
   }
   const ids = new Set(allowed.map((item) => text(item.id)));
+  const seen = new Set<string>();
   values.forEach((value) => {
-    if (!ids.has(text(value))) {
+    const id = text(value);
+    if (!ids.has(id)) {
       errors.push(`ID inválido para ${label}: ${value}.`);
     }
+    if (seen.has(id)) errors.push(`ID repetido para ${label}: ${value}.`);
+    seen.add(id);
   });
 };
 
@@ -45,6 +49,8 @@ export const validateProjectPayload = (
   if (!text(payload.enunciado)) errors.push("El proyecto debe tener un enunciado.");
   if (!Array.isArray(payload.listaIras) || payload.listaIras.length === 0) {
     errors.push("Debe seleccionarse o registrar al menos un indicador IRA.");
+  } else if (new Set(payload.listaIras.map(text)).size !== payload.listaIras.length) {
+    errors.push("No se puede repetir un indicador IRA.");
   }
   requireCatalogIds(payload.listaEvidenciasProducto, catalogs.EvidenciasProducto, "evidencia de producto", errors);
   requireCatalogIds(payload.listaEvidenciasDesempeno, catalogs.EvidenciasDesempeno, "evidencia de desempeño", errors);
@@ -84,16 +90,22 @@ export const validateProjectPayload = (
         errors.push(`ID inválido para contexto: ${id}.`);
       }
     });
+    if (new Set(project.contexto.map(text)).size !== project.contexto.length) {
+      errors.push(`El equipo ${project.numeroProyecto} tiene contextos repetidos.`);
+    }
+    if (new Set(project.integraciones.map((integration) => text(integration.idGrupo))).size !== project.integraciones.length) {
+      errors.push(`El equipo ${project.numeroProyecto} tiene grupos de integración repetidos.`);
+    }
     if (!project.estudiantes.length) errors.push(`El equipo ${project.numeroProyecto} debe tener estudiantes.`);
     for (const student of project.estudiantes) {
-      const cedula = text(student.cedula);
-      if (!cedula) errors.push("Existe un estudiante sin cédula válida.");
-      if (!enrolledIds.has(cedula)) errors.push(`El estudiante ${cedula} no está matriculado en el grupo.`);
-      if (studentTeams.has(cedula)) errors.push(`El estudiante ${cedula} pertenece a más de un equipo.`);
+      const identificacion = text(student.identificacion);
+      if (!identificacion) errors.push("Existe un estudiante sin identificación válida.");
+      if (!enrolledIds.has(identificacion)) errors.push(`El estudiante ${identificacion} no está matriculado en el grupo.`);
+      if (studentTeams.has(identificacion)) errors.push(`El estudiante ${identificacion} pertenece a más de un equipo.`);
       if (student.equipoNumero !== project.numeroProyecto) {
-        errors.push(`El estudiante ${cedula} no pertenece al equipo indicado.`);
+        errors.push(`El estudiante ${identificacion} no pertenece al equipo indicado.`);
       }
-      studentTeams.set(cedula, project.numeroProyecto);
+      studentTeams.set(identificacion, project.numeroProyecto);
     }
   }
 

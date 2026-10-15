@@ -1,0 +1,156 @@
+import initialSchema from "./migrations/001_initial.sql";
+import teacherEmailDefault from "./migrations/002_teacher_email_default.sql";
+import unassignedTeacherGroups from "./migrations/003_unassigned_teacher_groups.sql";
+import curriculumHierarchy from "./migrations/004_curriculum_hierarchy.sql";
+import explicitEntityColumnNames from "./migrations/005_explicit_entity_column_names.sql";
+import institutionalTeacherEmail from "./migrations/006_institutional_teacher_email.sql";
+import type { Env } from "../env";
+import { withClient } from "./postgres";
+
+const migrations = [
+  { version: 1, name: "initial_cntxt_schema", sql: initialSchema },
+  { version: 2, name: "teacher_email_default", sql: teacherEmailDefault },
+  { version: 3, name: "unassigned_teacher_groups", sql: unassignedTeacherGroups },
+  { version: 4, name: "curriculum_hierarchy", sql: curriculumHierarchy },
+  { version: 5, name: "explicit_entity_column_names", sql: explicitEntityColumnNames },
+  { version: 6, name: "institutional_teacher_email", sql: institutionalTeacherEmail }
+] as const;
+
+interface DatabaseInspection {
+  database: string;
+  databaseCreateAllowed: boolean;
+  schemas: Array<{ name: string; objectCount: number; usageAllowed: boolean; createAllowed: boolean }>;
+  cntxtObjects: Array<{ name: string; kind: string }>;
+  cntxtSchemaExists: boolean;
+  migrationLedgerExists: boolean;
+}
+
+const inspectWithClient = async (client: import("pg").Client): Promise<DatabaseInspection> => {
+  const result = await client.query<{
+    database: string;
+    database_create_allowed: boolean;
+    schemas: Array<{ name: string; objectCount: number; usageAllowed: boolean; createAllowed: boolean }>;
+    cntxt_objects: Array<{ name: string; kind: string }>;
+    cntxt_schema_exists: boolean;
+    migration_ledger_exists: boolean;
+  }>(`
+    SELECT
+      current_database() AS database,
+      has_database_privilege(current_database(), 'CREATE') AS database_create_allowed,
+      COALESCE((
+        SELECT json_agg(json_build_object(
+          'name', n.nspname,
+          'objectCount', counts.object_count,
+          'usageAllowed', has_schema_privilege(n.oid, 'USAGE'),
+          'createAllowed', has_schema_privilege(n.oid, 'CREATE')
+        ) ORDER BY n.nspname)
+        FROM pg_namespace n
+        LEFT JOIN LATERAL (
+          SELECT count(*)::integer AS object_count
+          FROM pg_class c
+          WHERE c.relnamespace = n.oid
+        ) counts ON true
+        WHERE n.nspname NOT IN ('pg_catalog', 'information_schema')
+          AND n.nspname NOT LIKE 'pg_toast%'
+          AND n.nspname NOT LIKE 'pg_temp%'
+      ), '[]'::json) AS schemas,
+      COALESCE((
+        SELECT json_agg(json_build_object('name', objects.name, 'kind', objects.kind) ORDER BY objects.name)
+        FROM (
+          SELECT c.relname AS name, c.relkind::text AS kind
+          FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+          WHERE n.nspname = 'cntxt'
+          UNION ALL
+          SELECT p.proname, 'function'
+          FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+          WHERE n.nspname = 'cntxt'
+          UNION ALL
+          SELECT t.typname, 'type'
+          FROM pg_type t JOIN pg_namespace n ON n.oid = t.typnamespace
+          WHERE n.nspname = 'cntxt'
+        ) objects
+      ), '[]'::json) AS cntxt_objects,
+      EXISTS (SELECT 1 FROM pg_namespace WHERE nspname = 'cntxt') AS cntxt_schema_exists,
+      to_regclass('cntxt.schema_migrations') IS NOT NULL AS migration_ledger_exists
+  `);
+  const row = result.rows[0];
+  if (!row) throw new Error("Could not inspect the PostgreSQL database.");
+  return {
+    database: row.database,
+    databaseCreateAllowed: row.database_create_allowed,
+    schemas: row.schemas,
+    cntxtObjects: row.cntxt_objects,
+    cntxtSchemaExists: row.cntxt_schema_exists,
+    migrationLedgerExists: row.migration_ledger_exists
+  };
+};
+
+export const inspectDatabase = async (env: Env): Promise<DatabaseInspection> =>
+  withClient(env, inspectWithClient);
+
+export const applyMigrations = async (env: Env): Promise<number[]> =>
+  withClient(env, async (client) => {
+    await client.query("SELECT pg_advisory_lock(hashtext('cntxt-schema-migrations'))");
+    try {
+      const state = await inspectWithClient(client);
+      if (state.cntxtSchemaExists && !state.migrationLedgerExists && state.cntxtObjects.length > 0) {
+        throw new Error("The cntxt schema already contains untracked objects; migrations were not applied.");
+      }
+      if (!state.cntxtSchemaExists && !state.databaseCreateAllowed) {
+        throw new Error("CNTXT_SCHEMA_PERMISSION_REQUIRED: a database administrator must create schema cntxt and grant USAGE, CREATE on it to app_user.");
+      }
+      const cntxtSchema = state.schemas.find((schema) => schema.name === "cntxt");
+      if (state.cntxtSchemaExists && (!cntxtSchema?.usageAllowed || !cntxtSchema.createAllowed)) {
+        throw new Error("CNTXT_SCHEMA_PERMISSION_REQUIRED: a database administrator must grant USAGE, CREATE on schema cntxt to app_user.");
+      }
+
+      await client.query("CREATE SCHEMA IF NOT EXISTS cntxt");
+      await client.query(`
+        CREATE TABLE IF NOT EXISTS cntxt.schema_migrations (
+          version integer PRIMARY KEY,
+          name text NOT NULL,
+          checksum text NOT NULL,
+          applied_at timestamptz NOT NULL DEFAULT now()
+        )
+      `);
+
+      const appliedResult = await client.query<{ version: number; checksum: string }>(
+        "SELECT version, checksum FROM cntxt.schema_migrations ORDER BY version"
+      );
+      const applied = new Map(appliedResult.rows.map((row) => [row.version, row.checksum]));
+      const newlyApplied: number[] = [];
+
+      for (const migration of migrations) {
+        const checksum = await sha256(migration.sql);
+        const previousChecksum = applied.get(migration.version);
+        if (previousChecksum !== undefined) {
+          if (previousChecksum !== checksum) {
+            throw new Error(`Applied migration ${migration.version} has a different checksum.`);
+          }
+          continue;
+        }
+
+        await client.query("BEGIN");
+        try {
+          await client.query(migration.sql);
+          await client.query(
+            "INSERT INTO cntxt.schema_migrations (version, name, checksum) VALUES ($1, $2, $3)",
+            [migration.version, migration.name, checksum]
+          );
+          await client.query("COMMIT");
+          newlyApplied.push(migration.version);
+        } catch (error) {
+          await client.query("ROLLBACK");
+          throw error;
+        }
+      }
+      return newlyApplied;
+    } finally {
+      await client.query("SELECT pg_advisory_unlock(hashtext('cntxt-schema-migrations'))");
+    }
+  });
+
+const sha256 = async (value: string): Promise<string> => {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value));
+  return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
+};

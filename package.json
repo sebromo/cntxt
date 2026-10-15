@@ -4,7 +4,7 @@
   "workspaces": ["apps/worker", "apps/web", "packages/shared"],
   "scripts": {
     "build": "npm run build -w @cntxt/web && npm run build -w @cntxt/worker",
-    "deploy:web:staging": "VITE_API_BASE_URL=https://cntxt-api.romo1128.workers.dev npm run build -w @cntxt/web && npx wrangler pages deploy apps/web/dist --project-name cntxt-web-staging --branch cntxt_cloudflare --commit-message \"Update staging web app\"",
+    "deploy:web:staging": "VITE_API_BASE_URL=https://cntxt-api.romo1128.workers.dev VITE_GOOGLE_CLIENT_ID=63389208974-ghlbj4bkhu0b8tldaqg7nfhdrr7eviqe.apps.googleusercontent.com npm run build -w @cntxt/web && npx wrangler pages deploy apps/web/dist --project-name cntxt-web-staging --branch cntxt_cloudflare --commit-message \"Update staging web app\"",
     "dev": "concurrently \"npm run dev -w @cntxt/worker\" \"npm run dev -w @cntxt/web\"",
     "test": "npm run test -w @cntxt/shared && npm run test -w @cntxt/worker",
     "typecheck": "npm run typecheck -w @cntxt/shared && npm run typecheck -w @cntxt/worker && npm run typecheck -w @cntxt/web",

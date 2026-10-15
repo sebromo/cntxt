@@ -1,54 +1,55 @@
-# Cntxt Cloudflare
+# CNTXT
 
-Migración arquitectónica de Cntxt desde Google Apps Script hacia React/Vite y Cloudflare Workers, conservando Firestore existente. Los archivos Apps Script originales permanecen en la raíz como referencia y fallback administrativo.
+Aplicación nueva de React/TypeScript y Cloudflare Workers/TypeScript. El Worker usa PostgreSQL a través del binding Cloudflare Hyperdrive (`HYPERDRIVE`). Firestore no forma parte del flujo de ejecución normal. Google Sheets continúa siendo fuente de catálogos, currículos y matrículas; la sincronización programada escribe directamente en PostgreSQL.
 
 ## Estructura
 
-- `apps/worker`: API REST TypeScript para Cloudflare Workers.
 - `apps/web`: frontend React + Vite.
-- `packages/shared`: tipos de dominio y validaciones compartidas.
-- `MIGRATION_*.md`, `*_AUDIT.md`, `FIRESTORE_MODEL.md`: auditoría y decisiones.
+- `apps/worker`: API, autenticación Google, repositorios PostgreSQL, migraciones y sincronización de Sheets.
+- `packages/shared`: contratos y reglas de validación compartidos.
+- `apps/worker/src/db/migrations`: migraciones SQL versionadas para el esquema aislado `cntxt`.
 
-## Desarrollo local
+## Desarrollo y validación local
 
 Requisitos: Node.js 20+ y npm 10+.
 
 ```bash
-npm install
+npm ci
 npm run typecheck
 npm test
 npm run build
+npm run deploy:dry-run -w @cntxt/worker
 ```
 
-Para iniciar frontend y Worker en paralelo:
+Para ejecutar frontend y Worker localmente:
 
 ```bash
 npm run dev
 ```
 
-Variables frontend (`apps/web/.env.local`, no commitear secretos):
+Configura las variables locales requeridas por el Worker en un archivo `.dev.vars` ignorado por Git. No guardes secretos en variables `VITE_*`; esas variables se incorporan al bundle frontend.
 
-```dotenv
-VITE_API_BASE_URL=http://localhost:8787
-VITE_GOOGLE_CLIENT_ID=your-google-oauth-client-id.apps.googleusercontent.com
-```
+## Arquitectura de datos
 
-Variables Worker: `apps/worker/wrangler.jsonc` contiene configuración no secreta de staging. Configurar el secreto antes de ejecutar rutas de datos:
+- El Worker crea un cliente `pg` por operación con `env.HYPERDRIVE.connectionString` y lo cierra al terminar; no mantiene un pool de conexiones en el entorno Worker.
+- Los objetos de CNTXT viven en el esquema PostgreSQL `cntxt`, aislados de los demás esquemas de la base compartida.
+- Las migraciones versionadas normalizan períodos, docentes, cursos, grupos, estudiantes, matrículas, currículos (URA → ERA → IRA), catálogos, proyectos, equipos, miembros e integraciones. Los identificadores se almacenan como texto; un IRA se identifica por su curso y sus URA/ERA padre, por lo que etiquetas repetidas no colisionan. Las columnas descriptivas usan prefijos de entidad (por ejemplo, `course_name`, `student_first_name`, `teacher_first_name`); las columnas terminadas en `_snapshot` preservan el valor histórico del proyecto.
+- Los encabezados de Sheets se conservan en la frontera de importación. `Asignatura` alimenta `course_name` y `AsignaturaSinonimo` alimenta `course_alias`; el frontend y la API usan el concepto `nombreCurso`. El correo del docente procede únicamente de `EmailInstitucionalDocente`; `EmailDocente` no se lee ni se usa como fallback. La API y la base lo identifican como `emailDocenteInstitucional` y `teacher_email_institutional`.
+- Las claves relacionales siguen siendo texto: `student_id` procede de `Identificacion`; `group_id` se forma con código de curso y grupo, y es único junto con `period_id`; los proyectos conservan `project_id` y además tienen unicidad por período y grupo. Las claves foráneas conectan matrículas, grupos, equipos, estudiantes, integraciones y proyectos sin duplicar los nombres del estudiante en tablas de relación.
+- Los cambios de un proyecto se guardan en una transacción y usan una versión esperada para detectar escrituras concurrentes.
+- La autenticación de cada ruta `/api/*` valida un Google ID token, correo verificado y dominio `pascualbravo.edu.co`; el Worker comprueba además que el docente sea dueño del grupo.
+- Durante las pruebas, el Cron temporal cada diez minutos valida y sincroniza catálogos, matrículas y currículos desde Sheets; al terminar, debe restaurarse a cada seis horas. Registros ausentes se desactivan, no se eliminan, para preservar referencias e historial de proyectos.
+- La importación de matrícula solo solicita a Sheets las columnas necesarias para identificación del grupo/docente y matrícula; PostgreSQL conserva la identificación y el nombre del estudiante requeridos por la aplicación, no teléfonos, direcciones ni emails personales. La API de estudiantes devuelve solo identificación y nombre.
 
-```bash
-npx wrangler secret put GOOGLE_SERVICE_ACCOUNT_JSON
-```
+## Configuración
 
-El valor debe ser el JSON de una cuenta de servicio con mínimo acceso Firestore. No debe estar en Git ni en variables `VITE_*`. Configurar también `GOOGLE_CLIENT_ID` como variable de entorno del Worker y autorizar el origen frontend en `ALLOWED_ORIGIN`.
+Mantén la configuración Hyperdrive existente en `apps/worker/wrangler.jsonc`; no crees un segundo binding. Los valores no secretos configuran períodos, IDs de libros y orígenes permitidos. Configura `GOOGLE_SERVICE_ACCOUNT_JSON` como secreto del Worker para acceso de solo lectura a Sheets. El cliente Google OAuth debe autorizar el origen del frontend.
 
-## API implementada
+Las migraciones SQL 1–4 ya se aplicaron en PostgreSQL de desarrollo y se verificaron sus tablas e índices en `cntxt`. Las migraciones 005 y 006 de esta rama siguen pendientes; deben aplicarse antes de desplegar el Worker actualizado. La migración 006 borra correos existentes en docentes y snapshots de grupos porque no se puede determinar si se originaron en `EmailDocente` o `EmailInstitucionalDocente`; el siguiente seed los repuebla solo con la fuente institucional. Los snapshots de proyectos, guardados desde la cuenta autenticada al guardar, se preservan. Para un entorno nuevo, el rol debe poder crear el esquema o recibir `USAGE, CREATE` sobre él. El endpoint de migración está bloqueado por defecto y requiere `ENVIRONMENT=migration` y `DATABASE_MIGRATION_TOKEN`.
 
-## Staging actual
+Para iniciar el desarrollo con datos institucionales, el endpoint de operación temporal permite inspeccionar conteos de Sheets y del esquema (`x-database-migration-action: seed-inspect`) y luego ejecutar la sincronización transaccional (`seed-sheets`). Ambos requieren el mismo entorno `migration` y token; el seed no consulta Firebase. La sincronización es idempotente y conserva los registros ausentes como inactivos.
 
-- Frontend: `https://cntxt-web-staging.pages.dev`
-- Worker: `https://cntxt-api.romo1128.workers.dev`
-- Firestore: exclusivamente colecciones `_cf`.
-- Sincronización programada: cada 6 horas; requiere compartir `Info_PB` y la hoja de matrículas con la cuenta de servicio del Worker.
+## API
 
 - `GET /health`
 - `GET /api/auth/me`
@@ -57,41 +58,13 @@ El valor debe ser el JSON de una cuenta de servicio con mínimo acceso Firestore
 - `GET /api/curriculos/:codigoCurso`
 - `GET /api/grupos/:idGrupo/estudiantes`
 - `GET /api/grupos/:idGrupo/proyecto`
-- `PUT /api/grupos/:idGrupo/proyecto`
+- `PUT` o `POST /api/grupos/:idGrupo/proyecto`
 - `GET /api/cursos/integracion?q=...`
 
-Todas las rutas `/api/*` requieren un Google ID token Bearer y validan dominio institucional y correo verificado. Las escrituras validan autorización, matrícula, catálogos y reglas de equipos en backend.
+## Migración de datos y despliegue
 
-## Despliegue
+Firebase/Firestore no es fuente para esta aplicación y no se implementará importación desde sus colecciones. El seed de desarrollo desde Google Sheets se completó con 83 catálogos, 2.875 grupos, 10.537 estudiantes y 49 currículos. Si un código de curso aparece más de una vez, se conserva únicamente la primera aparición según el orden de los libros configurados; las siguientes no se combinan ni sobrescriben el currículo. Los grupos y matrículas se conservan aunque falte la identidad o el correo docente; esa asignación queda sin resolver y solo una sincronización posterior con datos corregidos puede habilitar el acceso. Las asignaciones docentes contradictorias se conservan sin conceder acceso a ninguna identidad.
 
-No se ejecuta deployment automáticamente. Después de configurar cuenta, proyecto y secretos:
+No desplegar a producción hasta validar fuentes, permisos, pruebas de integración y OAuth. Ejecutar `seed-inspect` y revisar los conteos/conflictos antes de `seed-sheets`; la carga es transaccional e idempotente.
 
-```bash
-npm run build
-npx wrangler deploy -c apps/worker/wrangler.jsonc
-```
-
-El frontend puede desplegarse en Cloudflare Pages o mediante assets estáticos de Workers. La aplicación Apps Script original no se modifica ni se elimina.
-
-## Operación staging
-
-Construir y publicar el frontend con la API remota de staging:
-
-```bash
-npm run deploy:web:staging
-```
-
-Publicar el Worker, si se modifica su código:
-
-```bash
-npx wrangler deploy -c apps/worker/wrangler.jsonc
-```
-
-La sincronización Sheets -> Firestore se ejecuta mediante el Cron `0 */6 * * *` y escribe en `configuracion_cf`, `matriculas_cf` y `curriculos_cf`. Los currículos se leen de los tres libros configurados en `GOOGLE_SHEETS_CURRICULUM_IDS`; la cuenta de servicio necesita acceso de lectura a `Info_PB`, la hoja de matrículas y esos tres libros. El secreto `GOOGLE_SERVICE_ACCOUNT_JSON` debe existir en el Worker.
-
-## Limitaciones actuales
-
-- Las exportaciones administrativas de `exportprojects.js` siguen en Apps Script y no se han migrado.
-- No se consultan ni modifican datos de producción durante el desarrollo.
-- Reglas e índices Firestore reales no están disponibles en el repositorio y deben verificarse antes de un despliegue de producción.
-- La prueba E2E OAuth requiere una sesión institucional real y se valida manualmente en staging.
+La configuración actual de Workers VPC Service depende de una excepción TLS por el certificado autofirmado de PostgreSQL. Se documenta como mejora de seguridad independiente; esta migración no la modifica.

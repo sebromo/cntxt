@@ -27,7 +27,7 @@ export const api = {
   curriculum: (token: string, code: string) => request<Curriculo>(`/api/curriculos/${encodeURIComponent(code)}`, token),
   project: (token: string, groupId: string) => request<ProyectoResponse>(`/api/grupos/${encodeURIComponent(groupId)}/proyecto`, token),
   searchCourses: (token: string, query: string) => request<{ cursos: CursoIntegracion[] }>(`/api/cursos/integracion?q=${encodeURIComponent(query)}`, token),
-  saveProject: (token: string, payload: ProyectoPayload) => request<{ status: string; idProyectoAula: string; actualizado: boolean }>(`/api/grupos/${encodeURIComponent(payload.idGrupo)}/proyecto`, token, { method: "PUT", body: JSON.stringify(payload) })
+  saveProject: (token: string, payload: ProyectoPayload) => request<{ status: string; idProyectoAula: string; actualizado: boolean; version: number }>(`/api/grupos/${encodeURIComponent(payload.idGrupo)}/proyecto`, token, { method: "PUT", body: JSON.stringify(payload) })
 };
 
 export type { ProyectoAula };
