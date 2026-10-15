@@ -1,48 +1,184 @@
-# Despliegue y operación
+# CNTXT — Deployment and Operations
 
-## Estado de esta rama
+## Current Environment
 
-Esta rama contiene una aplicación de desarrollo React/TypeScript y Cloudflare Workers/TypeScript con PostgreSQL a través del binding Hyperdrive existente. Pages no se ha desplegado a producción. El Worker `cntxt-api` se desplegó el 2026-10-15 en la ranura `production` de Cloudflare con `ENVIRONMENT=staging`, después de aplicar las migraciones pendientes. Las migraciones 1–4 se aplicaron mediante un Worker temporal de desarrollo remoto y el esquema `cntxt` se verificó sin modificar `public`. Las migraciones 005 y 006 se aplicaron el 2026-10-15 al esquema `cntxt` de la base compartida `postgres` de staging/desarrollo mediante un Worker temporal; la inspección posterior confirmó el registro de las versiones 1–6 y los nuevos nombres de columna. La sincronización programada del Worker actualizado terminó correctamente: 83 catálogos, 2.875 grupos, 10.537 estudiantes y 49 currículos.
+CNTXT is a React/TypeScript web application with a Cloudflare Workers/TypeScript API and PostgreSQL accessed through Cloudflare Hyperdrive.
 
-## Requisitos previos de PostgreSQL
+- **Frontend:** React, TypeScript, and Vite, located in `apps/web`.
+- **API:** Cloudflare Worker `cntxt-api`, located in `apps/worker`.
+- **Database:** PostgreSQL, using the dedicated `cntxt` schema.
+- **Database connectivity:** Existing Cloudflare Hyperdrive binding, `HYPERDRIVE`.
+- **Institutional data sources:** Google Sheets.
+- **Authentication:** Google identity tokens, restricted to the institutional domain.
+- **Staging frontend:** [cntxt-web-staging.pages.dev](https://cntxt-web-staging.pages.dev).
+- **Production frontend:** No production Pages project is configured.
+- **Worker environment:** `cntxt-api` is deployed in Cloudflare's `production` slot with `ENVIRONMENT=staging`.
+- **Latest Worker version:** `312fce37-13a7-47fc-aa08-5b25030dcf59`.
 
-La base se comparte con otras aplicaciones. CNTXT usa exclusivamente el esquema `cntxt`; no se alteran objetos ajenos. En el entorno de desarrollo `app_user` recibió `CREATE` sobre la base, suficiente para crear el esquema. En un entorno nuevo se recomienda que DBA cree `cntxt` y conceda `USAGE, CREATE` sobre ese esquema en lugar de permisos generales.
+The PostgreSQL database is shared with other applications. CNTXT stores its application data in the `cntxt` schema.
 
-Después de revisar el resultado de inspección, la migración se ejecuta solo en un entorno temporal con `ENVIRONMENT=migration`, el secreto `DATABASE_MIGRATION_TOKEN` y el encabezado de acción `apply`. La misma ruta admite `inspect` sin cambios de esquema. La rutina verifica el esquema y los checksums antes de aplicar SQL transaccionalmente.
+### Database Migration Status
 
-El seed de desarrollo se realizó desde las fuentes institucionales de Google Sheets, no desde Firebase: 83 elementos de catálogo, 2.875 grupos, 10.537 estudiantes y 49 currículos. El preflight reportó 100 grupos sin asignación docente y 18 con datos docentes contradictorios; se conservaron grupos y matrículas sin conceder acceso a una identidad dudosa. `seed-inspect` informa únicamente conteos y conflictos (sin filas ni datos personales) y valida encabezados, duplicados y consistencia. `seed-sheets` vuelve a leer y validar las fuentes, y escribe catálogos, matrículas y currículos en una sola transacción. Ambas acciones requieren el modo `migration` y el token.
+Migrations 1–6 are recorded in `cntxt.schema_migrations`:
 
-El currículo conserva la jerarquía URA → ERA → IRA. Las etiquetas IRA pueden repetirse bajo diferentes ERA y se identifican mediante su curso y sus padres, no solo por la etiqueta visible.
+| Version | Migration |
+|---|---|
+| 1 | `initial_cntxt_schema` |
+| 2 | `teacher_email_default` |
+| 3 | `unassigned_teacher_groups` |
+| 4 | `curriculum_hierarchy` |
+| 5 | `explicit_entity_column_names` |
+| 6 | `institutional_teacher_email` |
+| 7 | `project_drafts` |
 
-Si un código de curso aparece más de una vez entre los libros configurados (o en columnas duplicadas), solo se importa la primera aparición; las posteriores se ignoran completas. El orden de `GOOGLE_SHEETS_CURRICULUM_IDS` determina cuál es la primera. El seed inicial ya insertó 49 códigos de curso únicos.
+Migration 007, which creates `cntxt.project_drafts`, was applied to the staging database on 2026-10-15. The API and frontend draft functionality were deployed to the staging environment on the same date.
 
-## Secretos y configuración
+Versions 1–7 are recorded in the migration ledger. The migration endpoint inspection confirmed that the draft table and its indexes exist. This does not, by itself, establish that synchronization or all application operations are working correctly.
 
-- `HYPERDRIVE`: binding ya configurado en `apps/worker/wrangler.jsonc`; no crear uno nuevo.
-- `GOOGLE_SERVICE_ACCOUNT_JSON`: secreto de una cuenta de servicio con permisos de lectura de las hojas necesarias.
-- `GOOGLE_CLIENT_ID`: cliente OAuth utilizado para validar tokens de Google.
-- `DATABASE_MIGRATION_TOKEN`: secreto temporal, requerido solo para operaciones de migración.
-- `PERIODO_MATRICULAS`, `PERIODO_OPERATIVO`, IDs de Sheets y dominios/orígenes: variables no secretas.
+### Synchronization Status
 
-No incluir secretos en Git ni en variables `VITE_*`. Restringir orígenes permitidos y mantener las rutas `/api/*` protegidas por la autenticación y autorización del Worker.
+An earlier Worker version produced the following PostgreSQL error during scheduled synchronization:
 
-## Sincronización de datos operativa
+`column "name" of relation "catalog_items" does not exist`
 
-Durante las pruebas, el Cron `*/10 * * * *` sincroniza cada diez minutos catálogos, el período de matrículas y los tres libros curriculares configurados. Al terminar las pruebas, restaurar `0 */6 * * *`. El proceso valida la forma de las filas y duplicados antes de abrir una transacción PostgreSQL. Los registros ausentes se marcan inactivos en lugar de eliminarse, y los errores provocan rollback.
+The schema uses `cntxt.catalog_items.catalog_item_name`. The Worker was updated to use the current column name, and a subsequent scheduled synchronization completed with 83 catalogs, 2,875 groups, 10,537 students, and 49 curricula. The currently deployed Worker health endpoint also returns `ok`.
 
-`cntxt.courses.course_name` se sincroniza exclusivamente desde la columna `Asignatura` de matrículas. `AsignaturaSinonimo` se conserva en `cntxt.courses.course_alias` para mostrar al docente cuando existe. La sincronización curricular actualiza `cntxt.curricula` y URA/ERA/IRA, pero no reemplaza el nombre del curso. El correo docente se sincroniza exclusivamente desde `EmailInstitucionalDocente`; la columna `EmailDocente` solo forma parte de la validación de encabezados, no se solicita en la lectura selectiva ni se usa como fallback. El campo se llama `teacher_email_institutional` en PostgreSQL y `emailDocenteInstitucional` en API/contratos.
+The latest previously confirmed database row-count estimates were:
 
-La migración 005 renombra columnas descriptivas genéricas para explicitar su entidad (`course_name`, `teacher_first_name`, `student_first_name`, `project_title`, entre otras). La migración 006 renombra las columnas de correo docente como institucionales y vacía los correos antiguos de docentes y grupos porque podrían proceder de `EmailDocente`; la siguiente sincronización los repuebla desde `EmailInstitucionalDocente`. Conserva el correo de los snapshots de proyectos, que se registra desde la cuenta autenticada al guardar. Los nombres de tablas y las claves (`student_id`, `group_id`, `project_id`) se mantienen.
+| Table | Estimated rows |
+|---|---:|
+| `catalog_items` | 83 |
+| `academic_groups` | 2,875 |
+| `students` | 10,537 |
+| `teachers` | 830 |
+| `enrollments` | 54,999 |
+| `curricula` | 49 |
+| `curriculum_uras` | 49 |
+| `curriculum_eras` | 190 |
+| `curriculum_iras` | 944 |
 
-## TLS
+These are estimates, not a replacement for checking scheduled execution logs.
 
-La conectividad actual usa la configuración existente de Workers VPC Service y una excepción de verificación TLS por un certificado PostgreSQL autofirmado. No se cambia como parte rutinaria de esta implementación; reemplazar el certificado y restablecer la validación es una mejora de seguridad pendiente.
+Migration 006 cleared legacy teacher email values before they could be repopulated from the institutional source. The relevant current columns are:
 
-## Publicación
+- `cntxt.teachers.teacher_email_institutional`
+- `cntxt.academic_groups.teacher_email_institutional_snapshot`
 
-No desplegar a producción hasta completar: permisos del esquema, aplicación de migraciones, verificación de fuentes `_cf` y reconciliación de proyectos, pruebas con PostgreSQL y autorización del origen OAuth.
+Their current population status must be verified independently.
 
-Validación local previa:
+A previous repeated migration `apply` invocation returned `column "email" does not exist`, despite the migration ledger showing versions 1–6. Applying migration 007 later returned only `[7]` and the inspection confirmed the table was created; the earlier discrepancy remains unexplained.
+
+## PostgreSQL Requirements
+
+CNTXT uses the `cntxt` schema exclusively. Other applications' schemas and objects are outside CNTXT's database model.
+
+The development database uses the PostgreSQL role `app_user`. In a new environment, a database administrator can create the `cntxt` schema and grant the application role `USAGE` and `CREATE` privileges on that schema, avoiding unnecessary database-wide privileges.
+
+### Schema and Data Model
+
+The database stores periods, teachers, courses, academic groups, students, enrollments, curricula, catalogs, classroom projects, and project-related teams and integrations.
+
+The curriculum hierarchy is:
+
+`URA → ERA → IRA`
+
+IRA labels can repeat under different parent outcomes. Their identity therefore depends on the course and parent hierarchy, rather than on the visible label alone.
+
+Identifiers such as `student_id`, `group_id`, and `project_id` are stored as text. Academic groups are identified by period and group identifier. Foreign keys connect enrollments, groups, students, projects, and team-related records.
+
+Project updates use transactions and version checks to detect concurrent modifications. Historical snapshots preserve selected values associated with project records.
+
+## Secrets and Configuration
+
+The Worker uses the following configuration:
+
+| Setting | Purpose |
+|---|---|
+| `HYPERDRIVE` | Existing Cloudflare Hyperdrive database binding |
+| `GOOGLE_SERVICE_ACCOUNT_JSON` | Service-account credentials for reading institutional Google Sheets |
+| `GOOGLE_CLIENT_ID` | Google OAuth client used to validate identity tokens |
+| `DATABASE_MIGRATION_TOKEN` | Token required for protected database migration operations |
+| `PERIODO_MATRICULAS` | Enrollment period configuration |
+| `PERIODO_OPERATIVO` | Operational period configuration |
+| Google Sheets IDs | Identifiers of the institutional source spreadsheets |
+| Allowed origins and domains | Frontend origin and institutional access configuration |
+
+Secret values must be stored as Worker secrets rather than committed to the repository or exposed through frontend `VITE_*` variables.
+
+The Google OAuth client must authorize the deployed frontend origin. API routes under `/api/*` validate Google identity tokens and enforce institutional-domain restrictions and application authorization rules.
+
+## Institutional Data Synchronization
+
+Google Sheets is the source for institutional catalogs, curricula, groups, and enrollment data. Synchronization writes this data to PostgreSQL; Firebase/Firestore is not part of the normal execution path of this application.
+
+The scheduled Worker uses the cron expression currently configured in Cloudflare. During testing, the configured schedule has been `*/10 * * * *`, which runs every ten minutes. The intended regular operating schedule is `0 */6 * * *`, which runs every six hours.
+
+The active schedule should be confirmed against the deployed Worker configuration before relying on either interval.
+
+### Synchronization Behavior
+
+The synchronization process validates source structure and duplicate records before writing data. Database writes are transactional, and missing source records are deactivated rather than deleted, preserving references and project history.
+
+The synchronization is designed to update:
+
+- Catalog items.
+- Academic groups and teacher assignments.
+- Students and enrollments.
+- Curricula and their URA/ERA/IRA hierarchy.
+
+A successful health check confirms database connectivity, not successful synchronization. Synchronization health must be verified through the scheduled execution logs and resulting database state.
+
+### Course Names and Aliases
+
+`cntxt.courses.course_name` is populated from the `Asignatura` column in the enrollment source.
+
+`AsignaturaSinonimo` is stored in `cntxt.courses.course_alias` when available. Curriculum synchronization updates curriculum records and their hierarchy but does not replace the course name.
+
+### Institutional Teacher Emails
+
+The authoritative teacher email source is `EmailInstitucionalDocente`.
+
+The legacy `EmailDocente` field is not used as a fallback. The institutional email is stored in PostgreSQL as `teacher_email_institutional` and exposed through the API and shared contracts as `emailDocenteInstitucional`.
+
+Migration 006 renamed the relevant email fields to identify their institutional purpose and cleared legacy teacher and group email values that might have originated from the ambiguous source. These fields require successful synchronization from the authoritative source to be repopulated.
+
+Project email snapshots are retained as historical project data.
+
+### Importing Curriculum Data
+
+The order of spreadsheet IDs in `GOOGLE_SHEETS_CURRICULUM_IDS` determines which source takes precedence when a course code appears more than once. Only the first occurrence is imported; subsequent occurrences are ignored rather than merged or used to overwrite the first curriculum.
+
+The initial development import produced 49 unique course curricula.
+
+## Database Migration Operations
+
+Database migrations are versioned SQL files under:
+
+`apps/worker/src/db/migrations/`
+
+The migration mechanism records applied versions and checksums in `cntxt.schema_migrations`. Migration operations support inspection and application through a protected Worker endpoint.
+
+Migration operations require:
+
+- `ENVIRONMENT=migration`.
+- The `DATABASE_MIGRATION_TOKEN` secret.
+- The appropriate migration-action header.
+
+The `inspect` action reports database and migration state without changing the schema. The `apply` action applies pending migrations.
+
+The development data initialization process also supports `seed-inspect` and `seed-sheets`. The inspection operation reports counts and conflicts without returning personal records. The seed operation rereads and validates the institutional sources before writing catalogs, enrollments, and curricula in a transaction.
+
+These operations use Google Sheets as the source and do not import Firebase/Firestore collections.
+
+## TLS and Network Security
+
+PostgreSQL connectivity uses the existing Cloudflare Workers VPC Service and Hyperdrive configuration.
+
+The current configuration includes a TLS certificate-verification exception because PostgreSQL uses a self-signed certificate. Replacing that certificate with one trusted by the client and restoring certificate verification is a pending security improvement.
+
+## Validation and Deployment
+
+The following commands provide local validation:
 
 ```bash
 npm run typecheck
@@ -51,4 +187,8 @@ npm run build
 npm run deploy:dry-run -w @cntxt/worker
 ```
 
-El despliegue de Pages no es automático. Para aplicar las migraciones 005 y 006 se desplegó un Worker temporal de migración, que se eliminó después de la verificación. El Worker operativo `cntxt-api` está en la versión `412c8946-dfcf-4fbb-9dd2-33433a4d509e`; no se desplegó Pages ni se hicieron commits o pushes. Una segunda llamada `apply` inmediata devolvió `column "email" does not exist` pese a que la verificación posterior encontró las migraciones 1–6 en el registro; investigar esa anomalía antes de volver a ejecutar `apply`.
+Frontend deployment to Cloudflare Pages is separate from Worker deployment.
+
+Before a production release, the environment must have validated database permissions, applied migrations, verified institutional data sources, reconciled project data, passing PostgreSQL integration tests, and the correct Google OAuth authorized origins.
+
+The existing migration history, database health endpoint, and row counts are useful checks, but none alone establishes production readiness.

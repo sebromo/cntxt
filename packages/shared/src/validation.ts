@@ -13,6 +13,68 @@ export class ValidationError extends Error {
 
 const text = (value: unknown): string => String(value ?? "").trim();
 
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
+const isStringArray = (value: unknown): value is string[] =>
+  Array.isArray(value) && value.every((item) => typeof item === "string");
+
+const isDraftTeam = (value: unknown): value is ProyectoPayload["listaProyectos"][number] => {
+  if (!isRecord(value) || !Number.isInteger(value.numeroProyecto) || typeof value.titulo !== "string" ||
+      typeof value.esPia !== "boolean" || !isStringArray(value.contexto) ||
+      !Array.isArray(value.integraciones) || !Array.isArray(value.estudiantes)) return false;
+  return value.integraciones.every((integration) =>
+    isRecord(integration) && typeof integration.idGrupo === "string" &&
+    typeof integration.nombreCurso === "string" && typeof integration.nombreDocente === "string" &&
+    typeof integration.apellidoDocente === "string"
+  ) && value.estudiantes.every((student) =>
+    isRecord(student) && typeof student.identificacion === "string" &&
+    Number.isInteger(student.equipoNumero)
+  );
+};
+
+const isDraftPayload = (
+  value: Record<string, unknown>,
+  expectedGroupId: string
+): value is Record<string, unknown> & ProyectoPayload =>
+  value.idGrupo === expectedGroupId &&
+  typeof value.autorizacionDatos === "boolean" &&
+  typeof value.titulo === "string" &&
+  typeof value.enunciado === "string" &&
+  typeof value.ModalidadMuestra === "string" &&
+  typeof value.detalleModalidadMuestra === "string" &&
+  isStringArray(value.listaIras) &&
+  isStringArray(value.listaEvidenciasProducto) &&
+  isStringArray(value.listaEvidenciasDesempeno) &&
+  isStringArray(value.listaLineasInvest) &&
+  isStringArray(value.listaAgendaCteiEx) &&
+  Array.isArray(value.listaProyectos) &&
+  value.listaProyectos.every(isDraftTeam);
+
+export const normalizeProjectDraftPayload = (value: unknown, expectedGroupId: string): ProyectoPayload => {
+  if (!isRecord(value) || !isDraftPayload(value, expectedGroupId)) {
+    throw new ValidationError("El borrador no tiene un formato válido.");
+  }
+
+  const payload: ProyectoPayload = {
+    idGrupo: value.idGrupo,
+    autorizacionDatos: value.autorizacionDatos,
+    titulo: value.titulo,
+    enunciado: value.enunciado,
+    listaIras: value.listaIras,
+    listaEvidenciasProducto: value.listaEvidenciasProducto,
+    listaEvidenciasDesempeno: value.listaEvidenciasDesempeno,
+    ModalidadMuestra: value.ModalidadMuestra,
+    detalleModalidadMuestra: value.detalleModalidadMuestra,
+    listaLineasInvest: value.listaLineasInvest,
+    listaAgendaCteiEx: value.listaAgendaCteiEx,
+    listaProyectos: value.listaProyectos
+  };
+  return payload.autorizacionDatos
+    ? payload
+    : { ...payload, listaProyectos: payload.listaProyectos.map((team) => ({ ...team, estudiantes: [] })) };
+};
+
 const requireCatalogIds = (
   values: string[],
   allowed: { id: string }[],

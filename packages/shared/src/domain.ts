@@ -153,6 +153,19 @@ export interface ProyectoPayload {
   listaProyectos: ProyectoEquipo[];
 }
 
+export interface ProyectoBorrador {
+  estado: "Borrador";
+  version: number;
+  fechaActualizacion: string;
+  payload: ProyectoPayload;
+}
+
+export interface ProyectoBorradorResumen {
+  idGrupo: string;
+  titulo: string;
+  fechaActualizacion: string;
+}
+
 export interface ContextoResponse {
   docente: Docente;
   grupos: Grupo[];
@@ -161,6 +174,7 @@ export interface ContextoResponse {
 export interface ProyectoResponse {
   existe: boolean;
   proyecto: ProyectoAula | null;
+  borrador: ProyectoBorrador | null;
 }
 
 export interface AuthUser {

@@ -6,6 +6,8 @@ import type {
   Estudiante,
   Grupo,
   ProyectoAula,
+  ProyectoBorrador,
+  ProyectoBorradorResumen,
   ProyectoPayload
 } from "@cntxt/shared";
 import { curriculumIraKey, validateProjectPayload } from "@cntxt/shared";
@@ -458,6 +460,134 @@ export class CntxtRepository {
     });
   }
 
+  async projectDraftsForEmail(email: string): Promise<ProyectoBorradorResumen[]> {
+    return withClient(this.env, async (client) => {
+      const result = await client.query<{
+        id_grupo: string;
+        titulo: string;
+        updated_at: Date;
+      }>(`
+        SELECT d.group_id AS id_grupo, COALESCE(d.payload->>'titulo', '') AS titulo, d.updated_at
+        FROM cntxt.project_drafts d
+        JOIN cntxt.academic_groups g
+          ON g.period_id = d.enrollment_period_id
+          AND g.group_id = d.group_id
+          AND g.course_code = d.course_code
+          AND g.teacher_id = d.teacher_id
+          AND g.group_number = d.group_number
+        LEFT JOIN cntxt.teachers t ON t.teacher_id = g.teacher_id
+        WHERE d.period_id = $1
+          AND g.period_id = $2
+          AND g.active
+          AND lower(COALESCE(NULLIF(t.teacher_email_institutional, ''), g.teacher_email_institutional_snapshot, '')) = lower($3)
+        ORDER BY d.updated_at DESC, d.group_id
+      `, [this.env.PERIODO_OPERATIVO, this.env.PERIODO_MATRICULAS, email.trim()]);
+      return result.rows.map((row) => ({
+        idGrupo: row.id_grupo,
+        titulo: row.titulo,
+        fechaActualizacion: row.updated_at.toISOString()
+      }));
+    });
+  }
+
+  async projectDraftForGroup(idGrupo: string, email: string): Promise<ProyectoBorrador | null> {
+    return withClient(this.env, async (client) => {
+      const group = await groupForUserWithClient(client, idGrupo, email, this.env.PERIODO_MATRICULAS);
+      const result = await client.query<{
+        version: number;
+        updated_at: Date;
+        payload: ProyectoPayload;
+      }>(`
+        SELECT version, updated_at, payload
+        FROM cntxt.project_drafts
+        WHERE period_id = $1 AND enrollment_period_id = $2 AND group_id = $3
+          AND course_code = $4 AND teacher_id = $5 AND group_number = $6
+      `, [
+        this.env.PERIODO_OPERATIVO, this.env.PERIODO_MATRICULAS, idGrupo,
+        group.codigo_curso, group.id_docente, group.numero_grupo
+      ]);
+      const row = result.rows[0];
+      if (!row) return null;
+      return {
+        estado: "Borrador",
+        version: row.version,
+        fechaActualizacion: row.updated_at.toISOString(),
+        payload: row.payload
+      };
+    });
+  }
+
+  async saveDraft(
+    payload: ProyectoPayload,
+    email: string,
+    expectedDraftVersion?: number
+  ): Promise<ProyectoBorrador> {
+    return withClient(this.env, async (client) => {
+      await client.query("BEGIN");
+      try {
+        const group = await groupForUserWithClient(
+          client, payload.idGrupo, email, this.env.PERIODO_MATRICULAS, true
+        );
+        if (!group.id_docente) {
+          throw new HttpError(409, "TEACHER_ASSIGNMENT_INCOMPLETE", "El docente asignado aún no tiene identificación en la matrícula.");
+        }
+        const projectId = `${this.env.PERIODO_OPERATIVO}-${group.id_docente}-${group.codigo_curso}-${group.numero_grupo}`;
+        await client.query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", [projectId]);
+        const currentResult = await client.query<{ version: number }>(
+          "SELECT version FROM cntxt.project_drafts WHERE project_id = $1 FOR UPDATE",
+          [projectId]
+        );
+        const current = currentResult.rows[0];
+        if ((current && expectedDraftVersion !== current.version) ||
+            (!current && expectedDraftVersion !== undefined)) {
+          throw new HttpError(409, "DRAFT_CONFLICT", "El borrador cambió desde que fue cargado. Recarga el grupo antes de guardar.");
+        }
+
+        await client.query(
+          "INSERT INTO cntxt.periods (period_id) VALUES ($1) ON CONFLICT (period_id) DO UPDATE SET active = true",
+          [this.env.PERIODO_OPERATIVO]
+        );
+        const saved = current
+          ? await client.query<{ version: number; updated_at: Date }>(`
+              UPDATE cntxt.project_drafts
+              SET payload = $2::jsonb, status = 'Borrador', updated_at = now(), version = version + 1
+              WHERE project_id = $1 AND version = $3
+              RETURNING version, updated_at
+            `, [projectId, JSON.stringify(payload), current.version])
+          : await client.query<{ version: number; updated_at: Date }>(`
+              INSERT INTO cntxt.project_drafts (
+                project_id, period_id, enrollment_period_id, group_id, course_code, teacher_id, group_number, payload
+              ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8::jsonb)
+              RETURNING version, updated_at
+            `, [
+              projectId, this.env.PERIODO_OPERATIVO, this.env.PERIODO_MATRICULAS,
+              payload.idGrupo, group.codigo_curso, group.id_docente, group.numero_grupo,
+              JSON.stringify(payload)
+            ]);
+        const row = saved.rows[0];
+        if (!row) throw new Error("Could not save project draft.");
+        await client.query("COMMIT");
+        return {
+          estado: "Borrador",
+          version: row.version,
+          fechaActualizacion: row.updated_at.toISOString(),
+          payload
+        };
+      } catch (error) {
+        await client.query("ROLLBACK");
+        if (error instanceof HttpError) throw error;
+        const databaseError = error as { code?: string };
+        if (databaseError.code === "23503" || databaseError.code === "23514") {
+          throw new HttpError(422, "DRAFT_INTEGRITY_ERROR", "El borrador ya no corresponde con los registros académicos vigentes.");
+        }
+        if (databaseError.code === "23505") {
+          throw new HttpError(409, "DRAFT_CONFLICT", "Ya existe un borrador para este grupo. Recarga antes de guardar.");
+        }
+        throw error;
+      }
+    });
+  }
+
   async saveProject(payload: ProyectoPayload, email: string): Promise<{ id: string; updated: boolean; version: number }> {
     return withClient(this.env, async (client) => {
       await client.query("BEGIN");
@@ -649,6 +779,7 @@ export class CntxtRepository {
           "project_id", "period_id", "group_id", "team_number", "student_id", "ordinal"
         ], memberRows);
 
+        await client.query("DELETE FROM cntxt.project_drafts WHERE project_id = $1", [projectId]);
         await client.query("COMMIT");
         return { id: projectId, updated, version };
       } catch (error) {

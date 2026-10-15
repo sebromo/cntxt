@@ -1,5 +1,5 @@
 import { createContext, useContext, useEffect, useId, useRef, useState, type Dispatch, type ReactNode, type SetStateAction } from "react";
-import type { CatalogItem, Catalogos, ContextoResponse, Curriculo, CursoIntegracion, Estudiante, Grupo, Ira, ProyectoEquipo, ProyectoPayload } from "@cntxt/shared";
+import type { CatalogItem, Catalogos, ContextoResponse, Curriculo, CursoIntegracion, Estudiante, Grupo, Ira, ProyectoBorradorResumen, ProyectoEquipo, ProyectoPayload } from "@cntxt/shared";
 import { api, ApiClientError } from "./api";
 import { signInWithGoogle } from "./auth";
 import { FORM_HELP } from "./formHelp";
@@ -17,6 +17,9 @@ export function App() {
   const [curriculum, setCurriculum] = useState<Curriculo | null>(null);
   const [project, setProject] = useState<ProyectoPayload>(() => emptyPayload(""));
   const [existingProject, setExistingProject] = useState(false);
+  const [draftVersion, setDraftVersion] = useState<number | null>(null);
+  const [drafts, setDrafts] = useState<ProyectoBorradorResumen[]>([]);
+  const [draftsLoading, setDraftsLoading] = useState(false);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
@@ -28,11 +31,16 @@ export function App() {
       .then(([loadedContext, loadedCatalogs]) => { setContext(loadedContext); setCatalogs(loadedCatalogs); })
       .catch((reason: unknown) => setError(reason instanceof Error ? reason.message : "No fue posible cargar el contexto."))
       .finally(() => setBusy(false));
+    setDraftsLoading(true);
+    api.drafts(token)
+      .then(setDrafts)
+      .catch((reason: unknown) => setError(reason instanceof Error ? reason.message : "No fue posible cargar los borradores."))
+      .finally(() => setDraftsLoading(false));
   }, [token]);
 
   const chooseGroup = async (selected: Grupo) => {
     if (!token || !catalogs) return;
-    setGroup(selected); setStudents([]); setCurriculum(null); setBusy(true); setError(""); setMessage("");
+    setGroup(selected); setStudents([]); setCurriculum(null); setDraftVersion(null); setBusy(true); setError(""); setMessage("");
     try {
       const [studentsResult, curriculumResult, projectResult] = await Promise.allSettled([
         api.students(token, selected.idGrupo), api.curriculum(token, selected.codigoCurso), api.project(token, selected.idGrupo)
@@ -40,10 +48,15 @@ export function App() {
       if (studentsResult.status === "fulfilled") setStudents(studentsResult.value.estudiantes);
       if (curriculumResult.status === "fulfilled") setCurriculum(curriculumResult.value);
       if (projectResult.status === "fulfilled") {
-        setExistingProject(projectResult.value.existe);
-        setProject(projectResult.value.proyecto ? toPayload(projectResult.value.proyecto) : emptyPayload(selected.idGrupo));
+        const savedProject = projectResult.value.proyecto;
+        const draft = projectResult.value.borrador;
+        const payload = draft?.payload ?? (savedProject ? toPayload(savedProject) : emptyPayload(selected.idGrupo));
+        setExistingProject(savedProject !== null);
+        setDraftVersion(draft?.version ?? null);
+        setProject(savedProject ? { ...payload, expectedVersion: savedProject.version } : payload);
       } else {
         setExistingProject(false);
+        setDraftVersion(null);
         setProject(emptyPayload(selected.idGrupo));
       }
       const failures = [studentsResult, curriculumResult, projectResult]
@@ -61,10 +74,34 @@ export function App() {
     try {
       const saved = await api.saveProject(token, project);
       setProject((current) => ({ ...current, expectedVersion: saved.version }));
-      setExistingProject(true); setMessage(`Proyecto ${saved.idProyectoAula} ${saved.actualizado ? "actualizado" : "creado"}.`);
+      setExistingProject(true); setDraftVersion(null);
+      setDrafts((current) => current.filter((draft) => draft.idGrupo !== project.idGrupo));
+      setMessage(`Proyecto ${saved.idProyectoAula} ${saved.actualizado ? "actualizado" : "creado"}.`);
     } catch (reason) {
       if (reason instanceof ApiClientError && reason.status === 422) setError(reason.message);
       else setError(reason instanceof Error ? reason.message : "No fue posible guardar el proyecto.");
+    } finally { setBusy(false); }
+  };
+
+  const saveDraft = async () => {
+    if (!token || !group) return;
+    setBusy(true); setError(""); setMessage("");
+    try {
+      const saved = await api.saveDraft(token, project, draftVersion ?? undefined);
+      const payload = {
+        ...saved.payload,
+        ...(project.expectedVersion === undefined ? {} : { expectedVersion: project.expectedVersion })
+      };
+      setProject(payload);
+      setDraftVersion(saved.version);
+      setDrafts((current) => [
+        { idGrupo: group.idGrupo, titulo: saved.payload.titulo, fechaActualizacion: saved.fechaActualizacion },
+        ...current.filter((draft) => draft.idGrupo !== group.idGrupo)
+      ]);
+      setMessage("Borrador guardado. Puedes retomarlo desde esta página.");
+      setGroup(null); setStudents([]); setCurriculum(null);
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "No fue posible guardar el borrador.");
     } finally { setBusy(false); }
   };
 
@@ -73,10 +110,13 @@ export function App() {
 
   return <Shell>
     <header className="topbar"><div><span className="eyebrow">CNTXT / REGISTRO ACADÉMICO</span><h1>Proyectos de aula</h1></div><button className="button subtle" onClick={() => logout(setToken)}>Cerrar sesión</button></header>
-    <section className="identity"><div><span className="label">Docente</span><strong>{context.docente.nombreDocente} {context.docente.apellidoDocente}</strong></div><div><span className="label">Cuenta</span><strong>{context.docente.emailDocenteInstitucional}</strong></div><div><span className="label">Grupos</span><strong>{context.grupos.length}</strong></div></section>
+    <section className="identity"><div><span className="label">Docente</span><strong>{context.docente.nombreDocente} {context.docente.apellidoDocente}</strong></div><div><span className="label">Cuenta</span><strong>{context.docente.emailDocenteInstitucional}</strong></div></section>
     <main className="workspace">
-      <aside className="group-list"><div className="section-heading"><span className="eyebrow">MIS GRUPOS</span><span className="count">{context.grupos.length}</span></div>{context.grupos.map((item) => <button key={item.idGrupo} className={`group-card ${group?.idGrupo === item.idGrupo ? "selected" : ""}`} onClick={() => void chooseGroup(item)}><span>{item.codigoCurso}</span><strong>{item.nombreCurso || "Curso sin nombre"}</strong><small>Grupo {item.numeroGrupo}</small></button>)}</aside>
-      <section className="editor">{!group ? <EmptyState /> : <ProjectEditorWithFeatures project={project} setProject={setProject} group={group} students={students} catalogs={catalogs} curriculum={curriculum} existing={existingProject} busy={busy} message={message} error={error} token={token} onSave={() => void save()} />}</section>
+      <aside className="group-list"><div className="section-heading"><span className="eyebrow">MIS GRUPOS</span><span className="count">{context.grupos.length}</span></div>{context.grupos.map((item) => <button key={item.idGrupo} className={`group-card ${group?.idGrupo === item.idGrupo ? "selected" : ""}`} onClick={() => void chooseGroup(item)}><span>{item.codigoCurso}</span><strong>{item.nombreCurso || "Curso sin nombre"}</strong><small>Grupo {item.numeroGrupo}</small>{drafts.some((draft) => draft.idGrupo === item.idGrupo) && <small className="draft-badge">Borrador guardado</small>}</button>)}</aside>
+      <section className="editor">{!group
+        ? <EmptyState drafts={drafts} groups={context.grupos} loading={draftsLoading} message={message} error={error} onOpenDraft={(selected) => void chooseGroup(selected)} />
+        : <ProjectEditorWithFeatures project={project} setProject={setProject} group={group} students={students} catalogs={catalogs} curriculum={curriculum} existing={existingProject} isDraft={draftVersion !== null} busy={busy} message={message} error={error} token={token} onSave={() => void save()} onSaveDraft={() => void saveDraft()} />}
+      </section>
     </main>
   </Shell>;
 }
@@ -109,22 +149,41 @@ function Login({ onLogin, error }: { onLogin: (token: string) => void; error: st
   </main>;
 }
 function Shell({ children }: { children: ReactNode }) {
-  return <div className="app-shell"><div className="page-frame"><img className="institution-banner" src="https://lh3.googleusercontent.com/d/1hUwddEefG1UiQgir6NPqTWfjC77BH8-H" alt="Banner institucional de la Institución Universitaria Pascual Bravo" /><header className="page-title"><span className="eyebrow">PASCUAL BRAVO · FORMACIÓN ACADÉMICA</span><h1>Formulario de Registro de Proyectos de Aula</h1></header>{children}</div></div>;
+  return <div className="app-shell"><div className="page-frame"><img className="institution-banner" src="https://lh3.googleusercontent.com/d/1hUwddEefG1UiQgir6NPqTWfjC77BH8-H" alt="Banner institucional de la Institución Universitaria Pascual Bravo" />{children}</div></div>;
 }
 function Loading({ text, error, onLogout }: { text: string; error: string; onLogout: () => void }) { return <div className="loading"><span className="eyebrow">CNTXT</span><h2>{text}</h2>{error && <div className="alert error">{error}</div>}<button className="button subtle" onClick={onLogout}>Volver al acceso</button></div>; }
-function EmptyState() { return <div className="empty"><span className="eyebrow">SELECCIONA UN GRUPO</span><h2>Elige un grupo para abrir su proyecto de aula.</h2><p>La matrícula, el currículo y los catálogos se cargarán al seleccionar un grupo.</p></div>; }
+function EmptyState({ drafts, groups, loading, message, error, onOpenDraft }: { drafts: ProyectoBorradorResumen[]; groups: Grupo[]; loading: boolean; message: string; error: string; onOpenDraft: (group: Grupo) => void }) {
+  return <div className="empty"><span className="eyebrow">INICIO</span><h2>Elige un grupo para abrir su proyecto de aula.</h2><p>La matrícula, el currículo y los catálogos se cargarán al seleccionar un grupo.</p>
+    {message && <div className="alert success" role="status">{message}</div>}
+    {error && <div className="alert error" role="alert">{error}</div>}
+    {loading && <p>Buscando borradores...</p>}
+    {!loading && drafts.length > 0 && <section className="draft-list" aria-labelledby="draft-list-title">
+      <h3 id="draft-list-title">Borradores para continuar</h3>
+      {drafts.map((draft) => {
+        const group = groups.find((item) => item.idGrupo === draft.idGrupo);
+        if (!group) return null;
+        return <button className="draft-card" key={draft.idGrupo} onClick={() => onOpenDraft(group)}>
+          <span className="draft-badge">Borrador</span>
+          <strong>{draft.titulo.trim() || "Proyecto sin título"}</strong>
+          <small>{group.codigoCurso} · {group.nombreCurso} · Grupo {group.numeroGrupo}</small>
+          <small>Guardado: {new Date(draft.fechaActualizacion).toLocaleString()}</small>
+          <span className="draft-resume">Continuar proyecto →</span>
+        </button>;
+      })}
+    </section>}
+  </div>;
+}
 
-function ProjectEditorV2({ project, setProject, group, students, catalogs, curriculum, existing, busy, message, error, token, onSave }: { project: ProyectoPayload; setProject: Dispatch<SetStateAction<ProyectoPayload>>; group: Grupo; students: Estudiante[]; catalogs: Catalogos; curriculum: Curriculo | null; existing: boolean; busy: boolean; message: string; error: string; token: string; onSave: () => void }) {
+function ProjectEditorV2({ project, setProject, group, students, catalogs, curriculum, existing, isDraft, busy, message, error, token, onSave, onSaveDraft }: { project: ProyectoPayload; setProject: Dispatch<SetStateAction<ProyectoPayload>>; group: Grupo; students: Estudiante[]; catalogs: Catalogos; curriculum: Curriculo | null; existing: boolean; isDraft: boolean; busy: boolean; message: string; error: string; token: string; onSave: () => void; onSaveDraft: () => void }) {
   const update = <K extends keyof ProyectoPayload>(key: K, value: ProyectoPayload[K]) => setProject((current) => ({ ...current, [key]: value }));
   const updateTeam = (index: number, patch: Partial<ProyectoEquipo>) => setProject((current) => ({ ...current, listaProyectos: current.listaProyectos.map((team, teamIndex) => teamIndex === index ? { ...team, ...patch } : team) }));
   const options = students.map((student) => ({ id: student.identificacion, label: `${student.nombres} ${student.apellidos}`.trim() || student.identificacion })).filter((student) => student.id);
   const [policyOpen, setPolicyOpen] = useState(false);
   return <div className="form-panel">
-    <div className="editor-heading"><div><span className="eyebrow">{group.codigoCurso} / GRUPO {group.numeroGrupo}</span><h2>{existing ? "Actualiza el proyecto" : "Registro de proyecto de aula"}</h2><p>{group.nombreCurso || "Curso sin nombre"} · {students.length} estudiantes matriculados</p></div><span className="status">{busy ? "Sincronizando" : existing ? "Guardado" : "Borrador"}</span></div>
+    <div className="editor-heading"><div><h2>{isDraft ? "Continúa tu borrador" : existing ? "Actualiza el proyecto" : "Registro de proyecto de aula"}</h2><p>{group.codigoCurso} / Grupo {group.numeroGrupo} - {group.nombreCurso || "Curso sin nombre"} · {students.length} estudiantes matriculados</p></div><span className="status">{busy ? "Guardando" : isDraft ? "Borrador guardado" : existing ? "Enviado" : "Sin guardar"}</span></div>
     <section className="legacy-card">
       <h3 className="legacy-card-header">Experiencia de aprendizaje planteada</h3>
       <div className="legacy-card-body">
-        <div className="selected-course"><strong>Curso seleccionado:</strong><span>{group.idGrupo} - {group.nombreCurso || "Curso sin nombre"}</span></div>
         <Field label="Título de la experiencia de aprendizaje" helpId="nombreExperiencia"><input value={project.titulo} onChange={(event) => update("titulo", event.target.value)} placeholder="Ejemplo: Diseño de una máquina sostenible" /></Field>
         <Field label="Descripción de la experiencia de aprendizaje" helpId="descripcionExperiencia"><textarea value={project.enunciado} onChange={(event) => update("enunciado", event.target.value)} placeholder="Describa la experiencia, sus objetivos, actividades y resultados esperados." rows={5} /></Field>
         <div className="selector-row"><IraSelector curriculum={curriculum} values={project.listaIras} onChange={(value) => update("listaIras", value)} /><CatalogChecks label="Líneas de investigación" helpId="lineasInvestigacion" values={project.listaLineasInvest} options={catalogs.LineasInvestigacion} onChange={(value) => update("listaLineasInvest", value)} /></div>
@@ -140,7 +199,11 @@ function ProjectEditorV2({ project, setProject, group, students, catalogs, curri
         <button type="button" className="button success-button" onClick={() => update("listaProyectos", [...project.listaProyectos, blankTeam(project.listaProyectos.length + 1)])}>+ Agregar equipo de estudiantes</button>
       </div>
     </section>
-    <div className="consent-area"><label className="consent"><input type="checkbox" checked={project.autorizacionDatos} onChange={(event) => update("autorizacionDatos", event.target.checked)} /> He leído y autorizo el tratamiento de los datos personales necesarios para registrar, organizar y divulgar la información de este Proyecto de Aula, de acuerdo con la <button type="button" className="policy-link" onClick={() => setPolicyOpen(true)}>política de tratamiento de datos</button>.</label>{message && <div className="alert success">{message}</div>}{error && <div className="alert error">{error}</div>}<button className="button primary save" disabled={busy} onClick={onSave}>{busy ? "Guardando..." : existing ? "Actualizar proyecto" : "Guardar Registro"}</button></div>
+    <div className="consent-area"><label className="consent"><input type="checkbox" checked={project.autorizacionDatos} onChange={(event) => update("autorizacionDatos", event.target.checked)} /> He leído y autorizo el tratamiento de los datos personales necesarios para registrar, organizar y divulgar la información de este Proyecto de Aula, de acuerdo con la <button type="button" className="policy-link" onClick={() => setPolicyOpen(true)}>política de tratamiento de datos</button>.</label>
+      {!project.autorizacionDatos && <p className="helper-copy">Puedes guardar el borrador sin esta autorización. Para proteger los datos, no se guardarán estudiantes ni sus asignaciones hasta que autorices su tratamiento.</p>}
+      {message && <div className="alert success" role="status">{message}</div>}{error && <div className="alert error" role="alert">{error}</div>}
+      <div className="save-actions"><button className="button subtle save" disabled={busy} onClick={onSaveDraft}>{busy ? "Guardando..." : "Guardar borrador"}</button><button className="button primary save" disabled={busy} onClick={onSave}>{busy ? "Guardando..." : isDraft ? "Finalizar proyecto" : existing ? "Actualizar proyecto" : "Guardar Registro"}</button></div>
+    </div>
     {policyOpen && <div className="help-backdrop" role="presentation" onClick={() => setPolicyOpen(false)}><div className="help-modal policy-modal" role="dialog" aria-modal="true" onClick={(event) => event.stopPropagation()}><div className="help-modal-header"><strong>Tratamiento de datos personales</strong><button type="button" onClick={() => setPolicyOpen(false)} aria-label="Cerrar">×</button></div><p>La Institución Universitaria Pascual Bravo tratará los datos personales suministrados en este formulario para registrar, organizar, gestionar y divulgar la información de los Proyectos de Aula, así como para elaborar las constancias relacionadas con estas actividades.</p><p>El tratamiento se realizará conforme a la normativa colombiana sobre protección de datos personales y a la política institucional vigente. El titular podrá ejercer sus derechos de conocer, actualizar, rectificar, solicitar la supresión de sus datos o retirar la autorización, cuando sea procedente, a través de los canales institucionales definidos.</p><p className="legacy-muted">La información detallada, los canales de atención y los demás derechos aplicables se encuentran en la política institucional de tratamiento de datos personales.</p></div></div>}
   </div>;
 }
@@ -151,9 +214,9 @@ function StudentSelector({ options, teams, teamIndex, onChange }: { options: Arr
   return <MultiSelectDropdown label="Integrantes del equipo" options={options} values={[...selected]} disabledValues={[...assignedElsewhere]} onChange={(value) => { const next = new Set(value); onChange([...next].map((identificacion) => ({ identificacion, equipoNumero: teams[teamIndex]?.numeroProyecto ?? teamIndex + 1 }))); }} emptyText="No hay estudiantes disponibles." />;
 }
 
-function ProjectEditorWithFeatures({ project, setProject, group, students, catalogs, curriculum, existing, busy, message, error, token, onSave }: { project: ProyectoPayload; setProject: Dispatch<SetStateAction<ProyectoPayload>>; group: Grupo; students: Estudiante[]; catalogs: Catalogos; curriculum: Curriculo | null; existing: boolean; busy: boolean; message: string; error: string; token: string; onSave: () => void }) {
+function ProjectEditorWithFeatures({ project, setProject, group, students, catalogs, curriculum, existing, isDraft, busy, message, error, token, onSave, onSaveDraft }: { project: ProyectoPayload; setProject: Dispatch<SetStateAction<ProyectoPayload>>; group: Grupo; students: Estudiante[]; catalogs: Catalogos; curriculum: Curriculo | null; existing: boolean; isDraft: boolean; busy: boolean; message: string; error: string; token: string; onSave: () => void; onSaveDraft: () => void }) {
   const [openId, setOpenId] = useState<string | null>(null);
-  return <DropdownContext.Provider value={{ openId, setOpenId }}><ProjectEditorV2 project={project} setProject={setProject} group={group} students={students} catalogs={catalogs} curriculum={curriculum} existing={existing} busy={busy} message={message} error={error} token={token} onSave={onSave} /></DropdownContext.Provider>;
+  return <DropdownContext.Provider value={{ openId, setOpenId }}><ProjectEditorV2 project={project} setProject={setProject} group={group} students={students} catalogs={catalogs} curriculum={curriculum} existing={existing} isDraft={isDraft} busy={busy} message={message} error={error} token={token} onSave={onSave} onSaveDraft={onSaveDraft} /></DropdownContext.Provider>;
 }
 
 function IraSelector({ curriculum, values, onChange }: { curriculum: Curriculo | null; values: string[]; onChange: (value: string[]) => void }) {

@@ -22,8 +22,6 @@ body { margin: 0; min-width: 320px; }
 .app-shell { min-height: 100vh; background: #f1eff5; padding: 24px 0 60px; }
 .page-frame { width: min(1120px, calc(100% - 32px)); margin: auto; }
 .institution-banner { display: block; width: 100%; aspect-ratio: 1201 / 301; object-fit: cover; border: 1px solid var(--border); border-radius: 9px; box-shadow: 0 1px 3px rgba(53, 23, 95, .08); margin-bottom: 22px; }
-.page-title { text-align: center; margin: 0 0 24px; }
-.page-title h1 { font-size: clamp(1.45rem, 2.5vw, 2rem); color: #2f2550; margin: 8px 0; }
 .eyebrow { color: var(--primary); font-size: 11px; font-weight: 700; letter-spacing: .12em; }
 .topbar { display: flex; align-items: flex-start; justify-content: space-between; padding: 18px 0; border-bottom: 1px solid var(--border); }
 .topbar h1, .login h1, .empty h2, .editor-heading h2 { letter-spacing: 0; margin: 8px 0; }
@@ -49,8 +47,6 @@ body { margin: 0; min-width: 320px; }
 .legacy-card { background: var(--surface); border: 1px solid var(--border); border-radius: 9px; box-shadow: 0 1px 3px rgba(53, 23, 95, .08); margin: 0 0 18px; overflow: visible; }
 .legacy-card-header { margin: 0; padding: 14px 18px; border-radius: 9px 9px 0 0; background: var(--primary-dark); color: #fff; font-size: 15px; font-weight: 700; }
 .legacy-card-body { padding: 20px; }
-.selected-course { display: grid; gap: 4px; padding: 10px 12px; margin-bottom: 18px; background: var(--primary-soft); border: 1px solid var(--border); border-radius: var(--radius); color: var(--primary-dark); }
-.selected-course span { color: var(--muted); font-size: 13px; }
 .selector-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; margin-top: 2px; }
 .selector-row > * { min-width: 0; }
 .helper-copy, .legacy-muted { color: var(--muted); font-size: 13px; line-height: 1.55; }
@@ -122,5 +118,14 @@ body { margin: 0; min-width: 320px; }
 .manual-chip { display: inline-flex; align-items: center; gap: 7px; margin: 9px 7px 0 0; background: var(--primary-soft); border: 1px solid var(--border); border-radius: 16px; padding: 5px 9px; color: var(--primary-dark); font-size: 12px; }
 .manual-chip button { border: 0; background: none; color: var(--primary-dark); cursor: pointer; font-size: 16px; }
 .empty-options { color: var(--muted); font-size: 13px; padding: 4px 0; }
+.draft-list { display: grid; gap: 12px; margin-top: 28px; text-align: left; }
+.draft-list h3 { margin: 0; color: var(--primary-dark); }
+.draft-card { display: grid; gap: 8px; width: 100%; padding: 15px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); color: var(--text); text-align: left; cursor: pointer; }
+.draft-card:hover { border-color: var(--primary); background: var(--primary-soft); }
+.draft-card small { color: var(--muted); }
+.draft-badge { justify-self: start; color: var(--primary-dark) !important; background: var(--primary-soft); border-radius: 12px; padding: 4px 8px; font-size: 11px; font-weight: 700; }
+.draft-resume { color: var(--primary); font-size: 13px; font-weight: 700; }
+.save-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.save-actions .save { margin-top: 8px; }
 @media (max-width: 900px) { .workspace { grid-template-columns: 1fr; } .group-list { grid-template-columns: repeat(2, minmax(0, 1fr)); } .page-frame { width: min(100% - 24px, 900px); } }
-@media (max-width: 600px) { .field-grid, .selector-row { grid-template-columns: 1fr; } .group-list { grid-template-columns: 1fr; } .identity { display: grid; } .form-panel { padding: 14px; background: transparent; border: 0; box-shadow: none; } .legacy-card-body { padding: 16px; } .legacy-card-header { font-size: 14px; padding: 13px 15px; } .team-title { display: grid; } }
+@media (max-width: 600px) { .field-grid, .selector-row, .save-actions { grid-template-columns: 1fr; } .group-list { grid-template-columns: 1fr; } .identity { display: grid; } .form-panel { padding: 14px; background: transparent; border: 0; box-shadow: none; } .legacy-card-body { padding: 16px; } .legacy-card-header { font-size: 14px; padding: 13px 15px; } .team-title { display: grid; } }

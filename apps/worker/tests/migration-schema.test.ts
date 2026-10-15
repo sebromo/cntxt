@@ -7,6 +7,7 @@ const unassignedTeacherSql = readFile(new URL("../src/db/migrations/003_unassign
 const curriculumHierarchySql = readFile(new URL("../src/db/migrations/004_curriculum_hierarchy.sql", import.meta.url), "utf8");
 const explicitEntityColumnNamesSql = readFile(new URL("../src/db/migrations/005_explicit_entity_column_names.sql", import.meta.url), "utf8");
 const institutionalTeacherEmailSql = readFile(new URL("../src/db/migrations/006_institutional_teacher_email.sql", import.meta.url), "utf8");
+const projectDraftsSql = readFile(new URL("../src/db/migrations/007_project_drafts.sql", import.meta.url), "utf8");
 
 describe("initial CNTXT PostgreSQL migration", () => {
   it("creates the relational entities in the isolated schema", async () => {
@@ -87,6 +88,16 @@ describe("initial CNTXT PostgreSQL migration", () => {
     expect(sql).not.toContain("UPDATE cntxt.classroom_projects");
     expect(sql).toContain("SET teacher_email_institutional = ''");
     expect(sql).toContain("SET teacher_email_institutional_snapshot = ''");
+    expect(sql).not.toMatch(/\b(DROP|TRUNCATE)\b/i);
+  });
+
+  it("stores incomplete project drafts separately from submitted projects", async () => {
+    const sql = await projectDraftsSql;
+    expect(sql).toContain("CREATE TABLE cntxt.project_drafts");
+    expect(sql).toContain("status text NOT NULL DEFAULT 'Borrador'");
+    expect(sql).toContain("payload jsonb NOT NULL");
+    expect(sql).toContain("UNIQUE (period_id, group_id)");
+    expect(sql).toContain("REFERENCES cntxt.academic_groups");
     expect(sql).not.toMatch(/\b(DROP|TRUNCATE)\b/i);
   });
 });

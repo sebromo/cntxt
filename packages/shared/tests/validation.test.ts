@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { validateProjectPayload, ValidationError } from "../src/validation";
+import { normalizeProjectDraftPayload, validateProjectPayload, ValidationError } from "../src/validation";
 import type { Catalogos, ProyectoPayload } from "../src/domain";
 
 const catalogs: Catalogos = {
@@ -51,5 +51,31 @@ describe("validateProjectPayload", () => {
       }]
     };
     expect(() => validateProjectPayload(invalid, catalogs, new Set(["123"]))).toThrow(ValidationError);
+  });
+});
+
+describe("normalizeProjectDraftPayload", () => {
+  it("accepts incomplete required fields and strips student data until consent is given", () => {
+    const draft = normalizeProjectDraftPayload({
+      ...validPayload,
+      autorizacionDatos: false,
+      titulo: "",
+      enunciado: "",
+      listaIras: [],
+      listaProyectos: [{
+        ...validPayload.listaProyectos[0],
+        estudiantes: [{ identificacion: "123", equipoNumero: 1 }]
+      }]
+    }, validPayload.idGrupo);
+
+    expect(draft.titulo).toBe("");
+    expect(draft.listaIras).toEqual([]);
+    expect(draft.listaProyectos[0]?.estudiantes).toEqual([]);
+  });
+
+  it("rejects malformed payloads and group mismatches", () => {
+    expect(() => normalizeProjectDraftPayload(validPayload, "OTHER-GROUP")).toThrow(ValidationError);
+    expect(() => normalizeProjectDraftPayload({ ...validPayload, listaProyectos: "invalid" }, validPayload.idGrupo))
+      .toThrow(ValidationError);
   });
 });

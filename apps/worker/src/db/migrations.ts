@@ -4,6 +4,7 @@ import unassignedTeacherGroups from "./migrations/003_unassigned_teacher_groups.
 import curriculumHierarchy from "./migrations/004_curriculum_hierarchy.sql";
 import explicitEntityColumnNames from "./migrations/005_explicit_entity_column_names.sql";
 import institutionalTeacherEmail from "./migrations/006_institutional_teacher_email.sql";
+import projectDrafts from "./migrations/007_project_drafts.sql";
 import type { Env } from "../env";
 import { withClient } from "./postgres";
 
@@ -13,7 +14,8 @@ const migrations = [
   { version: 3, name: "unassigned_teacher_groups", sql: unassignedTeacherGroups },
   { version: 4, name: "curriculum_hierarchy", sql: curriculumHierarchy },
   { version: 5, name: "explicit_entity_column_names", sql: explicitEntityColumnNames },
-  { version: 6, name: "institutional_teacher_email", sql: institutionalTeacherEmail }
+  { version: 6, name: "institutional_teacher_email", sql: institutionalTeacherEmail },
+  { version: 7, name: "project_drafts", sql: projectDrafts }
 ] as const;
 
 interface DatabaseInspection {

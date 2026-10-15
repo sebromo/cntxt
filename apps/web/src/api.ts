@@ -1,4 +1,4 @@
-import type { Catalogos, ContextoResponse, Curriculo, CursoIntegracion, Estudiante, ProyectoAula, ProyectoPayload, ProyectoResponse } from "@cntxt/shared";
+import type { Catalogos, ContextoResponse, Curriculo, CursoIntegracion, Estudiante, ProyectoAula, ProyectoBorrador, ProyectoBorradorResumen, ProyectoPayload, ProyectoResponse } from "@cntxt/shared";
 
 const defaultBaseUrl = import.meta.env.PROD ? "https://cntxt-api.romo1128.workers.dev" : "http://localhost:8787";
 const baseUrl = (import.meta.env.VITE_API_BASE_URL ?? defaultBaseUrl).replace(/\/$/, "");
@@ -23,11 +23,13 @@ const request = async <T>(path: string, token: string, init?: RequestInit): Prom
 export const api = {
   context: (token: string) => request<ContextoResponse>("/api/contexto", token),
   catalogs: (token: string) => request<Catalogos>("/api/catalogos", token),
+  drafts: (token: string) => request<ProyectoBorradorResumen[]>("/api/proyectos/borradores", token),
   students: (token: string, groupId: string) => request<{ estudiantes: Estudiante[] }>(`/api/grupos/${encodeURIComponent(groupId)}/estudiantes`, token),
   curriculum: (token: string, code: string) => request<Curriculo>(`/api/curriculos/${encodeURIComponent(code)}`, token),
   project: (token: string, groupId: string) => request<ProyectoResponse>(`/api/grupos/${encodeURIComponent(groupId)}/proyecto`, token),
   searchCourses: (token: string, query: string) => request<{ cursos: CursoIntegracion[] }>(`/api/cursos/integracion?q=${encodeURIComponent(query)}`, token),
-  saveProject: (token: string, payload: ProyectoPayload) => request<{ status: string; idProyectoAula: string; actualizado: boolean; version: number }>(`/api/grupos/${encodeURIComponent(payload.idGrupo)}/proyecto`, token, { method: "PUT", body: JSON.stringify(payload) })
+  saveProject: (token: string, payload: ProyectoPayload) => request<{ status: string; idProyectoAula: string; actualizado: boolean; version: number }>(`/api/grupos/${encodeURIComponent(payload.idGrupo)}/proyecto`, token, { method: "PUT", body: JSON.stringify(payload) }),
+  saveDraft: (token: string, payload: ProyectoPayload, expectedDraftVersion?: number) => request<ProyectoBorrador>(`/api/grupos/${encodeURIComponent(payload.idGrupo)}/proyecto/borrador`, token, { method: "PUT", body: JSON.stringify({ payload, expectedDraftVersion }) })
 };
 
 export type { ProyectoAula };

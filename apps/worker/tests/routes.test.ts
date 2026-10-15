@@ -57,4 +57,18 @@ describe("Worker routes", () => {
       error: { code: "AUTH_REQUIRED" }
     });
   });
+
+  it("requires authentication to list saved project drafts", async () => {
+    const response = await worker.fetch(
+      new Request("https://api.example/api/proyectos/borradores", {
+        headers: { origin: "https://cntxt.example" }
+      }),
+      env
+    );
+
+    expect(response.status).toBe(401);
+    await expect(response.json()).resolves.toMatchObject({
+      error: { code: "AUTH_REQUIRED" }
+    });
+  });
 });
