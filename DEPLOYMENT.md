@@ -2,7 +2,7 @@
 
 ## Estado de esta rama
 
-Esta rama contiene una aplicación de desarrollo React/TypeScript y Cloudflare Workers/TypeScript con PostgreSQL a través del binding Hyperdrive existente. No se ha desplegado ningún cambio a producción durante esta migración. Las migraciones 1–4 se aplicaron mediante un Worker temporal de desarrollo remoto y el esquema `cntxt` se verificó sin modificar `public`. Las migraciones 005 y 006 se añadieron en esta rama y deben aplicarse en staging antes de desplegar el Worker que usa sus nuevos nombres de columna.
+Esta rama contiene una aplicación de desarrollo React/TypeScript y Cloudflare Workers/TypeScript con PostgreSQL a través del binding Hyperdrive existente. Pages no se ha desplegado a producción. El Worker `cntxt-api` se desplegó el 2026-10-15 en la ranura `production` de Cloudflare con `ENVIRONMENT=staging`, después de aplicar las migraciones pendientes. Las migraciones 1–4 se aplicaron mediante un Worker temporal de desarrollo remoto y el esquema `cntxt` se verificó sin modificar `public`. Las migraciones 005 y 006 se aplicaron el 2026-10-15 al esquema `cntxt` de la base compartida `postgres` de staging/desarrollo mediante un Worker temporal; la inspección posterior confirmó el registro de las versiones 1–6 y los nuevos nombres de columna. La sincronización programada del Worker actualizado terminó correctamente: 83 catálogos, 2.875 grupos, 10.537 estudiantes y 49 currículos.
 
 ## Requisitos previos de PostgreSQL
 
@@ -51,4 +51,4 @@ npm run build
 npm run deploy:dry-run -w @cntxt/worker
 ```
 
-No se ejecuta despliegue automáticamente. Esta tarea no hizo despliegues, commits ni pushes.
+El despliegue de Pages no es automático. Para aplicar las migraciones 005 y 006 se desplegó un Worker temporal de migración, que se eliminó después de la verificación. El Worker operativo `cntxt-api` está en la versión `412c8946-dfcf-4fbb-9dd2-33433a4d509e`; no se desplegó Pages ni se hicieron commits o pushes. Una segunda llamada `apply` inmediata devolvió `column "email" does not exist` pese a que la verificación posterior encontró las migraciones 1–6 en el registro; investigar esa anomalía antes de volver a ejecutar `apply`.
