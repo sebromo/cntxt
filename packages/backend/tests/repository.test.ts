@@ -23,9 +23,9 @@ const groupRow = {
   teacher_id_source: "DOCENTE-1",
   nombre_docente: "Ana",
   apellido_docente: "Pérez",
-  email_docente_institucional: "ana@pascualbravo.edu.co"
+  email_docente_institucional: "ana@example.test"
 };
-const user = { email: "ana@pascualbravo.edu.co", subject: "google-sub-1" };
+const user = { email: "ana@example.test", subject: "google-sub-1" };
 
 describe("CNTXT PostgreSQL repository", () => {
   beforeEach(() => {
@@ -48,7 +48,7 @@ describe("CNTXT PostgreSQL repository", () => {
     );
     expect(groups[0]).toMatchObject({
       idGrupo: "ME0017-001",
-      emailDocenteInstitucional: "ana@pascualbravo.edu.co"
+      emailDocenteInstitucional: "ana@example.test"
     });
     expect(groups[0]).not.toHaveProperty("emailDocente");
   });

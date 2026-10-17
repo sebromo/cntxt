@@ -1,5 +1,5 @@
 import { createRemoteJWKSet, jwtVerify, type JWTPayload } from "jose";
-import type { AuthUser } from "@cntxt/shared";
+import { isEmailInAllowedDomains, type AuthUser } from "@cntxt/shared";
 import type { BackendEnv } from "../env";
 import { HttpError } from "../errors";
 
@@ -38,7 +38,7 @@ export const authenticateRequest = async (request: Request, env: BackendEnv): Pr
   if (!email || claims.email_verified !== true) {
     throw new HttpError(403, "EMAIL_NOT_VERIFIED", "La cuenta Google no tiene un correo verificado.");
   }
-  if (!email.endsWith(`@${env.GOOGLE_ALLOWED_DOMAIN.toLowerCase()}`)) {
+  if (!isEmailInAllowedDomains(email, env.GOOGLE_ALLOWED_DOMAINS ?? env.GOOGLE_ALLOWED_DOMAIN)) {
     throw new HttpError(403, "DOMAIN_NOT_ALLOWED", "La cuenta no pertenece al dominio institucional autorizado.");
   }
 

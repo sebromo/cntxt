@@ -31,14 +31,14 @@ describe.skipIf(!databaseUrl)("Better Auth Express sessions", () => {
     baseURL: "http://localhost:3000",
     secret: "cntxt-auth-test-secret-with-more-than-32-characters",
     allowedOrigins: [allowedOrigin],
-    allowedDomain: "pascualbravo.edu.co",
+    allowedDomain: "example.test",
     allowPasswordSignUp: false
   }, [testUtils()]);
   const test = auth.$context as unknown as Promise<{ test: TestHelpers }>;
   const authEnv = {
     PG_POOL: pool,
     ALLOWED_ORIGIN: allowedOrigin,
-    GOOGLE_ALLOWED_DOMAIN: "pascualbravo.edu.co",
+    GOOGLE_ALLOWED_DOMAIN: "example.test",
     PERIODO_MATRICULAS: periodId,
     PERIODO_OPERATIVO: operationalPeriodId
   } as BackendEnv;
@@ -54,7 +54,7 @@ describe.skipIf(!databaseUrl)("Better Auth Express sessions", () => {
       data: {
         id: userId,
         name: "CNTXT Auth Test",
-        email: `auth-test-${userId}@pascualbravo.edu.co`,
+        email: `auth-test-${userId}@example.test`,
         emailVerified: true,
         image: null,
         createdAt: new Date(),
@@ -196,7 +196,7 @@ describe.skipIf(!databaseUrl)("Better Auth Express sessions", () => {
     const signUpResponse = await fetch(`${baseUrl}/api/auth/sign-up/email`, {
       method: "POST",
       headers: { origin: allowedOrigin, "content-type": "application/json" },
-      body: JSON.stringify({ name: "Unauthorized", email: "outsider@pascualbravo.edu.co", password: fixturePassword })
+      body: JSON.stringify({ name: "Unauthorized", email: "outsider@example.test", password: fixturePassword })
     });
     expect(signUpResponse.status).not.toBe(200);
   });
@@ -209,8 +209,11 @@ vi.mock("@cntxt/backend/sync/sheets", () => ({
 const env = { ALLOWED_ORIGIN: "https://cntxt.example" } as BackendEnv;
 const servers: Array<ReturnType<ReturnType<typeof createApp>["listen"]>> = [];
 
-const startServer = async () => {
-  const server = createApp(env, pino({ level: "silent" })).listen(0);
+const startServer = async (
+  auth?: Parameters<typeof createApp>[2],
+  oauthSettings?: Parameters<typeof createApp>[3]
+) => {
+  const server = createApp(env, pino({ level: "silent" }), auth, oauthSettings).listen(0);
   servers.push(server);
   await new Promise<void>((resolve) => server.once("listening", resolve));
   const address = server.address();
@@ -255,5 +258,47 @@ describe("Express API adapter", () => {
 
     expect(response.status).toBe(403);
     await expect(response.json()).resolves.toMatchObject({ error: { code: "ORIGIN_NOT_ALLOWED" } });
+  });
+
+  it("reports login methods from the active snapshot on every request", async () => {
+    let activeSnapshot = {
+      auth: {} as ReturnType<typeof createAuth>,
+      allowedDomains: ["example.test"],
+      allowedOrigins: [env.ALLOWED_ORIGIN],
+      passwordEnabled: true,
+      googleEnabled: false
+    };
+    const authRuntime = { snapshot: () => activeSnapshot };
+    const baseUrl = await startServer(authRuntime);
+
+    const before = await fetch(`${baseUrl}/api/auth/options`, { headers: { origin: env.ALLOWED_ORIGIN } });
+    await expect(before.json()).resolves.toEqual({ passwordEnabled: true, googleEnabled: false });
+
+    activeSnapshot = { ...activeSnapshot, passwordEnabled: false, googleEnabled: true };
+    const after = await fetch(`${baseUrl}/api/auth/options`, { headers: { origin: env.ALLOWED_ORIGIN } });
+    await expect(after.json()).resolves.toEqual({ passwordEnabled: false, googleEnabled: true });
+  });
+
+  it("requires a verified session before reading administrative auth settings", async () => {
+    const getSession = vi.fn().mockResolvedValue(null);
+    const authRuntime = {
+      snapshot: () => ({
+        auth: { api: { getSession } } as unknown as ReturnType<typeof createAuth>,
+        allowedDomains: ["example.test"],
+        allowedOrigins: [env.ALLOWED_ORIGIN],
+        passwordEnabled: true,
+        googleEnabled: false
+      })
+    };
+    const settingsMock = { read: vi.fn(), update: vi.fn() };
+    const oauthSettings = settingsMock as unknown as Parameters<typeof createApp>[3];
+    const baseUrl = await startServer(authRuntime, oauthSettings);
+    const response = await fetch(`${baseUrl}/api/admin/auth-settings`, {
+      headers: { origin: env.ALLOWED_ORIGIN }
+    });
+
+    expect(response.status).toBe(401);
+    await expect(response.json()).resolves.toMatchObject({ error: { code: "AUTH_REQUIRED" } });
+    expect(settingsMock.read).not.toHaveBeenCalled();
   });
 });

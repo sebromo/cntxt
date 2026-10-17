@@ -1,8 +1,9 @@
 import { Pool } from "pg";
 import pino from "pino";
 import { createApp } from "./app";
-import { createAuth } from "./auth";
+import { AuthRuntime } from "./auth-runtime";
 import { loadConfig } from "./config";
+import { OAuthSettingsStore } from "./oauth-settings-store";
 
 const config = loadConfig();
 const logger = pino({
@@ -20,8 +21,15 @@ const pool = new Pool({
 });
 config.env.PG_POOL = pool;
 
-const auth = createAuth(pool, config.auth);
-const app = createApp(config.env, logger, auth);
+const authRuntime = new AuthRuntime(pool, config.auth);
+const oauthSettings = new OAuthSettingsStore(
+  pool,
+  authRuntime,
+  config.auth,
+  process.env.AUTH_SETTINGS_ENCRYPTION_KEY ?? ""
+);
+await oauthSettings.initialize();
+const app = createApp(config.env, logger, authRuntime, oauthSettings);
 const server = app.listen(config.port, config.host, () => {
   logger.info({ host: config.host, port: config.port }, "CNTXT API listening");
 });

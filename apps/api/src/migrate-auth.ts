@@ -18,7 +18,7 @@ const auth = createAuth(pool, {
   googleClientId: process.env.GOOGLE_CLIENT_ID ?? "migration-only-client-id",
   googleClientSecret: process.env.GOOGLE_CLIENT_SECRET ?? "migration-only-client-secret",
   allowedOrigins: (process.env.ALLOWED_ORIGIN ?? "http://localhost:5173").split(",").map((value) => value.trim()),
-  allowedDomain: process.env.GOOGLE_ALLOWED_DOMAIN ?? "pascualbravo.edu.co"
+  allowedDomain: process.env.GOOGLE_ALLOWED_DOMAINS ?? process.env.GOOGLE_ALLOWED_DOMAIN ?? "example.invalid"
 });
 
 let lockClient: import("pg").PoolClient | undefined;

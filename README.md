@@ -28,34 +28,78 @@ curricula, groups, and enrollments.
 - `packages/backend` — HTTP handler, PostgreSQL repository/migrations, Google Sheets integration, and backend tests used directly by Node.
 - `packages/shared` — Shared contracts and validation.
 
-## Development
+## Quick Start: Clone and Run
 
-Requirements: Node.js 22 LTS and npm 10+. A PostgreSQL server is needed for database-backed local operation; Docker Compose can provide an isolated local database.
+### Requirements
+
+- Git.
+- Docker Engine with Docker Compose v2 for the all-in-one setup.
+- Node.js 22 LTS and npm 10+ for development from source.
+
+Clone the repository you have access to, then start the local stack:
 
 ```bash
+git clone <repository-url> CNTXT
+cd CNTXT
+cp .env.example .env
+```
+
+In `.env`, set independent strong values for `POSTGRES_PASSWORD`, `CNTXT_MIGRATOR_PASSWORD`, `CNTXT_APP_PASSWORD`, `BETTER_AUTH_SECRET`, and `AUTH_SETTINGS_ENCRYPTION_KEY`. `openssl rand -hex 32` can generate each value. Keep `.env` private and do not reuse one password or key for multiple purposes. Set `GOOGLE_ALLOWED_DOMAINS` to the initial administrator's email domain(s); these are used only to seed a new installation. The defaults use password authentication and the local web origin `http://localhost:8080`.
+
+Build and start the application:
+
+```bash
+docker compose up --build -d
+docker compose ps --all
+docker compose logs --tail=50 db migrate api
+curl --fail http://localhost:3000/health
+```
+
+Open <http://localhost:8080>. Compose applies the application and Better Auth schema migrations before starting the API. The PostgreSQL volume persists across restarts and normal upgrades; `docker compose down` does not remove it. Do not use `docker compose down -v` unless you intend to delete the local database.
+
+This starts an empty database schema; it does not load institutional records or create an administrator. Academic use requires approved CNTXT data, an active teacher identity, and an explicitly authorized administrator. Coordinate initial data and account provisioning with the CNTXT database operator before treating a fresh installation as ready for users.
+
+The Compose ports bind to the local machine. For access from other computers, use a TLS reverse proxy and configure the public origin as described in [DEPLOYMENT.md](DEPLOYMENT.md). To use an externally managed PostgreSQL database, follow its `docker-compose.external.yml` instructions there.
+
+### Development from Source
+
+Use Node.js 22/npm 10 and a reachable PostgreSQL database. The runtime and migration URLs must use different database roles and point to the same database. Then:
+
+```bash
+git clone <repository-url> CNTXT
+cd CNTXT
+cp .env.example .env
+cp apps/web/.env.example apps/web/.env
 npm ci
-npm run typecheck
-npm test
-npm run build
 ```
 
-Copy `.env.example` to `.env` and `apps/web/.env.example` to `apps/web/.env`. Set `DATABASE_URL` to the CNTXT runtime role and `MIGRATION_DATABASE_URL` to the distinct migrator role for the same database; set `AUTH_MODE=password`. The login uses the teacher's institutional email as the Better Auth account email, matching `teachers.teacher_email_institutional`. An administrator can provision a password for an active teacher with:
+Set `DATABASE_URL` and `MIGRATION_DATABASE_URL` in `.env`, keep `AUTH_MODE=password` for the initial setup, and set `GOOGLE_ALLOWED_DOMAINS` for the first administrator. The web app discovers enabled login methods from the API at runtime; `VITE_AUTH_MODE` is no longer used. Apply the schemas and run both development servers:
 
 ```bash
-NODE_ENV=development npm run auth:provision -w @cntxt/api -- docente@pascualbravo.edu.co 'Teacher Name'
-```
-
-Set `AUTH_PROVISION_PASSWORD` temporarily in the untracked root `.env` before running the command, then remove it.
-
-To offer both options, configure `AUTH_MODE=both` in the API and `VITE_AUTH_MODE=both` in the web app, plus the server-side Google OAuth client ID and secret. Public password sign-up is disabled; account provisioning checks the active teacher email and never creates a second identity if the same email already exists.
-
-Then run the Express API and Vite frontend with:
-
-```bash
+npm run db:migrate -w @cntxt/api
+npm run db:migrate-auth -w @cntxt/api
 npm run dev
 ```
 
-The frontend proxies `/api` to Express in development and uses same-origin API calls in production unless `VITE_API_BASE_URL` is set. Never commit credentials or expose secrets through `VITE_*` variables.
+Open <http://localhost:5173>. Vite proxies API and authentication requests to Express on port 3000. Run `npm run typecheck` and `npm run build` for static validation. PostgreSQL integration tests are opt-in; read [TESTING.md](TESTING.md) and configure a dedicated test database before running database-backed suites.
+
+## Configure Google OAuth
+
+The first API startup creates the installation auth settings row from `BETTER_AUTH_URL`, `ALLOWED_ORIGIN`, and `GOOGLE_ALLOWED_DOMAINS`. After that, the database settings are authoritative; changing OAuth credentials or domains in the admin panel does not require an API restart or frontend rebuild. The Google Client Secret is encrypted with `AUTH_SETTINGS_ENCRYPTION_KEY` and is never returned to the browser.
+
+For an empty installation, set `AUTH_BOOTSTRAP_PASSWORD` to a strong temporary password in the private `.env`, then create the first administrator using an email in one of the initial `GOOGLE_ALLOWED_DOMAINS`:
+
+```bash
+npm run admin:bootstrap -w @cntxt/api -- admin@example.edu "CNTXT Administrator"
+```
+
+For the default Compose stack, set `AUTH_BOOTSTRAP_PASSWORD` in the private root `.env` and run `docker compose --profile admin-bootstrap run --rm admin-bootstrap admin@example.edu "CNTXT Administrator"`. The bootstrap CLI runs once, does not require an existing teacher, and does not expose a public setup route. Remove the temporary password afterward. Sign in with that password and open **Administración → Autenticación**.
+
+Create a Google Cloud OAuth client of type **Web application**. Add the browser origin shown in the panel to **Authorized JavaScript origins** and its calculated redirect URI to **Authorized redirect URIs**. Local development uses frontend origin `http://localhost:5173` and callback `http://localhost:3000/api/auth/callback/google`; default Compose uses origin and callback host `http://localhost:8080`. Add the test account to the consent screen if the app is in Testing status.
+
+In the panel, enter the canonical API URL, exact frontend origins, one or more exact email domains, the Google Client ID, and Client Secret. The secret field is write-only; leaving it blank preserves the stored secret, and the remove action clears Google configuration. Save to activate the settings for new requests. A Google login already in progress may need to be restarted after credentials change. Google `hd` is only a provider hint; CNTXT independently requires a verified email and exact domain match.
+
+Keep `BETTER_AUTH_SECRET` and `AUTH_SETTINGS_ENCRYPTION_KEY` server-side. Generate the encryption key with `openssl rand -hex 32`, back it up securely, and preserve it across restarts; losing it makes the stored Google secret unreadable. Never put any of these secrets in `apps/web/.env`, a `VITE_*` variable, or a frontend build argument. Never share the Google Client Secret in an issue or chat.
 
 Academic administrators use the admin workspace to upload CSVs, inspect validation errors and local-correction differences, refresh previews, and explicitly apply imports. Staged data does not modify academic records until confirmation. To bootstrap or revoke the admin allowlist, use verified Better Auth user IDs with `MIGRATION_DATABASE_URL`:
 
@@ -66,7 +110,7 @@ MIGRATION_DATABASE_URL="$MIGRATION_DATABASE_URL" npm run admin:access -w @cntxt/
 
 For first installation, see [DEPLOYMENT.md](DEPLOYMENT.md) for Docker Compose with local PostgreSQL or the external-PostgreSQL Compose variant. Compose applies migrations before starting the API. PostgreSQL is not published on the host by default, and the named volume persists across normal restarts and updates.
 
-For password-only local use, Google credentials are not required. To test real Google OAuth, set both auth mode variables to `both`, configure the server-side `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`, and register `http://localhost:3000/api/auth/callback/google` as an authorized redirect URI.
+For password-only local use, Google credentials are not required. To test real Google OAuth, configure the Client ID and Secret in the admin panel and register the redirect URI shown there in Google Cloud Console.
 
 ## Data and security
 

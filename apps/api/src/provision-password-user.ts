@@ -15,15 +15,11 @@ const name = process.argv.slice(3).join(" ").trim();
 const password = process.env.AUTH_PROVISION_PASSWORD;
 const authSecret = process.env.BETTER_AUTH_SECRET
   ?? (process.env.NODE_ENV === "development" ? LOCAL_AUTH_DEFAULTS.secret : undefined);
-const allowedDomain = process.env.GOOGLE_ALLOWED_DOMAIN ?? "pascualbravo.edu.co";
 if (!email || !name || !password || !authSecret) {
   throw new Error("Usage: AUTH_PROVISION_PASSWORD=<secret> npm run auth:provision -w @cntxt/api -- <email> <name>");
 }
 if (authSecret.length < 32) {
   throw new Error("BETTER_AUTH_SECRET must contain at least 32 characters.");
-}
-if (!isAllowedInstitutionalEmail(email, allowedDomain)) {
-  throw new Error(`Account email must use the configured institutional domain (${allowedDomain}).`);
 }
 if (password.length < 12 || password.length > 128) {
   throw new Error("AUTH_PROVISION_PASSWORD must be between 12 and 128 characters.");
@@ -32,16 +28,34 @@ if (password.length < 12 || password.length > 128) {
 const connectionString = process.env.DATABASE_URL;
 if (!connectionString) throw new Error("DATABASE_URL is required.");
 const pool = new Pool({ connectionString, application_name: "cntxt-account-provisioning" });
-const auth = createAuth(pool, {
-  mode: "password",
-  baseURL: process.env.BETTER_AUTH_URL ?? LOCAL_AUTH_DEFAULTS.baseURL,
-  secret: authSecret,
-  allowedOrigins: (process.env.ALLOWED_ORIGIN ?? "http://localhost:5173").split(",").map((value) => value.trim()),
-  allowedDomain,
-  allowPasswordSignUp: true
-});
 
 try {
+  const settingsResult = await pool.query<{
+    auth_base_url: string;
+    allowed_origins: string[];
+    allowed_domains: string[];
+    password_enabled: boolean;
+  }>(`SELECT auth_base_url, allowed_origins, allowed_domains, password_enabled
+      FROM cntxt.installation_auth_settings WHERE singleton = true`);
+  const savedSettings = settingsResult.rows[0];
+  const allowedDomain = savedSettings?.allowed_domains.join(",")
+    ?? process.env.GOOGLE_ALLOWED_DOMAINS
+    ?? process.env.GOOGLE_ALLOWED_DOMAIN
+    ?? "";
+  if (!allowedDomain || !isAllowedInstitutionalEmail(email, allowedDomain)) {
+    throw new Error("Account email must use one of the configured domains.");
+  }
+  if (savedSettings && !savedSettings.password_enabled) {
+    throw new Error("Password login is disabled in the installation settings.");
+  }
+  const auth = createAuth(pool, {
+    mode: "password",
+    baseURL: savedSettings?.auth_base_url ?? process.env.BETTER_AUTH_URL ?? LOCAL_AUTH_DEFAULTS.baseURL,
+    secret: authSecret,
+    allowedOrigins: savedSettings?.allowed_origins ?? (process.env.ALLOWED_ORIGIN ?? "http://localhost:5173").split(",").map((value) => value.trim()),
+    allowedDomain,
+    allowPasswordSignUp: true
+  });
   const teacher = await pool.query(
     `SELECT 1 FROM cntxt.teachers
      WHERE lower(teacher_email_institutional) = lower($1) AND active`,

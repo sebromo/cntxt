@@ -1,5 +1,6 @@
 import { betterAuth, type BetterAuthOptions } from "better-auth";
 import { PostgresDialect } from "kysely";
+import { isEmailInAllowedDomains, normalizeEmailDomains } from "@cntxt/shared";
 import type { Pool } from "pg";
 
 export const LOCAL_AUTH_DEFAULTS = {
@@ -20,18 +21,13 @@ export interface AuthConfig {
 
 export const isAllowedGoogleIdentity = (
   identity: { email?: string | null; emailVerified?: boolean },
-  allowedDomain: string
+  allowedDomain: string | readonly string[]
 ): boolean => identity.emailVerified === true && isAllowedInstitutionalEmail(identity.email, allowedDomain);
 
 export const isAllowedInstitutionalEmail = (
   email: string | null | undefined,
-  allowedDomain: string
-): boolean => {
-  if (!email) return false;
-  const at = email.lastIndexOf("@");
-  if (at < 1) return false;
-  return email.slice(at + 1).toLowerCase() === allowedDomain.trim().replace(/^@/, "").toLowerCase();
-};
+  allowedDomain: string | readonly string[]
+): boolean => isEmailInAllowedDomains(email, allowedDomain);
 
 export const createAuth = (
   pool: Pool,
@@ -42,6 +38,7 @@ export const createAuth = (
   const trustedOrigins = [...new Set([new URL(config.baseURL).origin, ...config.allowedOrigins])];
   const googleEnabled = config.mode === "google" || config.mode === "both";
   const passwordEnabled = config.mode === "password" || config.mode === "both";
+  const allowedDomains = normalizeEmailDomains(config.allowedDomain);
 
   return betterAuth({
     baseURL: config.baseURL,
@@ -63,8 +60,8 @@ export const createAuth = (
     },
     user: {
       validateUserInfo: ({ user, source }) => {
-        const allowedEmail = isAllowedInstitutionalEmail(user.email, config.allowedDomain);
-        const verifiedGoogleEmail = source.oauth?.providerId !== "google" || isAllowedGoogleIdentity(user, config.allowedDomain);
+        const allowedEmail = isAllowedInstitutionalEmail(user.email, allowedDomains);
+        const verifiedGoogleEmail = source.oauth?.providerId !== "google" || isAllowedGoogleIdentity(user, allowedDomains);
         if (!allowedEmail || !verifiedGoogleEmail) {
           return {
             error: "email_not_allowed",
@@ -78,7 +75,7 @@ export const createAuth = (
         google: {
           clientId: config.googleClientId!,
           clientSecret: config.googleClientSecret!,
-          hd: config.allowedDomain,
+          hd: allowedDomains.length === 1 ? allowedDomains[0] : undefined,
           prompt: "select_account",
           requireEmailVerification: true,
           disableIdTokenSignIn: true,

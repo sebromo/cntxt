@@ -10,7 +10,7 @@ export const fixturePassword = "cntxt-local-2026";
 export const fixtureTeachers = [
   {
     id: "CNTXT-TEST-TEACHER-A",
-    email: "docente.alpha@pascualbravo.edu.co",
+    email: "docente.alpha@example.test",
     firstName: "Docente",
     lastName: "Alfa",
     courseCode: "CNTXT101",
@@ -21,7 +21,7 @@ export const fixtureTeachers = [
   },
   {
     id: "CNTXT-TEST-TEACHER-B",
-    email: "docente.beta@pascualbravo.edu.co",
+    email: "docente.beta@example.test",
     firstName: "Docente",
     lastName: "Beta",
     courseCode: "CNTXT202",

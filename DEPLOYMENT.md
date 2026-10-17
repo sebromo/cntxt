@@ -12,34 +12,36 @@ This guide covers deployment and operational procedures for the current Node API
 npm ci
 cp .env.example .env
 # Set DATABASE_URL for runtime and MIGRATION_DATABASE_URL for schema commands.
-# Also set AUTH_MODE, BETTER_AUTH_URL, and BETTER_AUTH_SECRET.
+# Also set BETTER_AUTH_URL, BETTER_AUTH_SECRET, AUTH_SETTINGS_ENCRYPTION_KEY,
+# and GOOGLE_ALLOWED_DOMAINS for the initial administrator.
 npm run db:migrate -w @cntxt/api
 npm run db:migrate-auth -w @cntxt/api
 npm run dev
 ```
 
-For local password development, set `AUTH_MODE=password` and use the application's `DATABASE_URL`; Google credentials are not needed. To expose both sign-in options, set `AUTH_MODE=both` and `VITE_AUTH_MODE=both` and configure the Google client credentials. Provision each active teacher's institutional email with the server-only `auth:provision` CLI; public sign-up remains disabled.
+The first API startup seeds one auth-settings row from environment values. Thereafter, the database settings are authoritative. `GOOGLE_ALLOWED_DOMAINS` is only a first-install seed; the admin panel can replace it with a multi-domain exact allowlist. Login methods are discovered at runtime, so `VITE_AUTH_MODE` and frontend rebuilds are not used to enable Google.
 
-Create a Google OAuth client of type **Web application**. For local development, add `http://localhost:3000/api/auth/callback/google` as an authorized redirect URI. For deployment, add `https://<api-host>/api/auth/callback/google` and set `BETTER_AUTH_URL` to `https://<api-host>` (the externally visible HTTPS origin). Keep `GOOGLE_CLIENT_SECRET` and `BETTER_AUTH_SECRET` server-side; never put them in a `VITE_*` variable. Generate a distinct random Better Auth secret of at least 32 characters for each environment.
+For an empty installation, use the one-time `admin:bootstrap` CLI to create the first verified password administrator; it does not depend on a teacher row or public signup. Then create a Google OAuth client of type **Web application**, enter its Client ID and write-only Client Secret in **Administration → Autenticación**, and register the redirect URI displayed there. For local development, that callback is `http://localhost:3000/api/auth/callback/google`. Keep `BETTER_AUTH_SECRET` and `AUTH_SETTINGS_ENCRYPTION_KEY` server-side; generate a separate 32-byte encryption key with `openssl rand -hex 32`, preserve it across restarts, and never put secrets in `VITE_*` variables.
 
 The Node and Worker runtimes do not schedule academic Sheets synchronization. The protected Sheets seed action is reserved for explicit migration/bootstrap work. Use migration commands only after confirming the target database and taking a verified backup. They use the existing migration ledger and refuse to apply migrations over an untracked non-empty `cntxt` schema.
 
 ### Docker Compose
 
-The default Compose file runs PostgreSQL, one migration job, the Node API, and the React frontend served by Nginx. The web container proxies same-origin `/api/*` requests to Express. PostgreSQL uses the persistent `cntxt-postgres` volume and publishes no host port. API and web ports bind to `127.0.0.1`; put a TLS reverse proxy in front for remote access. The API receives only the runtime `DATABASE_URL`; the migration service receives only `MIGRATION_DATABASE_URL` and the runtime role name needed to revoke access to the migration ledger. Bootstrap credentials are confined to PostgreSQL, and the frontend receives no database credentials. `.dockerignore` excludes `.env` and local secret/key files from the build context.
+The default Compose file runs PostgreSQL, one migration job, the Node API, and the React frontend served by Nginx. The web container proxies same-origin `/api/*` requests to Express. PostgreSQL uses the persistent `cntxt-postgres` volume and publishes no host port. API and web ports bind to `127.0.0.1`; put a TLS reverse proxy in front for remote access. The API receives only the runtime `DATABASE_URL`; the migration service receives `MIGRATION_DATABASE_URL`. The opt-in `admin-bootstrap` profile runs the first-admin CLI with the migration role and is not part of normal startup. Bootstrap credentials are confined to PostgreSQL, and the frontend receives no database credentials. `.dockerignore` excludes `.env` and local secret/key files from the build context.
 
 ```bash
 cp .env.example .env
 # Set three independent passwords in .env: POSTGRES_PASSWORD,
 # CNTXT_MIGRATOR_PASSWORD, and CNTXT_APP_PASSWORD. Generate each with
-# `openssl rand -hex 32`. Also set BETTER_AUTH_SECRET and COMPOSE_PUBLIC_ORIGIN.
+# `openssl rand -hex 32`. Also set BETTER_AUTH_SECRET, AUTH_SETTINGS_ENCRYPTION_KEY,
+# GOOGLE_ALLOWED_DOMAINS, and COMPOSE_PUBLIC_ORIGIN.
 docker compose up --build -d
 docker compose ps --all
 docker compose logs --tail=50 db migrate api
 curl --fail http://localhost:3000/health
 ```
 
-Set `COMPOSE_PUBLIC_ORIGIN` to the browser-visible origin (for example, `http://localhost:8080` locally or `https://cntxt.example.edu` behind TLS). Compose passes it as both `BETTER_AUTH_URL` and `ALLOWED_ORIGIN`; when enabling Google OAuth, register `<COMPOSE_PUBLIC_ORIGIN>/api/auth/callback/google` as the authorized redirect URI. The production API requires `BETTER_AUTH_SECRET`; Google client ID/secret are required by the API only for `AUTH_MODE=google` or `both`. `VITE_AUTH_MODE` must match the API mode. Never put secrets in `VITE_*` values.
+Set `COMPOSE_PUBLIC_ORIGIN` to the browser-visible origin (for example, `http://localhost:8080` locally or an HTTPS origin behind TLS). It seeds the canonical auth URL and allowed origin on first startup. The settings saved in PostgreSQL become authoritative afterward. For a fresh local installation, set `AUTH_BOOTSTRAP_PASSWORD` temporarily in `.env` and run `docker compose --profile admin-bootstrap run --rm admin-bootstrap admin@example.edu "CNTXT Administrator"`; the email domain must match `GOOGLE_ALLOWED_DOMAINS`. The first administrator then configures Google OAuth and additional domains in the panel. Google credentials are stored encrypted in PostgreSQL; the frontend discovers login methods at runtime. Never put secrets in `VITE_*` values.
 
 Compose waits for PostgreSQL health, runs application and Better Auth migrations in the single `migrate` service, and starts the API only after that service exits successfully. Both migration commands take the same PostgreSQL advisory lock; API replicas never execute DDL. A failed migration leaves the API stopped and visible as a failed dependency. For upgrades, run `docker compose up --build -d` and inspect migration and API logs. The API listens on container port 3000, emits structured JSON logs, exposes `/health`, and handles `SIGINT`/`SIGTERM` with graceful shutdown. `TRUST_PROXY` must match the actual trusted proxy/network topology. Terminate TLS at a maintained reverse proxy; forward the original host and protocol. Better Auth uses HttpOnly, SameSite=Lax cookies and enables Secure cookies when its canonical URL uses HTTPS. For a separately hosted frontend, build with `VITE_API_BASE_URL` and configure the exact API CORS allowlist.
 
@@ -133,19 +135,21 @@ The Node API uses the following configuration. `HYPERDRIVE` applies only to the 
 | `HYPERDRIVE` | Existing Cloudflare Hyperdrive database binding |
 | `GOOGLE_SERVICE_ACCOUNT_JSON` | Service-account credentials for reading institutional Google Sheets |
 | `GOOGLE_CLIENT_ID` | Google OAuth client used to validate identity tokens |
-| `GOOGLE_CLIENT_SECRET` | Server-only secret for Better Auth's Google authorization-code flow |
-| `BETTER_AUTH_URL` | Canonical externally visible API origin used to build callback URLs |
+| `GOOGLE_CLIENT_SECRET` | Optional first-install seed; the active OAuth secret is encrypted in PostgreSQL |
+| `GOOGLE_ALLOWED_DOMAINS` | Initial exact email-domain allowlist seed; saved settings take precedence afterward |
+| `AUTH_SETTINGS_ENCRYPTION_KEY` | Server-only 32-byte hex key used to encrypt the stored Google Client Secret |
+| `BETTER_AUTH_URL` | Initial canonical API origin used to build callback URLs |
 | `BETTER_AUTH_SECRET` | Random secret used by Better Auth to sign cookies and auth state |
-| `ALLOWED_ORIGIN` | Exact frontend origin(s); also used as Better Auth trusted origins |
+| `ALLOWED_ORIGIN` | Initial exact frontend origin(s); saved settings take precedence afterward |
 | `DATABASE_MIGRATION_TOKEN` | Token required for protected database migration operations |
 | `PERIODO_MATRICULAS` | Enrollment period configuration |
 | `PERIODO_OPERATIVO` | Operational period configuration |
 | Google Sheets IDs | Identifiers of the institutional source spreadsheets |
 | Allowed origins and domains | Frontend origin and institutional access configuration |
 
-Secret values must be stored as Worker secrets rather than committed to the repository or exposed through frontend `VITE_*` variables.
+Secret values must be stored server-side rather than committed to the repository or exposed through frontend `VITE_*` variables. The encryption key must remain stable; losing it prevents the API from decrypting the saved Google Client Secret.
 
-For Better Auth, register `https://<api-host>/api/auth/callback/google` as an authorized redirect URI and set `BETTER_AUTH_URL=https://<api-host>`. The OAuth callback is served by the API, not the frontend. Node API cookies are HttpOnly and same-site; TLS deployments use Secure cookies. API resource authorization remains separate from authentication and scopes groups/projects through explicit identity links. If the optional Worker is deployed, validate its Google ID-token audience and institutional-domain restrictions independently.
+For Better Auth, register the redirect URI displayed in the admin panel. The OAuth callback is served by the API, not the frontend. Node API cookies are HttpOnly and same-site; TLS deployments use Secure cookies. API resource authorization remains separate from authentication and scopes groups/projects through explicit identity links. If the optional Worker is deployed, validate its Google ID-token audience and domain restrictions independently.
 
 ## Academic Data Imports and Seed
 

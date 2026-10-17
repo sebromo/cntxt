@@ -148,12 +148,17 @@ function Login({ error }: { error: string }) {
   const [localError, setLocalError] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const authMode = import.meta.env.VITE_AUTH_MODE ?? "password";
-  const passwordLoginEnabled = authMode === "password" || authMode === "both";
-  const googleLoginEnabled = authMode === "google" || authMode === "both";
+  const [authOptions, setAuthOptions] = useState<{ passwordEnabled: boolean; googleEnabled: boolean } | null>(null);
+  useEffect(() => {
+    void api.authOptions().then(setAuthOptions).catch((reason: unknown) => {
+      setLocalError(reason instanceof Error ? reason.message : "No fue posible cargar los métodos de acceso.");
+    });
+  }, []);
+  const passwordLoginEnabled = authOptions?.passwordEnabled === true;
+  const googleLoginEnabled = authOptions?.googleEnabled === true;
   return <main className="login">
     <section className="login-panel" aria-labelledby="login-title">
-      <span className="eyebrow">CNTXT / PASCUAL BRAVO</span>
+      <span className="eyebrow">CNTXT</span>
       <h1 id="login-title">Registra el contexto de tu curso.</h1>
       <p className="login-intro">Una única vista para conectar currículo, matrícula y proyecto de aula.</p>
       <div className="login-actions">
@@ -167,7 +172,7 @@ function Login({ error }: { error: string }) {
             .finally(() => setBusy(false));
         }}>
           <label className="field-label">Correo institucional
-            <input type="email" autoComplete="username" required value={email} onChange={(event) => setEmail(event.target.value)} placeholder="nombre@pascualbravo.edu.co" />
+            <input type="email" autoComplete="username" required value={email} onChange={(event) => setEmail(event.target.value)} placeholder="nombre@institucion.edu" />
           </label>
           <label className="field-label">Contraseña
             <input type="password" autoComplete="current-password" required value={password} onChange={(event) => setPassword(event.target.value)} />
@@ -182,9 +187,10 @@ function Login({ error }: { error: string }) {
             .then(({ error: signInError }) => { if (signInError) setLocalError(signInError.message ?? "No fue posible iniciar sesión."); })
             .catch((reason: unknown) => setLocalError(reason instanceof Error ? reason.message : "No fue posible iniciar sesión."))
             .finally(() => setBusy(false));
-        }}>{busy ? "Abriendo Google..." : "Continuar con Google institucional"}</button>}
+        }}>{busy ? "Abriendo Google..." : "Continuar con Google"}</button>}
+        {!authOptions && !localError && <small role="status">Cargando métodos de acceso…</small>}
         {(error || localError) && <div className="alert error" role="alert">{error || localError}</div>}
-        <small>La cuenta debe usar el dominio institucional pascualbravo.edu.co.</small>
+        <small>El acceso está limitado a los dominios configurados para esta instalación.</small>
       </div>
     </section>
   </main>;

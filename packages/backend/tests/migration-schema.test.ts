@@ -9,6 +9,7 @@ const explicitEntityColumnNamesSql = readFile(new URL("../src/db/migrations/005_
 const institutionalTeacherEmailSql = readFile(new URL("../src/db/migrations/006_institutional_teacher_email.sql", import.meta.url), "utf8");
 const projectDraftsSql = readFile(new URL("../src/db/migrations/007_project_drafts.sql", import.meta.url), "utf8");
 const academicImportsSql = readFile(new URL("../src/db/migrations/008_academic_imports.sql", import.meta.url), "utf8");
+const installationAuthSettingsSql = readFile(new URL("../src/db/migrations/009_installation_auth_settings.sql", import.meta.url), "utf8");
 
 describe("initial CNTXT PostgreSQL migration", () => {
   it("creates the relational entities in the isolated schema", async () => {
@@ -114,6 +115,18 @@ describe("initial CNTXT PostgreSQL migration", () => {
     expect(sql).toContain("REFERENCES cntxt.academic_imports(import_id) ON DELETE CASCADE");
     expect(sql).toContain("row_errors jsonb NOT NULL");
     expect(sql).toContain("CHECK (entity_type IN ('teacher', 'student', 'course', 'group', 'enrollment'))");
+    expect(sql).not.toMatch(/\b(DROP|TRUNCATE)\b/i);
+  });
+
+  it("stores one installation auth configuration with an encrypted Google secret", async () => {
+    const sql = await installationAuthSettingsSql;
+    expect(sql).toContain("CREATE TABLE cntxt.installation_auth_settings");
+    expect(sql).toContain("singleton boolean PRIMARY KEY DEFAULT true CHECK (singleton)");
+    expect(sql).toContain("allowed_domains text[] NOT NULL");
+    expect(sql).toContain("CHECK (cardinality(allowed_origins) > 0)");
+    expect(sql).toContain("CHECK (cardinality(allowed_domains) > 0)");
+    expect(sql).toContain("google_client_secret_ciphertext text");
+    expect(sql).toContain("google_client_id <> '' AND google_client_secret_ciphertext IS NOT NULL");
     expect(sql).not.toMatch(/\b(DROP|TRUNCATE)\b/i);
   });
 });

@@ -22,6 +22,7 @@ const request = async <T>(path: string, init?: RequestInit): Promise<T> => {
 };
 
 export const api = {
+  authOptions: () => request<AuthOptions>("/api/auth/options"),
   context: () => request<ContextoResponse>("/api/contexto"),
   catalogs: () => request<Catalogos>("/api/catalogos"),
   drafts: () => request<ProyectoBorradorResumen[]>("/api/proyectos/borradores"),
@@ -32,6 +33,9 @@ export const api = {
   saveProject: (payload: ProyectoPayload) => request<{ status: string; idProyectoAula: string; actualizado: boolean; version: number }>(`/api/grupos/${encodeURIComponent(payload.idGrupo)}/proyecto`, { method: "PUT", body: JSON.stringify(payload) }),
   saveDraft: (payload: ProyectoPayload, expectedDraftVersion?: number) => request<ProyectoBorrador>(`/api/grupos/${encodeURIComponent(payload.idGrupo)}/proyecto/borrador`, { method: "PUT", body: JSON.stringify({ payload, expectedDraftVersion }) }),
   adminAccess: () => request<{ isAdmin: boolean }>("/api/admin/access"),
+  adminAuthSettings: () => request<AdminAuthSettings>("/api/admin/auth-settings"),
+  updateAdminAuthSettings: (settings: AuthSettingsUpdate) =>
+    request<AdminAuthSettings>("/api/admin/auth-settings", { method: "PUT", body: JSON.stringify(settings) }),
   adminImports: () => request<AdminImport[]> ("/api/admin/imports"),
   uploadAcademicImport: (file: File) => {
     const body = new FormData();
@@ -57,6 +61,33 @@ export const api = {
 };
 
 export type { ProyectoAula };
+
+export interface AuthOptions {
+  passwordEnabled: boolean;
+  googleEnabled: boolean;
+}
+
+export interface AdminAuthSettings {
+  authBaseURL: string;
+  allowedOrigins: string[];
+  allowedDomains: string[];
+  passwordEnabled: boolean;
+  googleClientId: string;
+  googleConfigured: boolean;
+  redirectUri: string;
+  settingsVersion: number;
+  updatedAt: string;
+}
+
+export interface AuthSettingsUpdate {
+  authBaseURL: string;
+  allowedOrigins: string[];
+  allowedDomains: string[];
+  passwordEnabled: boolean;
+  googleClientId: string;
+  googleClientSecret?: string;
+  clearGoogleClient?: boolean;
+}
 
 export type AdminEntity = "teacher" | "student" | "course" | "group" | "enrollment";
 export interface AdminImport {

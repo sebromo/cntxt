@@ -3,6 +3,7 @@ import type { Pool } from "pg";
 export interface BackendEnv {
   ALLOWED_ORIGIN: string;
   GOOGLE_ALLOWED_DOMAIN: string;
+  GOOGLE_ALLOWED_DOMAINS?: string[];
   GOOGLE_CLIENT_ID: string;
   GOOGLE_SERVICE_ACCOUNT_JSON: string;
   PERIODO_MATRICULAS: string;

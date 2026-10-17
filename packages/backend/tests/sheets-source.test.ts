@@ -38,7 +38,7 @@ const curriculumRows: Record<string, string[][]> = {
 
 const env = {
   ALLOWED_ORIGIN: "http://localhost:5173",
-  GOOGLE_ALLOWED_DOMAIN: "pascualbravo.edu.co",
+  GOOGLE_ALLOWED_DOMAIN: "example.test",
   GOOGLE_CLIENT_ID: "test-client",
   GOOGLE_SERVICE_ACCOUNT_JSON: "{}",
   PERIODO_MATRICULAS: "20262",

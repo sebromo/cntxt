@@ -22,7 +22,7 @@ if (!databaseUrl || !runtimeDatabaseUrl) {
 }
 assertSameDatabaseDifferentRoles(databaseUrl, runtimeDatabaseUrl);
 
-const allowedDomain = process.env.GOOGLE_ALLOWED_DOMAIN ?? "pascualbravo.edu.co";
+const allowedDomain = process.env.GOOGLE_ALLOWED_DOMAINS ?? process.env.GOOGLE_ALLOWED_DOMAIN ?? "example.test";
 const allowedOrigins = (process.env.ALLOWED_ORIGIN ?? "http://localhost:5173")
   .split(",").map((value) => value.trim()).filter(Boolean);
 const periodId = process.env.AUTH_TEST_PERIOD_ID ?? "CNTXT-TEST-2026";

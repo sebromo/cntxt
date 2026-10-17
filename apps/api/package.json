@@ -11,6 +11,7 @@
     "db:migrate-auth": "npm run build && node dist/migrate-auth.js",
     "db:setup-test": "npm run build && node dist/setup-test-db.js test",
     "auth:provision": "npm run build && node dist/provision-password-user.js",
+    "admin:bootstrap": "npm run build && node dist/bootstrap-admin.js",
     "admin:access": "npm run build && node dist/provision-admin.js",
     "test": "vitest run",
     "typecheck": "tsc --noEmit"

@@ -4,12 +4,12 @@ This document describes the authentication and authorization mechanisms for the 
 
 ## 1. Authentication
 
-- The Node frontend uses Better Auth sessions stored with users and accounts in PostgreSQL under the `cntxt` schema. `AUTH_MODE` accepts `password`, `google`, or `both`; the last mode presents both sign-in methods for a single account.
-- Better Auth requires a verified Google email from the exact configured institutional domain (`pascualbravo.edu.co`). The Google Workspace `hd` claim is enforced, and the user validation hook checks the fresh OAuth identity on sign-in.
-- Public password sign-up is disabled. An administrator provisions credentials through `npm run auth:provision -w @cntxt/api`; the command requires an active teacher email already present in `cntxt.teachers`, and adds password access to that same Better Auth identity if it already exists.
+- The Node frontend uses Better Auth sessions stored with users and accounts in PostgreSQL under the `cntxt` schema. An installation settings row controls password/Google login, canonical URL, frontend origins, and allowed email domains; new settings activate in-process without rebuilding the frontend or restarting the API.
+- Google sign-in requires a verified email whose domain exactly matches one of the configured domains. Google's `hd` parameter is only a hint; CNTXT enforces the allowlist server-side both during OAuth and on API sessions.
+- Public password sign-up is disabled. The one-time `admin:bootstrap` CLI creates the first administrator without requiring an active teacher row. The `auth:provision` CLI remains available for active teachers; neither command creates teacher identity links.
 - The institutional email is verified contact metadata, not an authorization key. Administrators explicitly link a Better Auth user ID and provider subject to a teacher ID; email matching never auto-claims an academic identity.
 - Google implicit sign-up is disabled. A verified institutional Google account may link to the pre-provisioned Better Auth user with the same email; a different or unverified email is rejected.
-- `AUTH_MODE=password` does not require Google credentials. `AUTH_MODE=both` requires the Google client ID and secret. `VITE_AUTH_MODE` only selects which controls are shown; it cannot enable a method the server has not configured.
+- The frontend reads enabled login methods from `/api/auth/options`; `VITE_AUTH_MODE` is no longer the source of truth. The Google Client Secret is encrypted in PostgreSQL with `AUTH_SETTINGS_ENCRYPTION_KEY`, never returned by the settings API, and never included in the frontend bundle.
 - The API accepts Better Auth's HttpOnly, SameSite=Lax session cookie; cookies are Secure when `BETTER_AUTH_URL` uses HTTPS. The API rechecks the persisted user's verified email and domain before creating the trusted identity passed to the shared route handler.
 - The Node browser client does not store or send identity tokens. It uses the Better Auth session and sends cookies with API requests.
 - The retained Worker continues to validate Google ID tokens from Bearer headers using Google's JWKS, issuer, audience, expiration, `email_verified` claim, and configured institutional domain. Do not remove this path until Worker cutover is complete.
@@ -28,7 +28,7 @@ Authorization must be enforced server-side for every relevant endpoint. Hiding d
 
 ## 3. Validation Status
 
-Automated tests cover institutional-domain validation, auth-mode configuration, and the Node/Worker auth boundary. An opt-in PostgreSQL integration test exercises Better Auth sign-in, session persistence/expiry/revocation, and cross-teacher resource access on `AUTH_TEST_DATABASE_URL`. The real Google redirect/callback remains an optional integration check requiring the operator's Google client secret and an authorized callback URI. The retained Worker path still requires validation with its configured OAuth audience.
+Automated tests cover exact multi-domain matching, settings validation/encryption, versioned auth replacement, runtime login-option discovery, migration schema, and the Node/Worker auth boundary. An opt-in PostgreSQL integration test exercises Better Auth sign-in, session persistence/expiry/revocation, and cross-teacher resource access on `AUTH_TEST_DATABASE_URL`. A real Google redirect/callback remains a manual local integration check requiring a test OAuth client and registered callback. The retained Worker path still requires validation with its configured OAuth audience.
 
 Local session checks do not establish that production database permissions, OAuth settings, resource authorization, or application workflows are correctly configured.
 
@@ -36,18 +36,18 @@ Local session checks do not establish that production database permissions, OAut
 
 The following remain important verification points:
 
-- Node Google sign-in succeeds with an authorized institutional account and returns to the configured frontend callback URL.
+- Node Google sign-in succeeds with an account in one configured domain and returns to the registered callback URL.
 - Better Auth sessions are persisted, expire, and are revoked on sign-out.
 - Invalid, expired, incorrectly targeted, or unverified tokens are rejected.
-- Accounts outside the configured institutional domain are rejected.
+- Accounts outside all configured domains, including lookalikes and subdomains, are rejected.
 - Teachers cannot read or modify groups or projects assigned to another teacher, and a verified email match alone does not establish teacher access.
 - Database permissions support the required application operations without granting unnecessary privileges.
 - The deployed Worker and frontend use compatible configurations.
 
 ## 4. Secure Configuration and Operations
 
-- For password access, set `AUTH_MODE=password`; no Google credentials are required. Temporarily set `AUTH_PROVISION_PASSWORD` in the untracked root `.env`, then provision an active teacher with `NODE_ENV=development npm run auth:provision -w @cntxt/api -- <email> <name>` and remove the temporary value afterward.
-- To offer both methods, set `AUTH_MODE=both` and `VITE_AUTH_MODE=both`, configure server-side Google credentials, and register the API callback URL. The frontend flag only selects the UI; all authentication decisions remain server-side.
+- For an empty installation, set `GOOGLE_ALLOWED_DOMAINS` to the initial admin domain and temporarily set `AUTH_BOOTSTRAP_PASSWORD` in the private `.env`; run `npm run admin:bootstrap -w @cntxt/api -- <email> <name>`. The CLI is one-time and has no public HTTP equivalent.
+- Configure Google Client ID/Secret, URL, exact origins, and one or more allowed domains from **Administration → Autenticación**. Register the calculated callback URI in Google Cloud Console; changes apply to new requests without an API restart.
 - Keep `DATABASE_URL` pointed at the intended application database for both methods. Use `MIGRATION_DATABASE_URL` only for explicit schema commands. Integration setup uses `AUTH_TEST_MIGRATION_DATABASE_URL` and runs API tests with `AUTH_TEST_DATABASE_URL`, on the same isolated database but with different roles.
 - Grant or revoke academic-admin access only with verified Better Auth user IDs. The explicit CLI requires `MIGRATION_DATABASE_URL` and does not load `.env` or infer authority from email:
 
@@ -60,6 +60,7 @@ MIGRATION_DATABASE_URL="$MIGRATION_DATABASE_URL" npm run admin:access -w @cntxt/
 - For the retained Worker, configure `GOOGLE_CLIENT_ID`, authorized origins, and required secrets in the appropriate Cloudflare environment.
 - Never commit private keys, service-account credentials, or access tokens to the repository.
 - Never include server-side secrets in the frontend bundle.
+- `AUTH_SETTINGS_ENCRYPTION_KEY` must be a stable 32-byte hex key. Preserve a protected backup; losing it makes the saved Google Client Secret unreadable.
 - Apply least privilege to any migration-only Google Sheets service account and PostgreSQL runtime role. Only the separate migrator role receives schema DDL permissions.
 - Database migration operations require the additional `ENVIRONMENT=migration` setting and a short-lived secret, as specified by the migration mechanism.
 

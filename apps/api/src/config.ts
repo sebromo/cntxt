@@ -1,6 +1,7 @@
 import { config as loadDotEnv } from "dotenv";
 import { resolve } from "node:path";
 import type { BackendEnv } from "@cntxt/backend";
+import { normalizeEmailDomains } from "@cntxt/shared";
 import { LOCAL_AUTH_DEFAULTS, type AuthConfig } from "./auth";
 
 const currentDirectory = process.cwd();
@@ -27,10 +28,15 @@ export interface ApiConfig {
 
 export const loadConfig = (): ApiConfig => {
   const localDevelopment = process.env.NODE_ENV === "development";
-  const authMode = process.env.AUTH_MODE ?? (process.env.NODE_ENV === "production" ? "both" : "password");
-  if (authMode !== "google" && authMode !== "password" && authMode !== "both") {
+  const requestedAuthMode = process.env.AUTH_MODE ?? (process.env.NODE_ENV === "production" ? "both" : "password");
+  if (requestedAuthMode !== "google" && requestedAuthMode !== "password" && requestedAuthMode !== "both") {
     throw new Error("AUTH_MODE must be 'google', 'password', or 'both'.");
   }
+  const requestedGoogleEnabled = requestedAuthMode === "google" || requestedAuthMode === "both";
+  const configuredClientId = process.env.GOOGLE_CLIENT_ID?.trim() ?? "";
+  const configuredClientSecret = process.env.GOOGLE_CLIENT_SECRET?.trim() ?? "";
+  const environmentGoogleConfigured = Boolean(configuredClientId && configuredClientSecret);
+  const authMode = requestedGoogleEnabled && !environmentGoogleConfigured ? "password" : requestedAuthMode;
   const googleEnabled = authMode === "google" || authMode === "both";
 
   const port = Number(process.env.PORT ?? "3000");
@@ -39,10 +45,13 @@ export const loadConfig = (): ApiConfig => {
   }
 
   const databaseUrl = required("DATABASE_URL");
+  const configuredDomains = process.env.GOOGLE_ALLOWED_DOMAINS ?? process.env.GOOGLE_ALLOWED_DOMAIN ?? "";
+  const allowedDomains = normalizeEmailDomains(configuredDomains);
   const env: BackendEnv = {
     DATABASE_URL: databaseUrl,
     ALLOWED_ORIGIN: process.env.ALLOWED_ORIGIN ?? "http://localhost:5173",
-    GOOGLE_ALLOWED_DOMAIN: required("GOOGLE_ALLOWED_DOMAIN"),
+    GOOGLE_ALLOWED_DOMAIN: allowedDomains.join(","),
+    GOOGLE_ALLOWED_DOMAINS: allowedDomains,
     GOOGLE_CLIENT_ID: process.env.GOOGLE_CLIENT_ID ?? "",
     GOOGLE_SERVICE_ACCOUNT_JSON: process.env.GOOGLE_SERVICE_ACCOUNT_JSON ?? "",
     PERIODO_MATRICULAS: process.env.PERIODO_MATRICULAS ?? "20262",
@@ -56,12 +65,12 @@ export const loadConfig = (): ApiConfig => {
   };
   const allowedOrigins = (process.env.ALLOWED_ORIGIN ?? "http://localhost:5173")
     .split(",").map((value) => value.trim()).filter(Boolean);
-  const googleClientId = googleEnabled ? required("GOOGLE_CLIENT_ID") : undefined;
-  const googleClientSecret = googleEnabled ? required("GOOGLE_CLIENT_SECRET") : undefined;
+  const googleClientId = googleEnabled ? configuredClientId : undefined;
+  const googleClientSecret = googleEnabled ? configuredClientSecret : undefined;
   const authSecret = process.env.BETTER_AUTH_SECRET?.trim()
     || (localDevelopment ? LOCAL_AUTH_DEFAULTS.secret : required("BETTER_AUTH_SECRET"));
   const authBaseURL = process.env.BETTER_AUTH_URL?.trim()
-    || (localDevelopment ? LOCAL_AUTH_DEFAULTS.baseURL : required("BETTER_AUTH_URL"));
+    || LOCAL_AUTH_DEFAULTS.baseURL;
   return {
     env,
     host: process.env.HOST ?? "0.0.0.0",
@@ -75,7 +84,7 @@ export const loadConfig = (): ApiConfig => {
       googleClientId,
       googleClientSecret,
       allowedOrigins,
-      allowedDomain: env.GOOGLE_ALLOWED_DOMAIN,
+      allowedDomain: allowedDomains.join(","),
       allowPasswordSignUp: false
     }
   };

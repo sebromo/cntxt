@@ -19,6 +19,21 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
 const isStringArray = (value: unknown): value is string[] =>
   Array.isArray(value) && value.every((item) => typeof item === "string");
 
+export const normalizeEmailDomains = (domains: string | readonly string[]): string[] => {
+  const values = typeof domains === "string" ? domains.split(",") : [...domains];
+  return [...new Set(values.map((domain) => domain.trim().replace(/^@/, "").toLowerCase()).filter(Boolean))];
+};
+
+export const isEmailInAllowedDomains = (
+  email: string | null | undefined,
+  domains: string | readonly string[]
+): boolean => {
+  if (!email) return false;
+  const at = email.lastIndexOf("@");
+  if (at < 1) return false;
+  return normalizeEmailDomains(domains).includes(email.slice(at + 1).toLowerCase());
+};
+
 const isDraftTeam = (value: unknown): value is ProyectoPayload["listaProyectos"][number] => {
   if (!isRecord(value) || !Number.isInteger(value.numeroProyecto) || typeof value.titulo !== "string" ||
       typeof value.esPia !== "boolean" || !isStringArray(value.contexto) ||

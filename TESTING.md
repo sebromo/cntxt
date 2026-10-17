@@ -100,7 +100,7 @@ Use separate strong passwords (hex is URL-safe). The setup command does not crea
 
 Test fixtures use `AUTH_TEST_PERIOD_ID` and `AUTH_TEST_OPERATIONAL_PERIOD_ID` when set; otherwise both default to `CNTXT-TEST-2026`, independent of institutional period variables in `.env`.
 
-For manual password-login testing, provision credentials with `auth:provision`; then an administrator must explicitly link the verified Better Auth account to the academic teacher record. Do not infer or create teacher links from email equality. Bootstrap admin access with the documented `admin:access` CLI and a verified user ID.
+For an empty test installation, use the one-time `admin:bootstrap` CLI with a temporary password and an email in the initial `GOOGLE_ALLOWED_DOMAINS`. Then configure OAuth from the admin panel; domain and secret changes are adopted by new API requests without restart. For teacher accounts, `auth:provision` still requires an active teacher row, and an administrator must explicitly link the verified Better Auth account to that teacher. Do not infer or create teacher links from email equality. Use `admin:access` only to grant or revoke additional verified administrators.
 
 ## Manual Testing: Project Drafts
 

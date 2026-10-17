@@ -6,6 +6,7 @@ import explicitEntityColumnNames from "./migrations/005_explicit_entity_column_n
 import institutionalTeacherEmail from "./migrations/006_institutional_teacher_email.sql";
 import projectDrafts from "./migrations/007_project_drafts.sql";
 import academicImports from "./migrations/008_academic_imports.sql";
+import installationAuthSettings from "./migrations/009_installation_auth_settings.sql";
 import type { BackendEnv } from "../env";
 import { withClient } from "./postgres";
 
@@ -17,7 +18,8 @@ const migrations = [
   { version: 5, name: "explicit_entity_column_names", sql: explicitEntityColumnNames },
   { version: 6, name: "institutional_teacher_email", sql: institutionalTeacherEmail },
   { version: 7, name: "project_drafts", sql: projectDrafts },
-  { version: 8, name: "academic_imports", sql: academicImports }
+  { version: 8, name: "academic_imports", sql: academicImports },
+  { version: 9, name: "installation_auth_settings", sql: installationAuthSettings }
 ] as const;
 
 interface DatabaseInspection {

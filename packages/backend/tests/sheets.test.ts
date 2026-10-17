@@ -7,7 +7,7 @@ const headers = [
 ];
 
 const row = (identificacion: string, nombres: string): string[] => [
-  "20262", `2026${identificacion}`, "Cédula de Ciudadanía", identificacion, "APELLIDO", nombres, "personal@example.com", "institucional@pascualbravo.edu.co", "", "", "", "Matriculado", "PROGRAMA PRUEBA", "", "DEPARTAMENTO PRUEBA", "TEST-COURSE", "ASIGNATURA DE PRUEBA", "", "001", "DIURNA", "Matriculada", "Horario de prueba", "TEST-TEACHER", "APELLIDO DOCENTE", "NOMBRE DOCENTE", "docente@example.com", "docente@pascualbravo.edu.co"
+  "20262", `2026${identificacion}`, "Cédula de Ciudadanía", identificacion, "APELLIDO", nombres, "personal@example.com", "institucional@example.test", "", "", "", "Matriculado", "PROGRAMA PRUEBA", "", "DEPARTAMENTO PRUEBA", "TEST-COURSE", "ASIGNATURA DE PRUEBA", "", "001", "DIURNA", "Matriculada", "Horario de prueba", "TEST-TEACHER", "APELLIDO DOCENTE", "NOMBRE DOCENTE", "docente@example.com", "docente@example.test"
 ];
 
 describe("Sheets enrollment mapping", () => {
@@ -20,7 +20,7 @@ describe("Sheets enrollment mapping", () => {
     expect(group?.codigoCursoFuncional).toBe("TEST-COURSE");
     expect(group?.docente).toMatchObject({
       identificacionDocente: "TEST-TEACHER",
-      emailDocenteInstitucional: "docente@pascualbravo.edu.co"
+      emailDocenteInstitucional: "docente@example.test"
     });
     expect((group?.estudiantes as Array<Record<string, string>>)[0]).toMatchObject({
       Identificacion: "101",
@@ -66,7 +66,7 @@ describe("Sheets enrollment mapping", () => {
   it("leaves teacher contact blank when one teacher ID has conflicting contact data", () => {
     const otherGroup = row("103", "ESTUDIANTE");
     otherGroup[18] = "002";
-    otherGroup[26] = "different@pascualbravo.edu.co";
+    otherGroup[26] = "different@example.test";
     const groups = buildEnrollmentGroups([headers, row("101", "JULIO CESAR"), otherGroup], "20262");
     expect(groups.get("TEST-COURSE-001")?.docente).toMatchObject({ emailDocenteInstitucional: "" });
     expect(groups.get("TEST-COURSE-002")?.docente).toMatchObject({ emailDocenteInstitucional: "" });
@@ -79,11 +79,11 @@ describe("Sheets enrollment mapping", () => {
     const completedEmail = row("102", "OTRO ESTUDIANTE");
     const group = buildEnrollmentGroups([headers, missingEmail, completedEmail], "20262").get("TEST-COURSE-001");
 
-    expect(group?.docente).toMatchObject({ emailDocenteInstitucional: "docente@pascualbravo.edu.co" });
+    expect(group?.docente).toMatchObject({ emailDocenteInstitucional: "docente@example.test" });
 
     completedEmail[22] = "";
     const unassigned = buildEnrollmentGroups([headers, completedEmail], "20262").get("TEST-COURSE-001");
-    expect(unassigned?.docente).toMatchObject({ identificacionDocente: "", emailDocenteInstitucional: "docente@pascualbravo.edu.co" });
+    expect(unassigned?.docente).toMatchObject({ identificacionDocente: "", emailDocenteInstitucional: "docente@example.test" });
   });
 
   it("does not use EmailDocente when EmailInstitucionalDocente is blank", () => {

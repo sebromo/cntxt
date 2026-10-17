@@ -12,7 +12,7 @@ const stubPasswordEnvironment = (): void => {
   vi.stubEnv("AUTH_TEST_DATABASE_URL", "");
   vi.stubEnv("GOOGLE_CLIENT_ID", "");
   vi.stubEnv("GOOGLE_CLIENT_SECRET", "");
-  vi.stubEnv("GOOGLE_ALLOWED_DOMAIN", "pascualbravo.edu.co");
+  vi.stubEnv("GOOGLE_ALLOWED_DOMAIN", "example.test");
   vi.stubEnv("BETTER_AUTH_URL", "http://localhost:3000");
   vi.stubEnv("BETTER_AUTH_SECRET", "cntxt-local-auth-secret-with-more-than-32-characters");
 }
@@ -20,24 +20,44 @@ const stubPasswordEnvironment = (): void => {
 describe("Google identity policy", () => {
   it("allows verified addresses from the exact institutional domain", () => {
     expect(isAllowedGoogleIdentity({
-      email: "Teacher@PascualBravo.edu.co",
+      email: "Teacher@Example.test",
       emailVerified: true
-    }, "pascualbravo.edu.co")).toBe(true);
+    }, "example.test")).toBe(true);
   });
 
   it("rejects unverified addresses and domain lookalikes", () => {
     expect(isAllowedGoogleIdentity({
-      email: "teacher@pascualbravo.edu.co",
+      email: "teacher@example.test",
       emailVerified: false
-    }, "pascualbravo.edu.co")).toBe(false);
+    }, "example.test")).toBe(false);
     expect(isAllowedGoogleIdentity({
-      email: "teacher@sub.pascualbravo.edu.co",
+      email: "teacher@sub.example.test",
       emailVerified: true
-    }, "pascualbravo.edu.co")).toBe(false);
+    }, "example.test")).toBe(false);
     expect(isAllowedGoogleIdentity({
-      email: "teacher@pascualbravo.edu.co.attacker.example",
+      email: "teacher@example.test.attacker.example",
       emailVerified: true
-    }, "pascualbravo.edu.co")).toBe(false);
+    }, "example.test")).toBe(false);
+  });
+
+  it("allows exact matches from multiple configured domains", () => {
+    const allowedDomains = "example.test, partner.edu";
+    expect(isAllowedGoogleIdentity({
+      email: "teacher@example.test",
+      emailVerified: true
+    }, allowedDomains)).toBe(true);
+    expect(isAllowedGoogleIdentity({
+      email: "teacher@PARTNER.edu",
+      emailVerified: true
+    }, allowedDomains)).toBe(true);
+    expect(isAllowedGoogleIdentity({
+      email: "teacher@sub.example.edu",
+      emailVerified: true
+    }, allowedDomains)).toBe(false);
+    expect(isAllowedGoogleIdentity({
+      email: "teacher@example.edu.attacker.test",
+      emailVerified: true
+    }, allowedDomains)).toBe(false);
   });
 });
 
@@ -104,9 +124,24 @@ describe("authentication mode policy", () => {
     expect(() => loadConfig()).toThrow(/BETTER_AUTH_SECRET/);
   });
 
-  it("requires Google credentials when both login methods are enabled", () => {
+  it("uses a provisional URL when the canonical URL is already persisted", () => {
+    stubPasswordEnvironment();
+    vi.stubEnv("NODE_ENV", "production");
+    vi.stubEnv("BETTER_AUTH_URL", "");
+    expect(loadConfig().auth.baseURL).toBe(LOCAL_AUTH_DEFAULTS.baseURL);
+  });
+
+  it("uses password auth as a bootstrap runtime when Google settings are persisted elsewhere", () => {
     stubPasswordEnvironment();
     vi.stubEnv("AUTH_MODE", "both");
-    expect(() => loadConfig()).toThrow(/GOOGLE_CLIENT_ID/);
+    expect(loadConfig().auth.mode).toBe("password");
+  });
+
+  it("loads multiple bootstrap domains without requiring them after settings are persisted", () => {
+    stubPasswordEnvironment();
+    vi.stubEnv("GOOGLE_ALLOWED_DOMAINS", "example.edu, partner.test");
+    const config = loadConfig();
+    expect(config.env.GOOGLE_ALLOWED_DOMAINS).toEqual(["example.edu", "partner.test"]);
+    expect(config.auth.allowedDomain).toBe("example.edu,partner.test");
   });
 });
