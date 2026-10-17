@@ -5,6 +5,7 @@ import type {
   Curriculo,
   Estudiante,
   Grupo,
+  AuthUser,
   ProyectoAula,
   ProyectoBorrador,
   ProyectoBorradorResumen,
@@ -12,7 +13,7 @@ import type {
 } from "@cntxt/shared";
 import { curriculumIraKey, validateProjectPayload } from "@cntxt/shared";
 import type { Client, QueryResultRow } from "pg";
-import type { Env } from "../env";
+import type { BackendEnv } from "../env";
 import { HttpError } from "../errors";
 import { withClient } from "../db/postgres";
 
@@ -22,6 +23,7 @@ type GroupRow = QueryResultRow & {
   nombre_curso: string;
   numero_grupo: string;
   id_docente: string | null;
+  teacher_id_source: string | null;
   nombre_docente: string;
   apellido_docente: string;
   email_docente_institucional: string;
@@ -70,15 +72,29 @@ const groupSelect = `
   SELECT
     g.group_id AS id_grupo,
     g.course_code AS codigo_curso,
-    COALESCE(NULLIF(c.course_alias, ''), c.course_name, '') AS nombre_curso,
+    COALESCE(NULLIF(course_alias_override.override_value, ''), NULLIF(c.course_alias, ''),
+      course_name_override.override_value, c.course_name, '') AS nombre_curso,
     g.group_number AS numero_grupo,
-    g.teacher_id AS id_docente,
-    COALESCE(t.teacher_first_name, g.teacher_first_name_snapshot, '') AS nombre_docente,
-    COALESCE(t.teacher_last_name, g.teacher_last_name_snapshot, '') AS apellido_docente,
-    COALESCE(NULLIF(t.teacher_email_institutional, ''), g.teacher_email_institutional_snapshot, '') AS email_docente_institucional
+    COALESCE(go_teacher.override_value, g.teacher_id) AS id_docente,
+    g.teacher_id AS teacher_id_source,
+    COALESCE(to_first.override_value, t.teacher_first_name, g.teacher_first_name_snapshot, '') AS nombre_docente,
+    COALESCE(to_last.override_value, t.teacher_last_name, g.teacher_last_name_snapshot, '') AS apellido_docente,
+    COALESCE(to_email.override_value, NULLIF(t.teacher_email_institutional, ''), g.teacher_email_institutional_snapshot, '') AS email_docente_institucional
   FROM cntxt.academic_groups g
-  LEFT JOIN cntxt.teachers t ON t.teacher_id = g.teacher_id
+  LEFT JOIN cntxt.academic_overrides go_teacher ON go_teacher.entity_type = 'group'
+    AND go_teacher.period_id = g.period_id AND go_teacher.entity_id = g.group_id AND go_teacher.field_name = 'teacher_id'
+  LEFT JOIN cntxt.teachers t ON t.teacher_id = COALESCE(go_teacher.override_value, g.teacher_id)
+  LEFT JOIN cntxt.academic_overrides to_first ON to_first.entity_type = 'teacher'
+    AND to_first.entity_id = t.teacher_id AND to_first.field_name = 'first_name'
+  LEFT JOIN cntxt.academic_overrides to_last ON to_last.entity_type = 'teacher'
+    AND to_last.entity_id = t.teacher_id AND to_last.field_name = 'last_name'
+  LEFT JOIN cntxt.academic_overrides to_email ON to_email.entity_type = 'teacher'
+    AND to_email.entity_id = t.teacher_id AND to_email.field_name = 'institutional_email'
   JOIN cntxt.courses c ON c.course_code = g.course_code
+  LEFT JOIN cntxt.academic_overrides course_name_override ON course_name_override.entity_type = 'course'
+    AND course_name_override.entity_id = c.course_code AND course_name_override.field_name = 'course_name'
+  LEFT JOIN cntxt.academic_overrides course_alias_override ON course_alias_override.entity_type = 'course'
+    AND course_alias_override.entity_id = c.course_code AND course_alias_override.field_name = 'course_alias'
 `;
 
 const catalogsWithClient = async (client: Client): Promise<Catalogos> => {
@@ -115,7 +131,7 @@ const catalogsWithClient = async (client: Client): Promise<Catalogos> => {
 const groupForUserWithClient = async (
   client: Client,
   idGrupo: string,
-  email: string,
+  user: AuthUser,
   period: string,
   lock = false
 ): Promise<GroupRow> => {
@@ -133,10 +149,20 @@ const groupForUserWithClient = async (
     if (exists.rowCount) throw new HttpError(403, "GROUP_FORBIDDEN", "El grupo no está asignado al usuario.");
     throw new HttpError(404, "GROUP_NOT_FOUND", "El grupo no existe.");
   }
-  if (group.email_docente_institucional.toLowerCase() !== email.toLowerCase()) {
+  const assigned = await teacherIdsForUserWithClient(client, user);
+  if (!group.id_docente || !assigned.has(group.id_docente)) {
     throw new HttpError(403, "GROUP_FORBIDDEN", "El grupo no está asignado al usuario.");
   }
   return group;
+};
+
+const teacherIdsForUserWithClient = async (client: Client, user: AuthUser): Promise<Set<string>> => {
+  const result = await client.query<{ teacher_id: string }>(`
+    SELECT teacher_id FROM cntxt.teacher_auth_links
+    WHERE auth_user_id = $1
+      OR (provider_issuer IN ('https://accounts.google.com', 'accounts.google.com') AND provider_subject = $2)
+  `, [user.subject, user.subject]);
+  return new Set(result.rows.map((row) => row.teacher_id));
 };
 
 const bulkInsert = async (
@@ -161,7 +187,7 @@ const bulkInsert = async (
 };
 
 export class CntxtRepository {
-  constructor(private readonly env: Env) {}
+  constructor(private readonly env: BackendEnv) {}
 
   async ping(): Promise<void> {
     await withClient(this.env, async (client) => {
@@ -173,33 +199,47 @@ export class CntxtRepository {
     return withClient(this.env, catalogsWithClient);
   }
 
-  async groupsForEmail(email: string): Promise<Grupo[]> {
+  async groupsForUser(user: AuthUser): Promise<Grupo[]> {
     return withClient(this.env, async (client) => {
+      const teacherIds = await teacherIdsForUserWithClient(client, user);
+      if (teacherIds.size === 0) return [];
       const result = await client.query<GroupRow>(`
         ${groupSelect}
         WHERE g.period_id = $1 AND g.active
-          AND lower(COALESCE(NULLIF(t.teacher_email_institutional, ''), g.teacher_email_institutional_snapshot, '')) = lower($2)
+          AND COALESCE(go_teacher.override_value, g.teacher_id) = ANY($2::text[])
         ORDER BY g.course_code,
           CASE WHEN g.group_number ~ '^[0-9]+$' THEN g.group_number::numeric END NULLS LAST,
           g.group_number
-      `, [this.env.PERIODO_MATRICULAS, email.trim()]);
+      `, [this.env.PERIODO_MATRICULAS, [...teacherIds]]);
       return result.rows.map(toGroup);
     });
   }
 
-  async studentsForGroup(idGrupo: string, email: string): Promise<Estudiante[]> {
+  async studentsForGroup(idGrupo: string, user: AuthUser): Promise<Estudiante[]> {
     return withClient(this.env, async (client) => {
-      await groupForUserWithClient(client, idGrupo, email, this.env.PERIODO_MATRICULAS);
+      await groupForUserWithClient(client, idGrupo, user, this.env.PERIODO_MATRICULAS);
       const result = await client.query<{
         student_id: string;
         student_first_name: string;
         student_last_name: string;
       }>(`
-        SELECT s.student_id, s.student_first_name, s.student_last_name
+        SELECT s.student_id,
+          coalesce(first_override.override_value, s.student_first_name) AS student_first_name,
+          coalesce(last_override.override_value, s.student_last_name) AS student_last_name
         FROM cntxt.enrollments e
         JOIN cntxt.students s ON s.student_id = e.student_id
-        WHERE e.period_id = $1 AND e.group_id = $2 AND e.active
-        ORDER BY s.student_last_name, s.student_first_name, s.student_id
+        LEFT JOIN cntxt.academic_overrides first_override ON first_override.entity_type = 'student'
+          AND first_override.entity_id = s.student_id AND first_override.field_name = 'first_name'
+        LEFT JOIN cntxt.academic_overrides last_override ON last_override.entity_type = 'student'
+          AND last_override.entity_id = s.student_id AND last_override.field_name = 'last_name'
+        LEFT JOIN cntxt.academic_overrides status_override ON status_override.entity_type = 'enrollment'
+          AND status_override.period_id = e.period_id AND status_override.entity_id = e.group_id
+          AND status_override.related_id = e.student_id AND status_override.field_name = 'course_status'
+        WHERE e.period_id = $1 AND e.group_id = $2
+          AND coalesce(nullif(status_override.override_value, ''), nullif(e.course_status, ''),
+            CASE WHEN e.active THEN 'matriculada' ELSE 'cancelada' END) = 'matriculada'
+        ORDER BY last_override.override_value NULLS LAST, s.student_last_name,
+          first_override.override_value NULLS LAST, s.student_first_name, s.student_id
       `, [this.env.PERIODO_MATRICULAS, idGrupo]);
       return result.rows.map((row) => ({
         identificacion: row.student_id,
@@ -333,9 +373,9 @@ export class CntxtRepository {
     });
   }
 
-  async projectForGroup(idGrupo: string, email: string): Promise<ProyectoAula | null> {
+  async projectForGroup(idGrupo: string, user: AuthUser): Promise<ProyectoAula | null> {
     return withClient(this.env, async (client) => {
-      await groupForUserWithClient(client, idGrupo, email, this.env.PERIODO_MATRICULAS);
+      await groupForUserWithClient(client, idGrupo, user, this.env.PERIODO_MATRICULAS);
       const result = await client.query<{
         project_id: string;
         period_id: string;
@@ -460,8 +500,10 @@ export class CntxtRepository {
     });
   }
 
-  async projectDraftsForEmail(email: string): Promise<ProyectoBorradorResumen[]> {
+  async projectDraftsForUser(user: AuthUser): Promise<ProyectoBorradorResumen[]> {
     return withClient(this.env, async (client) => {
+      const teacherIds = await teacherIdsForUserWithClient(client, user);
+      if (teacherIds.size === 0) return [];
       const result = await client.query<{
         id_grupo: string;
         titulo: string;
@@ -475,13 +517,16 @@ export class CntxtRepository {
           AND g.course_code = d.course_code
           AND g.teacher_id = d.teacher_id
           AND g.group_number = d.group_number
+        LEFT JOIN cntxt.academic_overrides teacher_override ON teacher_override.entity_type = 'group'
+          AND teacher_override.period_id = g.period_id AND teacher_override.entity_id = g.group_id
+          AND teacher_override.field_name = 'teacher_id'
         LEFT JOIN cntxt.teachers t ON t.teacher_id = g.teacher_id
         WHERE d.period_id = $1
           AND g.period_id = $2
           AND g.active
-          AND lower(COALESCE(NULLIF(t.teacher_email_institutional, ''), g.teacher_email_institutional_snapshot, '')) = lower($3)
+          AND COALESCE(teacher_override.override_value, g.teacher_id) = ANY($3::text[])
         ORDER BY d.updated_at DESC, d.group_id
-      `, [this.env.PERIODO_OPERATIVO, this.env.PERIODO_MATRICULAS, email.trim()]);
+      `, [this.env.PERIODO_OPERATIVO, this.env.PERIODO_MATRICULAS, [...teacherIds]]);
       return result.rows.map((row) => ({
         idGrupo: row.id_grupo,
         titulo: row.titulo,
@@ -490,9 +535,9 @@ export class CntxtRepository {
     });
   }
 
-  async projectDraftForGroup(idGrupo: string, email: string): Promise<ProyectoBorrador | null> {
+  async projectDraftForGroup(idGrupo: string, user: AuthUser): Promise<ProyectoBorrador | null> {
     return withClient(this.env, async (client) => {
-      const group = await groupForUserWithClient(client, idGrupo, email, this.env.PERIODO_MATRICULAS);
+      const group = await groupForUserWithClient(client, idGrupo, user, this.env.PERIODO_MATRICULAS);
       const result = await client.query<{
         version: number;
         updated_at: Date;
@@ -504,7 +549,7 @@ export class CntxtRepository {
           AND course_code = $4 AND teacher_id = $5 AND group_number = $6
       `, [
         this.env.PERIODO_OPERATIVO, this.env.PERIODO_MATRICULAS, idGrupo,
-        group.codigo_curso, group.id_docente, group.numero_grupo
+        group.codigo_curso, group.teacher_id_source, group.numero_grupo
       ]);
       const row = result.rows[0];
       if (!row) return null;
@@ -519,19 +564,19 @@ export class CntxtRepository {
 
   async saveDraft(
     payload: ProyectoPayload,
-    email: string,
+    user: AuthUser,
     expectedDraftVersion?: number
   ): Promise<ProyectoBorrador> {
     return withClient(this.env, async (client) => {
       await client.query("BEGIN");
       try {
         const group = await groupForUserWithClient(
-          client, payload.idGrupo, email, this.env.PERIODO_MATRICULAS, true
+          client, payload.idGrupo, user, this.env.PERIODO_MATRICULAS, true
         );
-        if (!group.id_docente) {
+        if (!group.teacher_id_source) {
           throw new HttpError(409, "TEACHER_ASSIGNMENT_INCOMPLETE", "El docente asignado aún no tiene identificación en la matrícula.");
         }
-        const projectId = `${this.env.PERIODO_OPERATIVO}-${group.id_docente}-${group.codigo_curso}-${group.numero_grupo}`;
+        const projectId = `${this.env.PERIODO_OPERATIVO}-${group.teacher_id_source}-${group.codigo_curso}-${group.numero_grupo}`;
         await client.query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", [projectId]);
         const currentResult = await client.query<{ version: number }>(
           "SELECT version FROM cntxt.project_drafts WHERE project_id = $1 FOR UPDATE",
@@ -561,7 +606,7 @@ export class CntxtRepository {
               RETURNING version, updated_at
             `, [
               projectId, this.env.PERIODO_OPERATIVO, this.env.PERIODO_MATRICULAS,
-              payload.idGrupo, group.codigo_curso, group.id_docente, group.numero_grupo,
+              payload.idGrupo, group.codigo_curso, group.teacher_id_source, group.numero_grupo,
               JSON.stringify(payload)
             ]);
         const row = saved.rows[0];
@@ -588,24 +633,29 @@ export class CntxtRepository {
     });
   }
 
-  async saveProject(payload: ProyectoPayload, email: string): Promise<{ id: string; updated: boolean; version: number }> {
+  async saveProject(payload: ProyectoPayload, user: AuthUser): Promise<{ id: string; updated: boolean; version: number }> {
     return withClient(this.env, async (client) => {
       await client.query("BEGIN");
       try {
         const group = await groupForUserWithClient(
-          client, payload.idGrupo, email, this.env.PERIODO_MATRICULAS, true
+          client, payload.idGrupo, user, this.env.PERIODO_MATRICULAS, true
         );
-        if (!group.id_docente) {
+        if (!group.teacher_id_source) {
           throw new HttpError(409, "TEACHER_ASSIGNMENT_INCOMPLETE", "El docente asignado aún no tiene identificación en la matrícula.");
         }
-        const projectId = `${this.env.PERIODO_OPERATIVO}-${group.id_docente}-${group.codigo_curso}-${group.numero_grupo}`;
+        const projectId = `${this.env.PERIODO_OPERATIVO}-${group.teacher_id_source}-${group.codigo_curso}-${group.numero_grupo}`;
         await client.query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", [projectId]);
 
         const [catalogs, students, existing] = await Promise.all([
           catalogsWithClient(client),
           client.query<{ student_id: string }>(`
-            SELECT student_id FROM cntxt.enrollments
-            WHERE period_id = $1 AND group_id = $2 AND active
+            SELECT e.student_id FROM cntxt.enrollments e
+            LEFT JOIN cntxt.academic_overrides status_override ON status_override.entity_type = 'enrollment'
+              AND status_override.period_id = e.period_id AND status_override.entity_id = e.group_id
+              AND status_override.related_id = e.student_id AND status_override.field_name = 'course_status'
+            WHERE e.period_id = $1 AND e.group_id = $2
+              AND coalesce(nullif(status_override.override_value, ''), nullif(e.course_status, ''),
+                CASE WHEN e.active THEN 'matriculada' ELSE 'cancelada' END) = 'matriculada'
           `, [this.env.PERIODO_MATRICULAS, payload.idGrupo]),
           client.query<{ version: number }>(
             "SELECT version FROM cntxt.classroom_projects WHERE project_id = $1 FOR UPDATE", [projectId]
@@ -669,7 +719,7 @@ export class CntxtRepository {
             WHERE project_id = $1 AND version = $10
             RETURNING version
           `, [
-            projectId, group.nombre_docente, group.apellido_docente, email,
+            projectId, group.nombre_docente, group.apellido_docente, group.email_docente_institucional,
             group.nombre_curso, payload.titulo.trim(), payload.enunciado.trim(),
             payload.ModalidadMuestra, payload.detalleModalidadMuestra.trim(),
             current.version
@@ -692,8 +742,8 @@ export class CntxtRepository {
             RETURNING version
           `, [
             projectId, this.env.PERIODO_OPERATIVO, this.env.PERIODO_MATRICULAS,
-            payload.idGrupo, group.codigo_curso, group.id_docente, group.numero_grupo,
-            group.nombre_docente, group.apellido_docente, email, group.nombre_curso,
+            payload.idGrupo, group.codigo_curso, group.teacher_id_source, group.numero_grupo,
+            group.nombre_docente, group.apellido_docente, group.email_docente_institucional, group.nombre_curso,
             payload.titulo.trim(), payload.enunciado.trim(),
             payload.ModalidadMuestra, payload.detalleModalidadMuestra.trim()
           ]);

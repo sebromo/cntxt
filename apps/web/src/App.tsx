@@ -1,15 +1,17 @@
 import { createContext, useContext, useEffect, useId, useRef, useState, type Dispatch, type ReactNode, type SetStateAction } from "react";
 import type { CatalogItem, Catalogos, ContextoResponse, Curriculo, CursoIntegracion, Estudiante, Grupo, Ira, ProyectoBorradorResumen, ProyectoEquipo, ProyectoPayload } from "@cntxt/shared";
 import { api, ApiClientError } from "./api";
-import { signInWithGoogle } from "./auth";
+import { authClient } from "./auth";
 import { FORM_HELP } from "./formHelp";
+import { AdminPanel } from "./AdminPanel";
 
 const blankTeam = (number: number): ProyectoEquipo => ({ numeroProyecto: number, titulo: "", contexto: [], esPia: false, integraciones: [], estudiantes: [] });
 
 const DropdownContext = createContext<{ openId: string | null; setOpenId: Dispatch<SetStateAction<string | null>> } | null>(null);
 
 export function App() {
-  const [token, setToken] = useState(() => sessionStorage.getItem("cntxt_id_token") ?? "");
+  const { data: session, isPending: authPending } = authClient.useSession();
+  const authenticated = Boolean(session?.user);
   const [context, setContext] = useState<ContextoResponse | null>(null);
   const [catalogs, setCatalogs] = useState<Catalogos | null>(null);
   const [group, setGroup] = useState<Grupo | null>(null);
@@ -20,30 +22,34 @@ export function App() {
   const [draftVersion, setDraftVersion] = useState<number | null>(null);
   const [drafts, setDrafts] = useState<ProyectoBorradorResumen[]>([]);
   const [draftsLoading, setDraftsLoading] = useState(false);
+  const [isAdmin, setIsAdmin] = useState(false);
+  const [adminOpen, setAdminOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
 
   useEffect(() => {
-    if (!token) return;
+    if (!authenticated) return;
+    setIsAdmin(false);
+    void api.adminAccess().then(({ isAdmin: allowed }) => setIsAdmin(allowed)).catch(() => setIsAdmin(false));
     setBusy(true);
-    Promise.all([api.context(token), api.catalogs(token)])
+    Promise.all([api.context(), api.catalogs()])
       .then(([loadedContext, loadedCatalogs]) => { setContext(loadedContext); setCatalogs(loadedCatalogs); })
       .catch((reason: unknown) => setError(reason instanceof Error ? reason.message : "No fue posible cargar el contexto."))
       .finally(() => setBusy(false));
     setDraftsLoading(true);
-    api.drafts(token)
+    api.drafts()
       .then(setDrafts)
       .catch((reason: unknown) => setError(reason instanceof Error ? reason.message : "No fue posible cargar los borradores."))
       .finally(() => setDraftsLoading(false));
-  }, [token]);
+  }, [authenticated]);
 
   const chooseGroup = async (selected: Grupo) => {
-    if (!token || !catalogs) return;
+    if (!authenticated || !catalogs) return;
     setGroup(selected); setStudents([]); setCurriculum(null); setDraftVersion(null); setBusy(true); setError(""); setMessage("");
     try {
       const [studentsResult, curriculumResult, projectResult] = await Promise.allSettled([
-        api.students(token, selected.idGrupo), api.curriculum(token, selected.codigoCurso), api.project(token, selected.idGrupo)
+        api.students(selected.idGrupo), api.curriculum(selected.codigoCurso), api.project(selected.idGrupo)
       ]);
       if (studentsResult.status === "fulfilled") setStudents(studentsResult.value.estudiantes);
       if (curriculumResult.status === "fulfilled") setCurriculum(curriculumResult.value);
@@ -69,10 +75,10 @@ export function App() {
   };
 
   const save = async () => {
-    if (!token) return;
+    if (!authenticated) return;
     setBusy(true); setError(""); setMessage("");
     try {
-      const saved = await api.saveProject(token, project);
+      const saved = await api.saveProject(project);
       setProject((current) => ({ ...current, expectedVersion: saved.version }));
       setExistingProject(true); setDraftVersion(null);
       setDrafts((current) => current.filter((draft) => draft.idGrupo !== project.idGrupo));
@@ -84,10 +90,10 @@ export function App() {
   };
 
   const saveDraft = async () => {
-    if (!token || !group) return;
+    if (!authenticated || !group) return;
     setBusy(true); setError(""); setMessage("");
     try {
-      const saved = await api.saveDraft(token, project, draftVersion ?? undefined);
+      const saved = await api.saveDraft(project, draftVersion ?? undefined);
       const payload = {
         ...saved.payload,
         ...(project.expectedVersion === undefined ? {} : { expectedVersion: project.expectedVersion })
@@ -105,45 +111,75 @@ export function App() {
     } finally { setBusy(false); }
   };
 
-  if (!token) return <Login onLogin={(value) => { sessionStorage.setItem("cntxt_id_token", value); setToken(value); }} error={error} />;
-  if (!context || !catalogs) return <Shell><Loading text={busy ? "Cargando contexto institucional..." : "Sin contexto"} error={error} onLogout={() => logout(setToken)} /></Shell>;
+  if (authPending) return <Shell><div className="loading"><span className="eyebrow">CNTXT</span><h2>Verificando sesión...</h2></div></Shell>;
+  if (!authenticated) return <Login error={error} />;
+  if (isAdmin && (!context || !catalogs)) return <Shell>
+    <header className="topbar"><div><span className="eyebrow">CNTXT / REGISTRO ACADÉMICO</span><h1>Administración académica</h1></div><button className="button subtle" onClick={logout}>Cerrar sesión</button></header>
+    <AdminPanel />
+  </Shell>;
+  if (!context || !catalogs) return <Shell><Loading text={busy ? "Cargando contexto institucional..." : "Sin contexto"} error={error} onLogout={logout} /></Shell>;
 
   return <Shell>
-    <header className="topbar"><div><span className="eyebrow">CNTXT / REGISTRO ACADÉMICO</span><h1>Proyectos de aula</h1></div><button className="button subtle" onClick={() => logout(setToken)}>Cerrar sesión</button></header>
+    <header className="topbar"><div><span className="eyebrow">CNTXT / REGISTRO ACADÉMICO</span><h1>Proyectos de aula</h1></div><div className="topbar-actions">{isAdmin && <button className="button subtle" onClick={() => setAdminOpen(!adminOpen)}>{adminOpen ? "Volver a proyectos" : "Administración"}</button>}<button className="button subtle" onClick={logout}>Cerrar sesión</button></div></header>
+    {adminOpen ? <AdminPanel onClose={() => setAdminOpen(false)} /> : <>
     <section className="identity"><div><span className="label">Docente</span><strong>{context.docente.nombreDocente} {context.docente.apellidoDocente}</strong></div><div><span className="label">Cuenta</span><strong>{context.docente.emailDocenteInstitucional}</strong></div></section>
     <main className="workspace">
       <aside className="group-list"><div className="section-heading"><span className="eyebrow">MIS GRUPOS</span><span className="count">{context.grupos.length}</span></div>{context.grupos.map((item) => <button key={item.idGrupo} className={`group-card ${group?.idGrupo === item.idGrupo ? "selected" : ""}`} onClick={() => void chooseGroup(item)}><span>{item.codigoCurso}</span><strong>{item.nombreCurso || "Curso sin nombre"}</strong><small>Grupo {item.numeroGrupo}</small>{drafts.some((draft) => draft.idGrupo === item.idGrupo) && <small className="draft-badge">Borrador guardado</small>}</button>)}</aside>
       <section className="editor">{!group
         ? <EmptyState drafts={drafts} groups={context.grupos} loading={draftsLoading} message={message} error={error} onOpenDraft={(selected) => void chooseGroup(selected)} />
-        : <ProjectEditorWithFeatures project={project} setProject={setProject} group={group} students={students} catalogs={catalogs} curriculum={curriculum} existing={existingProject} isDraft={draftVersion !== null} busy={busy} message={message} error={error} token={token} onSave={() => void save()} onSaveDraft={() => void saveDraft()} />}
+        : <ProjectEditorWithFeatures project={project} setProject={setProject} group={group} students={students} catalogs={catalogs} curriculum={curriculum} existing={existingProject} isDraft={draftVersion !== null} busy={busy} message={message} error={error} onSave={() => void save()} onSaveDraft={() => void saveDraft()} />}
       </section>
     </main>
+    </>}
   </Shell>;
 }
 
 const emptyPayload = (idGrupo: string): ProyectoPayload => ({ idGrupo, autorizacionDatos: false, titulo: "", enunciado: "", listaIras: [], listaEvidenciasProducto: [], listaEvidenciasDesempeno: [], ModalidadMuestra: "", detalleModalidadMuestra: "", listaLineasInvest: [], listaAgendaCteiEx: [], listaProyectos: [blankTeam(1)] });
 const toPayload = (project: { idProyectoAula: string; version: number; idGrupo: string; titulo: string; enunciado: string; autorizacionDatos: boolean; listaIras: string[]; listaEvidenciasProducto: string[]; listaEvidenciasDesempeno: string[]; ModalidadMuestra: string; detalleModalidadMuestra: string; listaLineasInvest: string[]; listaAgendaCteiEx: string[]; listaProyectos: ProyectoEquipo[] }): ProyectoPayload => ({ ...project, expectedVersion: project.version });
-const logout = (setToken: (value: string) => void) => { sessionStorage.removeItem("cntxt_id_token"); setToken(""); };
+const logout = () => { void authClient.signOut(); };
 
-function Login({ onLogin, error }: { onLogin: (token: string) => void; error: string }) {
+function Login({ error }: { error: string }) {
   const [busy, setBusy] = useState(false);
   const [localError, setLocalError] = useState("");
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const authMode = import.meta.env.VITE_AUTH_MODE ?? "password";
+  const passwordLoginEnabled = authMode === "password" || authMode === "both";
+  const googleLoginEnabled = authMode === "google" || authMode === "both";
   return <main className="login">
     <section className="login-panel" aria-labelledby="login-title">
       <span className="eyebrow">CNTXT / PASCUAL BRAVO</span>
       <h1 id="login-title">Registra el contexto de tu curso.</h1>
       <p className="login-intro">Una única vista para conectar currículo, matrícula y proyecto de aula.</p>
       <div className="login-actions">
-        <button className="button primary" disabled={busy} onClick={() => {
+        {passwordLoginEnabled && <form className="login-form" onSubmit={(event) => {
+          event.preventDefault();
           setBusy(true);
           setLocalError("");
-          void signInWithGoogle()
-            .then(onLogin)
+          void authClient.signIn.email({ email, password, callbackURL: window.location.origin })
+            .then(({ error: signInError }) => { if (signInError) setLocalError(signInError.message ?? "No fue posible iniciar sesión."); })
             .catch((reason: unknown) => setLocalError(reason instanceof Error ? reason.message : "No fue posible iniciar sesión."))
             .finally(() => setBusy(false));
-        }}>{busy ? "Abriendo Google..." : "Ingresar con cuenta institucional"}</button>
+        }}>
+          <label className="field-label">Correo institucional
+            <input type="email" autoComplete="username" required value={email} onChange={(event) => setEmail(event.target.value)} placeholder="nombre@pascualbravo.edu.co" />
+          </label>
+          <label className="field-label">Contraseña
+            <input type="password" autoComplete="current-password" required value={password} onChange={(event) => setPassword(event.target.value)} />
+          </label>
+          <button className="button primary" type="submit" disabled={busy}>{busy ? "Ingresando..." : "Ingresar con correo y contraseña"}</button>
+        </form>}
+        {passwordLoginEnabled && googleLoginEnabled && <div className="login-divider">o</div>}
+        {googleLoginEnabled && <button className="button subtle" disabled={busy} onClick={() => {
+          setBusy(true);
+          setLocalError("");
+          void authClient.signIn.social({ provider: "google", callbackURL: window.location.origin })
+            .then(({ error: signInError }) => { if (signInError) setLocalError(signInError.message ?? "No fue posible iniciar sesión."); })
+            .catch((reason: unknown) => setLocalError(reason instanceof Error ? reason.message : "No fue posible iniciar sesión."))
+            .finally(() => setBusy(false));
+        }}>{busy ? "Abriendo Google..." : "Continuar con Google institucional"}</button>}
         {(error || localError) && <div className="alert error" role="alert">{error || localError}</div>}
-        <small>Solo cuentas institucionales verificadas.</small>
+        <small>La cuenta debe usar el dominio institucional pascualbravo.edu.co.</small>
       </div>
     </section>
   </main>;
@@ -174,7 +210,7 @@ function EmptyState({ drafts, groups, loading, message, error, onOpenDraft }: { 
   </div>;
 }
 
-function ProjectEditorV2({ project, setProject, group, students, catalogs, curriculum, existing, isDraft, busy, message, error, token, onSave, onSaveDraft }: { project: ProyectoPayload; setProject: Dispatch<SetStateAction<ProyectoPayload>>; group: Grupo; students: Estudiante[]; catalogs: Catalogos; curriculum: Curriculo | null; existing: boolean; isDraft: boolean; busy: boolean; message: string; error: string; token: string; onSave: () => void; onSaveDraft: () => void }) {
+function ProjectEditorV2({ project, setProject, group, students, catalogs, curriculum, existing, isDraft, busy, message, error, onSave, onSaveDraft }: { project: ProyectoPayload; setProject: Dispatch<SetStateAction<ProyectoPayload>>; group: Grupo; students: Estudiante[]; catalogs: Catalogos; curriculum: Curriculo | null; existing: boolean; isDraft: boolean; busy: boolean; message: string; error: string; onSave: () => void; onSaveDraft: () => void }) {
   const update = <K extends keyof ProyectoPayload>(key: K, value: ProyectoPayload[K]) => setProject((current) => ({ ...current, [key]: value }));
   const updateTeam = (index: number, patch: Partial<ProyectoEquipo>) => setProject((current) => ({ ...current, listaProyectos: current.listaProyectos.map((team, teamIndex) => teamIndex === index ? { ...team, ...patch } : team) }));
   const options = students.map((student) => ({ id: student.identificacion, label: `${student.nombres} ${student.apellidos}`.trim() || student.identificacion })).filter((student) => student.id);
@@ -195,7 +231,7 @@ function ProjectEditorV2({ project, setProject, group, students, catalogs, curri
     <section className="legacy-card">
       <h3 className="legacy-card-header">Asignación de equipos de estudiantes</h3>
       <div className="legacy-card-body"><p className="helper-copy">Registre los integrantes de cada equipo de estudiantes según como usted haya establecido la división de su curso. Deberá registrar un equipo por cada grupo de estudiantes, independientemente de que todos hagan el mismo proyecto o no.</p>
-        {project.listaProyectos.map((team, index) => <div className="team" key={team.numeroProyecto}><div className="team-title"><span>Integrantes del equipo {team.numeroProyecto} <HelpButton helpId="integrantesEquipo" text="Seleccione los estudiantes que realmente conforman este equipo de trabajo." /></span><button type="button" className="button danger" onClick={() => update("listaProyectos", project.listaProyectos.filter((_, teamIndex) => teamIndex !== index))}>Eliminar proyecto</button></div><StudentSelector options={options} teams={project.listaProyectos} teamIndex={index} onChange={(value) => updateTeam(index, { estudiantes: value })} /><Field label="Título del proyecto del equipo" helpId="tituloProyectoEquipo"><input value={team.titulo} onChange={(event) => updateTeam(index, { titulo: event.target.value })} placeholder="Ej: Diseño de una máquina trituradora" /></Field><CatalogChecks label="Ámbito de contextualización / articulación" helpId="contextoProyecto" values={team.contexto} options={catalogs.ContextoProyectos} onChange={(value) => updateTeam(index, { contexto: value })} /><Field label="¿Es un Proyecto de Aula (PA) o un Proyecto Integrador de Aula (PIA)?" helpId="tipoProyecto"><select value={team.esPia ? "PIA" : "PA"} onChange={(event) => updateTeam(index, { esPia: event.target.value === "PIA", integraciones: event.target.value === "PIA" ? team.integraciones : [] })}><option value="">Seleccionar tipo de proyecto</option><option value="PA">PA</option><option value="PIA">PIA</option></select></Field>{team.esPia && <PiaSelector token={token} selected={team.integraciones} onChange={(value) => updateTeam(index, { integraciones: value })} />}</div>)}
+        {project.listaProyectos.map((team, index) => <div className="team" key={team.numeroProyecto}><div className="team-title"><span>Integrantes del equipo {team.numeroProyecto} <HelpButton helpId="integrantesEquipo" text="Seleccione los estudiantes que realmente conforman este equipo de trabajo." /></span><button type="button" className="button danger" onClick={() => update("listaProyectos", project.listaProyectos.filter((_, teamIndex) => teamIndex !== index))}>Eliminar proyecto</button></div><StudentSelector options={options} teams={project.listaProyectos} teamIndex={index} onChange={(value) => updateTeam(index, { estudiantes: value })} /><Field label="Título del proyecto del equipo" helpId="tituloProyectoEquipo"><input value={team.titulo} onChange={(event) => updateTeam(index, { titulo: event.target.value })} placeholder="Ej: Diseño de una máquina trituradora" /></Field><CatalogChecks label="Ámbito de contextualización / articulación" helpId="contextoProyecto" values={team.contexto} options={catalogs.ContextoProyectos} onChange={(value) => updateTeam(index, { contexto: value })} /><Field label="¿Es un Proyecto de Aula (PA) o un Proyecto Integrador de Aula (PIA)?" helpId="tipoProyecto"><select value={team.esPia ? "PIA" : "PA"} onChange={(event) => updateTeam(index, { esPia: event.target.value === "PIA", integraciones: event.target.value === "PIA" ? team.integraciones : [] })}><option value="">Seleccionar tipo de proyecto</option><option value="PA">PA</option><option value="PIA">PIA</option></select></Field>{team.esPia && <PiaSelector selected={team.integraciones} onChange={(value) => updateTeam(index, { integraciones: value })} />}</div>)}
         <button type="button" className="button success-button" onClick={() => update("listaProyectos", [...project.listaProyectos, blankTeam(project.listaProyectos.length + 1)])}>+ Agregar equipo de estudiantes</button>
       </div>
     </section>
@@ -214,9 +250,9 @@ function StudentSelector({ options, teams, teamIndex, onChange }: { options: Arr
   return <MultiSelectDropdown label="Integrantes del equipo" options={options} values={[...selected]} disabledValues={[...assignedElsewhere]} onChange={(value) => { const next = new Set(value); onChange([...next].map((identificacion) => ({ identificacion, equipoNumero: teams[teamIndex]?.numeroProyecto ?? teamIndex + 1 }))); }} emptyText="No hay estudiantes disponibles." />;
 }
 
-function ProjectEditorWithFeatures({ project, setProject, group, students, catalogs, curriculum, existing, isDraft, busy, message, error, token, onSave, onSaveDraft }: { project: ProyectoPayload; setProject: Dispatch<SetStateAction<ProyectoPayload>>; group: Grupo; students: Estudiante[]; catalogs: Catalogos; curriculum: Curriculo | null; existing: boolean; isDraft: boolean; busy: boolean; message: string; error: string; token: string; onSave: () => void; onSaveDraft: () => void }) {
+function ProjectEditorWithFeatures({ project, setProject, group, students, catalogs, curriculum, existing, isDraft, busy, message, error, onSave, onSaveDraft }: { project: ProyectoPayload; setProject: Dispatch<SetStateAction<ProyectoPayload>>; group: Grupo; students: Estudiante[]; catalogs: Catalogos; curriculum: Curriculo | null; existing: boolean; isDraft: boolean; busy: boolean; message: string; error: string; onSave: () => void; onSaveDraft: () => void }) {
   const [openId, setOpenId] = useState<string | null>(null);
-  return <DropdownContext.Provider value={{ openId, setOpenId }}><ProjectEditorV2 project={project} setProject={setProject} group={group} students={students} catalogs={catalogs} curriculum={curriculum} existing={existing} isDraft={isDraft} busy={busy} message={message} error={error} token={token} onSave={onSave} onSaveDraft={onSaveDraft} /></DropdownContext.Provider>;
+  return <DropdownContext.Provider value={{ openId, setOpenId }}><ProjectEditorV2 project={project} setProject={setProject} group={group} students={students} catalogs={catalogs} curriculum={curriculum} existing={existing} isDraft={isDraft} busy={busy} message={message} error={error} onSave={onSave} onSaveDraft={onSaveDraft} /></DropdownContext.Provider>;
 }
 
 function IraSelector({ curriculum, values, onChange }: { curriculum: Curriculo | null; values: string[]; onChange: (value: string[]) => void }) {
@@ -233,12 +269,12 @@ function IraSelector({ curriculum, values, onChange }: { curriculum: Curriculo |
   return <fieldset className="checks ira-section"><legend>Indicadores de Resultado de Aprendizaje (IRA) <HelpButton helpId="resultadosAprendizaje" text="Seleccione los indicadores asociados al proyecto. Si el currículo no tiene IRA disponibles, puede registrarlos manualmente." /></legend>{options.length ? <MultiSelectDropdown label="Seleccionar resultados de aprendizaje" options={options} values={values.filter((value) => options.some((option) => option.id === value))} onChange={(next) => onChange([...next, ...manualValues])} /> : <div className="ira-empty-alert"><strong>⚠️ No hay resultados de aprendizaje disponibles para este curso.</strong><small>Puede registrar manualmente los resultados de aprendizaje asociados al proyecto.</small></div>}{!options.length && <div className="manual-ira"><input value={manual} onChange={(event) => setManual(event.target.value)} placeholder="Escriba el resultado de aprendizaje" /><button type="button" className="button subtle" onClick={addManual}>+ Agregar</button></div>}{manualValues.map((value) => <span className="manual-chip" key={value}>{value}<button type="button" onClick={() => onChange(values.filter((item) => item !== value))} aria-label={`Eliminar IRA ${value}`}>×</button></span>)}</fieldset>;
 }
 
-function PiaSelector({ token, selected, onChange }: { token: string; selected: ProyectoEquipo["integraciones"]; onChange: (value: ProyectoEquipo["integraciones"]) => void }) {
+function PiaSelector({ selected, onChange }: { selected: ProyectoEquipo["integraciones"]; onChange: (value: ProyectoEquipo["integraciones"]) => void }) {
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<CursoIntegracion[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const search = async () => { if (query.trim().length < 2) return; setBusy(true); setError(""); try { setResults((await api.searchCourses(token, query)).cursos); } catch (reason) { setError(reason instanceof Error ? reason.message : "No fue posible buscar cursos."); } finally { setBusy(false); } };
+  const search = async () => { if (query.trim().length < 2) return; setBusy(true); setError(""); try { setResults((await api.searchCourses(query)).cursos); } catch (reason) { setError(reason instanceof Error ? reason.message : "No fue posible buscar cursos."); } finally { setBusy(false); } };
   const toggle = (course: CursoIntegracion, checked: boolean) => { const integration = { idGrupo: course.idGrupo, nombreCurso: course.nombreCurso, nombreDocente: course.nombreDocente, apellidoDocente: course.apellidoDocente }; onChange(checked ? [...selected, integration] : selected.filter((item) => item.idGrupo !== course.idGrupo)); };
   return <fieldset className="checks"><legend>Integración PIA <HelpButton helpId="integracionProyecto" text="Busque y seleccione el curso o estrategia institucional con el que el proyecto se articula." /></legend><div className="field-grid"><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Código o curso" /><button type="button" className="button subtle" disabled={busy} onClick={() => void search()}>{busy ? "Buscando..." : "Buscar curso"}</button></div>{error && <small className="alert error">{error}</small>}{results.map((course) => <label key={course.idGrupo}><input type="checkbox" checked={selected.some((item) => item.idGrupo === course.idGrupo)} onChange={(event) => toggle(course, event.target.checked)} /> {course.codigoCursoFuncional} · {course.nombreCurso} · Grupo {course.numeroGrupo} · {course.nombreDocente} {course.apellidoDocente}</label>)}{selected.map((course) => <small key={course.idGrupo}>Seleccionado: {course.nombreCurso} ({course.idGrupo})</small>)}</fieldset>;
 }

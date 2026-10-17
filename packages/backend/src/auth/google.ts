@@ -1,6 +1,6 @@
 import { createRemoteJWKSet, jwtVerify, type JWTPayload } from "jose";
 import type { AuthUser } from "@cntxt/shared";
-import type { Env } from "../env";
+import type { BackendEnv } from "../env";
 import { HttpError } from "../errors";
 
 const GOOGLE_ISSUERS = ["https://accounts.google.com", "accounts.google.com"];
@@ -13,7 +13,7 @@ interface GoogleClaims extends JWTPayload {
   picture?: string;
 }
 
-export const authenticateRequest = async (request: Request, env: Env): Promise<AuthUser> => {
+export const authenticateRequest = async (request: Request, env: BackendEnv): Promise<AuthUser> => {
   const authorization = request.headers.get("authorization");
   if (!authorization?.startsWith("Bearer ")) {
     throw new HttpError(401, "AUTH_REQUIRED", "Se requiere un token de identidad.");

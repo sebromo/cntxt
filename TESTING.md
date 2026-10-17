@@ -5,6 +5,7 @@
 Run the following commands from the repository root:
 
 ```bash
+npm run db:migrate-auth -w @cntxt/api
 npm run typecheck
 npm test
 npm run build
@@ -20,63 +21,84 @@ Current automated tests use synthetic data. Coverage includes:
 - Repeated IRA labels under different ERA parents.
 - Rejection of contradictory source records.
 - Expected constraints in versioned database migrations.
+- Identity-link authorization and denial of email-only access.
+- CSV header/delimiter parsing, staged import validation, transactional application, idempotence, preview fingerprints, local overrides, and explicit enrollment cancellation.
 
-Passing these tests does not establish that the deployed Worker, PostgreSQL schema, institutional data synchronization, or authentication flow is working correctly.
+Passing these tests does not establish that a deployed Node API, PostgreSQL schema, institutional data synchronization, or authentication flow is working correctly. The optional Worker adapter requires separate compatibility validation if it remains deployed.
 
 ## PostgreSQL Integration Testing
 
-The application uses PostgreSQL through Cloudflare Hyperdrive. CNTXT stores its data in the `cntxt` schema.
+The Node API uses PostgreSQL through `DATABASE_URL` with the restricted runtime role. Migration setup uses `MIGRATION_DATABASE_URL` with the dedicated schema owner. The optional Worker adapter maps Hyperdrive to the same backend contract. CNTXT stores its data in the `cntxt` schema.
 
 The development database contains imported institutional data, including catalogs, groups, students, enrollments, and curricula. These records are not substitutes for isolated test fixtures.
 
-The following integration tests require coverage against an isolated PostgreSQL test environment:
+The opt-in academic import integration suite uses `CNTXT_IMPORT_TEST_DATABASE_URL`. It requires a dedicated PostgreSQL database with `test` in its name and rejects URLs matching `DATABASE_URL` or `AUTH_TEST_DATABASE_URL`. It applies migrations and uses only synthetic, test-prefixed identifiers. Example:
+
+```bash
+export CNTXT_IMPORT_TEST_DATABASE_URL=postgres://localhost:5432/cntxt_import_test
+npx vitest run packages/backend/tests/academic-imports.test.ts
+```
+
+The following integration tests should use an isolated PostgreSQL test environment:
 
 - **Migrations:** verify migration ordering, checksums, schema changes, and behavior when migrations are reapplied.
 - **Repositories:** test reads, writes, foreign keys, uniqueness constraints, and expected behavior when referenced records are missing.
 - **Project persistence:** verify transactional saves, rollback on failure, and concurrent-update detection using project versions.
 - **Domain validation:** test enrollments, teams, catalogs, IRAs, and integrations.
 - **Authorization:** verify that a teacher can access permitted groups but cannot access groups assigned to other teachers.
-- **Synchronization:** test Google Sheets-to-PostgreSQL writes, rollback on failure, repeated execution, and recovery after transient errors.
+- **Academic import:** the opt-in suite verifies transactional application, repeated-import idempotence, explicit cancellation, absent-enrollment retention, local corrections, stale-preview rejection, and teacher-assignment conflicts.
 
 Database integration tests should use a dedicated test database or isolated schema with synthetic fixtures. They must not modify institutional records or production data.
 
-## Synchronization Testing
+## Institutional CSV Testing
 
-The scheduled synchronization imports institutional catalogs, groups, enrollment data, and curricula from Google Sheets into PostgreSQL.
+The admin CSV workflow imports only the exact 27-column institutional academic contract. Sheets synchronization is not scheduled; its protected manual seed action is migration-only.
 
 A successful `/health` response confirms database connectivity but does not establish that synchronization works.
 
-Synchronization tests should verify:
+Import tests should verify:
 
 1. Source spreadsheet headers and required columns are validated.
-2. Catalog, group, enrollment, and curriculum records are mapped to the correct database columns.
-3. Institutional teacher emails are sourced exclusively from `EmailInstitucionalDocente`.
-4. Duplicate and contradictory records are handled according to the import rules.
-5. Writes are transactional, with rollback when an operation fails.
-6. Repeated synchronization does not create duplicate records or corrupt existing relationships.
-7. Records absent from the source are deactivated rather than deleted.
-8. Successful runs produce an explicit completion log, and failures expose enough diagnostic information to identify the cause without logging personal data.
+2. `Identificacion`/`IdentificacionDocente` remain text; course code uses the alias prefix only when ` - ` is present and otherwise falls back to `CodigoInterno`.
+3. Only `matriculada` and `cancelada` are accepted; absence from a later file does not cancel or delete an enrollment.
+4. Contradictory enrollment, group, course, or teacher rows are invalidated and cannot be applied.
+5. Staging and preview do not write academic entities; confirmation is transactional and rejects stale fingerprints.
+6. Repeated imports are idempotent, and local corrections remain effective while incoming differences appear in preview.
+7. Synthetic performance coverage can be enabled with `CNTXT_IMPORT_BENCHMARK=1`; it must run only against an isolated `CNTXT_IMPORT_TEST_DATABASE_URL` and may need extended Vitest timeouts.
 
-The deployed synchronization has previously failed because the code referenced `catalog_items.name`, while the database contains `catalog_items.catalog_item_name`. This is a known schema-compatibility failure that must be covered by synchronization integration tests.
-
-Migration 006 also renamed the institutional teacher email fields and cleared legacy email values. Tests must verify that synchronization correctly populates `teachers.teacher_email_institutional` and `academic_groups.teacher_email_institutional_snapshot`.
+The application does not run an automatic Sheets writer. Do not use the manual migration seed route as a recurring production synchronization job.
 
 ## Authentication and Authorization Testing
 
-Authentication uses Google identity tokens. API routes validate the token, require a verified email, and restrict access to the institutional domain.
+The Node API uses Better Auth Google redirect OAuth and PostgreSQL-backed sessions. The retained Worker continues to accept Google identity tokens during transition.
 
 Tests should cover:
 
-- Valid institutional identities.
-- Invalid, expired, or incorrectly signed tokens.
-- Unverified email addresses.
-- Accounts outside the permitted institutional domain.
-- Requests without authentication.
-- Access to groups owned by the authenticated teacher.
+- Verified institutional identities and rejection of unverified addresses or domain lookalikes.
+- Session persistence, expiry, and sign-out revocation.
+- Better Auth cookie requests with credentials and requests without a valid session.
+- Invalid, expired, or incorrectly signed Bearer tokens on the retained Worker.
+- Access to groups only after an explicit Better Auth user/provider identity link exists.
+- An institutional email match with no identity link is denied.
 - Attempts to access another teacher's groups or projects.
-- Authorization behavior when a group has no valid teacher assignment or its institutional email cannot be resolved.
+- Authorization behavior when a group has no valid teacher assignment or its local assignment override is removed.
 
-OAuth integration tests require a configured Google client and an authorized frontend origin. If an external provider is unavailable, report that limitation separately from local test results.
+Local PostgreSQL validation has exercised session persistence, expiry, and revocation. End-to-end Google OAuth still requires a configured client secret and the authorized callback URI `http://localhost:3000/api/auth/callback/google` (or the corresponding deployed API URL). If the external provider is unavailable, report that limitation separately from local test results.
+
+The Express/PostgreSQL integration test is opt-in. A DBA must create an isolated PostgreSQL database named with a `test` suffix (for example, `cntxt_test`), owned by the migrator role, and grant the runtime role the same DML/default privileges used in CNTXT. Configure `AUTH_TEST_MIGRATION_DATABASE_URL` and `AUTH_TEST_DATABASE_URL` for the same test database using different roles; both must remain separate from `DATABASE_URL`. Fixture setup applies the app and Better Auth schemas using the migrator URL, then API tests connect with the runtime URL:
+
+```bash
+export AUTH_TEST_MIGRATION_DATABASE_URL=postgres://cntxt_migrator:MIGRATOR_HEX_PASSWORD@localhost:5432/cntxt_test
+export AUTH_TEST_DATABASE_URL=postgres://cntxt_app:APP_HEX_PASSWORD@localhost:5432/cntxt_test
+npm run db:setup-test -w @cntxt/api
+npm run test -w @cntxt/api
+```
+
+Use separate strong passwords (hex is URL-safe). The setup command does not create a database or require `CREATEDB`; the DBA provisions the test database and role grants. The integration test uses synthetic fixtures and covers Better Auth email sign-in with public sign-up disabled, session persistence/expiry/revocation, teacher-scoped groups/projects, and shared curriculum/integration-course reads through the runtime role. The regular test command skips the database suite when `AUTH_TEST_DATABASE_URL` is unset. Never point either test URL at production or the imported development database.
+
+Test fixtures use `AUTH_TEST_PERIOD_ID` and `AUTH_TEST_OPERATIONAL_PERIOD_ID` when set; otherwise both default to `CNTXT-TEST-2026`, independent of institutional period variables in `.env`.
+
+For manual password-login testing, provision credentials with `auth:provision`; then an administrator must explicitly link the verified Better Auth account to the academic teacher record. Do not infer or create teacher links from email equality. Bootstrap admin access with the documented `admin:access` CLI and a verified user ID.
 
 ## Manual Testing: Project Drafts
 
@@ -124,7 +146,9 @@ A complete test report should distinguish among:
 - **Static validation:** TypeScript checks and build results.
 - **Database integration tests:** actual PostgreSQL behavior.
 - **External integration tests:** Google OAuth and Sheets access.
-- **Deployment checks:** Worker configuration and runtime behavior.
+- **Deployment checks:** Node API, PostgreSQL, web proxy, and optional Worker adapter runtime behavior.
 - **Manual acceptance tests:** user workflows, including drafts and project submission.
 
 Passing local tests alone does not establish that a deployed environment is healthy. Deployment verification must also confirm database schema compatibility, successful synchronization, correct institutional email data, and the expected authentication and authorization behavior.
+
+See `MIGRATION_STATUS.md` for the migration acceptance gates that remain unverified.

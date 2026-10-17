@@ -1,0 +1,76 @@
+services:
+  migrate:
+    image: cntxt-app:local
+    build: .
+    command: ["sh", "-c", "node apps/api/dist/migrate.js && node apps/api/dist/migrate-auth.js"]
+    environment:
+      NODE_ENV: production
+      MIGRATION_DATABASE_URL: ${MIGRATION_DATABASE_URL:?Set MIGRATION_DATABASE_URL in .env}
+      CNTXT_APP_USER: ${CNTXT_APP_USER:-cntxt_app}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    restart: "no"
+
+  api:
+    image: cntxt-app:local
+    build: .
+    environment:
+      NODE_ENV: production
+      AUTH_MODE: ${AUTH_MODE:-password}
+      ENVIRONMENT: ${ENVIRONMENT:-development}
+      HOST: 0.0.0.0
+      PORT: 3000
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+      TRUST_PROXY: ${TRUST_PROXY:-loopback}
+      DATABASE_URL: ${DATABASE_URL:?Set DATABASE_URL in .env}
+      DATABASE_POOL_MAX: ${DATABASE_POOL_MAX:-10}
+      ALLOWED_ORIGIN: ${COMPOSE_PUBLIC_ORIGIN:-http://localhost:8080}
+      BETTER_AUTH_URL: ${COMPOSE_PUBLIC_ORIGIN:-http://localhost:8080}
+      BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET:?Set BETTER_AUTH_SECRET in .env}
+      GOOGLE_ALLOWED_DOMAIN: ${GOOGLE_ALLOWED_DOMAIN:?Set GOOGLE_ALLOWED_DOMAIN in .env}
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
+      GOOGLE_SERVICE_ACCOUNT_JSON: ${GOOGLE_SERVICE_ACCOUNT_JSON:-}
+      GOOGLE_SHEETS_INFO_ID: ${GOOGLE_SHEETS_INFO_ID:-}
+      GOOGLE_SHEETS_ENROLLMENTS_ID: ${GOOGLE_SHEETS_ENROLLMENTS_ID:-}
+      GOOGLE_SHEETS_ENROLLMENTS_TAB: ${GOOGLE_SHEETS_ENROLLMENTS_TAB:-Hoja1}
+      GOOGLE_SHEETS_CURRICULUM_IDS: ${GOOGLE_SHEETS_CURRICULUM_IDS:-}
+      PERIODO_MATRICULAS: ${PERIODO_MATRICULAS:-20262}
+      PERIODO_OPERATIVO: ${PERIODO_OPERATIVO:-20262}
+      ENABLE_SHEETS_SYNC: ${ENABLE_SHEETS_SYNC:-false}
+      SYNC_CRON: ${SYNC_CRON:-0 */6 * * *}
+      JSON_BODY_LIMIT: ${JSON_BODY_LIMIT:-1mb}
+    ports:
+      - "127.0.0.1:${PORT:-3000}:3000"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:' + (process.env.PORT || 3000) + '/health').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    restart: unless-stopped
+
+  web:
+    build:
+      context: .
+      dockerfile: Dockerfile.web
+      args:
+        VITE_API_BASE_URL: ${VITE_API_BASE_URL:-}
+        VITE_AUTH_MODE: ${VITE_AUTH_MODE:-${AUTH_MODE:-password}}
+    ports:
+      - "127.0.0.1:${WEB_PORT:-8080}:80"
+    depends_on:
+      api:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1/ || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 5s
+    restart: unless-stopped

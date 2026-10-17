@@ -5,7 +5,8 @@ import curriculumHierarchy from "./migrations/004_curriculum_hierarchy.sql";
 import explicitEntityColumnNames from "./migrations/005_explicit_entity_column_names.sql";
 import institutionalTeacherEmail from "./migrations/006_institutional_teacher_email.sql";
 import projectDrafts from "./migrations/007_project_drafts.sql";
-import type { Env } from "../env";
+import academicImports from "./migrations/008_academic_imports.sql";
+import type { BackendEnv } from "../env";
 import { withClient } from "./postgres";
 
 const migrations = [
@@ -15,7 +16,8 @@ const migrations = [
   { version: 4, name: "curriculum_hierarchy", sql: curriculumHierarchy },
   { version: 5, name: "explicit_entity_column_names", sql: explicitEntityColumnNames },
   { version: 6, name: "institutional_teacher_email", sql: institutionalTeacherEmail },
-  { version: 7, name: "project_drafts", sql: projectDrafts }
+  { version: 7, name: "project_drafts", sql: projectDrafts },
+  { version: 8, name: "academic_imports", sql: academicImports }
 ] as const;
 
 interface DatabaseInspection {
@@ -87,10 +89,10 @@ const inspectWithClient = async (client: import("pg").Client): Promise<DatabaseI
   };
 };
 
-export const inspectDatabase = async (env: Env): Promise<DatabaseInspection> =>
+export const inspectDatabase = async (env: BackendEnv): Promise<DatabaseInspection> =>
   withClient(env, inspectWithClient);
 
-export const applyMigrations = async (env: Env): Promise<number[]> =>
+export const applyMigrations = async (env: BackendEnv): Promise<number[]> =>
   withClient(env, async (client) => {
     await client.query("SELECT pg_advisory_lock(hashtext('cntxt-schema-migrations'))");
     try {
@@ -99,11 +101,11 @@ export const applyMigrations = async (env: Env): Promise<number[]> =>
         throw new Error("The cntxt schema already contains untracked objects; migrations were not applied.");
       }
       if (!state.cntxtSchemaExists && !state.databaseCreateAllowed) {
-        throw new Error("CNTXT_SCHEMA_PERMISSION_REQUIRED: a database administrator must create schema cntxt and grant USAGE, CREATE on it to app_user.");
+        throw new Error("CNTXT_MIGRATION_PERMISSION_REQUIRED: the migration role must be able to create schema cntxt in this database, typically by owning the database.");
       }
       const cntxtSchema = state.schemas.find((schema) => schema.name === "cntxt");
       if (state.cntxtSchemaExists && (!cntxtSchema?.usageAllowed || !cntxtSchema.createAllowed)) {
-        throw new Error("CNTXT_SCHEMA_PERMISSION_REQUIRED: a database administrator must grant USAGE, CREATE on schema cntxt to app_user.");
+        throw new Error("CNTXT_MIGRATION_PERMISSION_REQUIRED: the migration role needs USAGE and CREATE on schema cntxt.");
       }
 
       await client.query("CREATE SCHEMA IF NOT EXISTS cntxt");

@@ -10,6 +10,7 @@
   },
   "dependencies": {
     "@cntxt/shared": "*",
+    "better-auth": "^1.7.10",
     "react": "^19.0.0",
     "react-dom": "^19.0.0"
   },

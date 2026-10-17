@@ -28,8 +28,5 @@
       "binding": "HYPERDRIVE",
       "id": "f3483b17b86445d3b417a59abf38f3a6"
     }
-  ],
-  "triggers": {
-    "crons": ["*/10 * * * *"]
-  }
+  ]
 }

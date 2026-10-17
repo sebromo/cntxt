@@ -1,0 +1,10 @@
+**/.env
+**/.env.*
+**/*.local
+**/node_modules
+**/dist
+**/.wrangler
+**/*.pem
+**/*.key
+**/*service-account*.json
+.git

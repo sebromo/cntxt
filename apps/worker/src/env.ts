@@ -1,15 +1,5 @@
-export interface Env {
-  ALLOWED_ORIGIN: string;
-  GOOGLE_ALLOWED_DOMAIN: string;
-  GOOGLE_CLIENT_ID: string;
-  GOOGLE_SERVICE_ACCOUNT_JSON: string;
-  PERIODO_MATRICULAS: string;
-  PERIODO_OPERATIVO: string;
-  ENVIRONMENT: string;
-  GOOGLE_SHEETS_INFO_ID: string;
-  GOOGLE_SHEETS_ENROLLMENTS_ID: string;
-  GOOGLE_SHEETS_ENROLLMENTS_TAB: string;
-  GOOGLE_SHEETS_CURRICULUM_IDS: string;
-  HYPERDRIVE: Hyperdrive;
-  DATABASE_MIGRATION_TOKEN?: string;
+import type { BackendEnv } from "@cntxt/backend";
+
+export interface Env extends BackendEnv {
+  HYPERDRIVE?: { connectionString: string };
 }

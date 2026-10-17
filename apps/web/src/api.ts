@@ -1,7 +1,6 @@
 import type { Catalogos, ContextoResponse, Curriculo, CursoIntegracion, Estudiante, ProyectoAula, ProyectoBorrador, ProyectoBorradorResumen, ProyectoPayload, ProyectoResponse } from "@cntxt/shared";
 
-const defaultBaseUrl = import.meta.env.PROD ? "https://cntxt-api.romo1128.workers.dev" : "http://localhost:8787";
-const baseUrl = (import.meta.env.VITE_API_BASE_URL ?? defaultBaseUrl).replace(/\/$/, "");
+const baseUrl = (import.meta.env.VITE_API_BASE_URL ?? "").replace(/\/$/, "");
 
 export class ApiClientError extends Error {
   constructor(readonly status: number, readonly code: string, message: string) {
@@ -10,10 +9,12 @@ export class ApiClientError extends Error {
   }
 }
 
-const request = async <T>(path: string, token: string, init?: RequestInit): Promise<T> => {
+const request = async <T>(path: string, init?: RequestInit): Promise<T> => {
+  const isMultipart = typeof FormData !== "undefined" && init?.body instanceof FormData;
   const response = await fetch(`${baseUrl}${path}`, {
     ...init,
-    headers: { "content-type": "application/json", authorization: `Bearer ${token}`, ...(init?.headers ?? {}) }
+    credentials: "include",
+    headers: { ...(isMultipart ? {} : { "content-type": "application/json" }), ...(init?.headers ?? {}) }
   });
   const body = await response.json().catch(() => null) as { error?: { code?: string; message?: string } } & T;
   if (!response.ok) throw new ApiClientError(response.status, body?.error?.code ?? "HTTP_ERROR", body?.error?.message ?? "La solicitud no pudo completarse.");
@@ -21,15 +22,51 @@ const request = async <T>(path: string, token: string, init?: RequestInit): Prom
 };
 
 export const api = {
-  context: (token: string) => request<ContextoResponse>("/api/contexto", token),
-  catalogs: (token: string) => request<Catalogos>("/api/catalogos", token),
-  drafts: (token: string) => request<ProyectoBorradorResumen[]>("/api/proyectos/borradores", token),
-  students: (token: string, groupId: string) => request<{ estudiantes: Estudiante[] }>(`/api/grupos/${encodeURIComponent(groupId)}/estudiantes`, token),
-  curriculum: (token: string, code: string) => request<Curriculo>(`/api/curriculos/${encodeURIComponent(code)}`, token),
-  project: (token: string, groupId: string) => request<ProyectoResponse>(`/api/grupos/${encodeURIComponent(groupId)}/proyecto`, token),
-  searchCourses: (token: string, query: string) => request<{ cursos: CursoIntegracion[] }>(`/api/cursos/integracion?q=${encodeURIComponent(query)}`, token),
-  saveProject: (token: string, payload: ProyectoPayload) => request<{ status: string; idProyectoAula: string; actualizado: boolean; version: number }>(`/api/grupos/${encodeURIComponent(payload.idGrupo)}/proyecto`, token, { method: "PUT", body: JSON.stringify(payload) }),
-  saveDraft: (token: string, payload: ProyectoPayload, expectedDraftVersion?: number) => request<ProyectoBorrador>(`/api/grupos/${encodeURIComponent(payload.idGrupo)}/proyecto/borrador`, token, { method: "PUT", body: JSON.stringify({ payload, expectedDraftVersion }) })
+  context: () => request<ContextoResponse>("/api/contexto"),
+  catalogs: () => request<Catalogos>("/api/catalogos"),
+  drafts: () => request<ProyectoBorradorResumen[]>("/api/proyectos/borradores"),
+  students: (groupId: string) => request<{ estudiantes: Estudiante[] }>(`/api/grupos/${encodeURIComponent(groupId)}/estudiantes`),
+  curriculum: (code: string) => request<Curriculo>(`/api/curriculos/${encodeURIComponent(code)}`),
+  project: (groupId: string) => request<ProyectoResponse>(`/api/grupos/${encodeURIComponent(groupId)}/proyecto`),
+  searchCourses: (query: string) => request<{ cursos: CursoIntegracion[] }>(`/api/cursos/integracion?q=${encodeURIComponent(query)}`),
+  saveProject: (payload: ProyectoPayload) => request<{ status: string; idProyectoAula: string; actualizado: boolean; version: number }>(`/api/grupos/${encodeURIComponent(payload.idGrupo)}/proyecto`, { method: "PUT", body: JSON.stringify(payload) }),
+  saveDraft: (payload: ProyectoPayload, expectedDraftVersion?: number) => request<ProyectoBorrador>(`/api/grupos/${encodeURIComponent(payload.idGrupo)}/proyecto/borrador`, { method: "PUT", body: JSON.stringify({ payload, expectedDraftVersion }) }),
+  adminAccess: () => request<{ isAdmin: boolean }>("/api/admin/access"),
+  adminImports: () => request<AdminImport[]> ("/api/admin/imports"),
+  uploadAcademicImport: (file: File) => {
+    const body = new FormData();
+    body.set("file", file);
+    return request<AdminImport>("/api/admin/imports", { method: "POST", body });
+  },
+  adminImportRows: (id: string, kind: "errors" | "discrepancies", offset = 0) =>
+    request<{ total: number; rows: Array<Record<string, unknown>> }>(`/api/admin/imports/${encodeURIComponent(id)}/rows?kind=${kind}&offset=${offset}`),
+  refreshAcademicPreview: (id: string) => request<AdminImport>(`/api/admin/imports/${encodeURIComponent(id)}/preview`, { method: "POST" }),
+  applyAcademicImport: (id: string) => request<{ import: AdminImport; written: Record<string, number> }>(`/api/admin/imports/${encodeURIComponent(id)}/apply`, { method: "POST" }),
+  adminRecords: (entity: AdminEntity, query: string, period: string, offset = 0) =>
+    request<{ total: number; records: Array<Record<string, unknown>> }>(`/api/admin/records?entity=${entity}&q=${encodeURIComponent(query)}${period ? `&period=${encodeURIComponent(period)}` : ""}&offset=${offset}`),
+  writeAdminRecord: (entity: AdminEntity, key: Record<string, string>, fields: Record<string, string>, create: boolean) =>
+    request<{ saved: boolean }>("/api/admin/records", { method: create ? "POST" : "PUT", body: JSON.stringify({ entity, key, fields }) }),
+  removeAdminOverride: (entity: AdminEntity, key: Record<string, string>, field: string) =>
+    request<{ removed: boolean }>("/api/admin/overrides", { method: "DELETE", body: JSON.stringify({ entity, key, field }) }),
+  teacherLinks: () => request<{ teachers: Array<Record<string, unknown>>; identities: Array<Record<string, unknown>> }>("/api/admin/teacher-links"),
+  linkTeacher: (teacherId: string, authUserId: string) =>
+    request<{ linked: boolean }>("/api/admin/teacher-links", { method: "POST", body: JSON.stringify({ teacherId, authUserId }) }),
+  unlinkTeacher: (teacherId: string) =>
+    request<{ unlinked: boolean }>(`/api/admin/teacher-links/${encodeURIComponent(teacherId)}`, { method: "DELETE" }),
+  adminAudit: (offset = 0) => request<{ total: number; rows: Array<Record<string, unknown>> }>(`/api/admin/audit?offset=${offset}`)
 };
 
 export type { ProyectoAula };
+
+export type AdminEntity = "teacher" | "student" | "course" | "group" | "enrollment";
+export interface AdminImport {
+  importId: string;
+  period: string | null;
+  status: "parsing" | "ready" | "invalid" | "applied" | "failed";
+  uploadedAt: string;
+  appliedAt: string | null;
+  sourceRows: number;
+  errorRows: number;
+  summary: Record<string, unknown>;
+  failureReason: string | null;
+}

@@ -1,12 +1,13 @@
 # CNTXT — Business Rules
 
-This document describes the business rules implemented in the Cloudflare Worker and the intended behavior of the application. The rules should be verified against the current code and deployment before being treated as confirmed production behavior.
+This document describes the business rules implemented by the platform-neutral backend and intended behavior of the application. The optional Cloudflare Worker delegates to the same backend; deployed behavior must still be verified before treating these rules as confirmed production behavior.
 
 ## 1. Identity and Group Access
 
-- Only Google ID tokens with the configured audience, a verified email address, and the institutional domain `pascualbravo.edu.co` are accepted.
+- Node authenticates users through Better Auth sessions and enforces the institutional domain. When Google OAuth is enabled, the provider must return a verified institutional email. The optional Worker adapter accepts verified Google ID tokens during transition.
+- A teacher account must be explicitly linked by an administrator to an academic teacher ID. The link uses a Better Auth user ID and verified provider identity; email equality alone never grants group access.
 - Groups and enrollments are retrieved for the configured academic period.
-- Every student or project read/write operation must verify that the authenticated teacher is assigned to the relevant group.
+- Every student or project read/write operation must verify that the linked teacher is assigned to the relevant group. Local teacher/group corrections affect effective authorization while persisted foreign keys retain imported identifiers.
 - A teacher without assigned groups receives `NO_GROUPS`. The application must not fall back to a general, unrestricted query.
 
 ## 2. Classroom Projects
@@ -30,15 +31,16 @@ This document describes the business rules implemented in the Cloudflare Worker 
 - Saving a project and its related IRAs, catalog selections, teams, contexts, integrations, and team members must occur within a single database transaction.
 - Related teacher and course information is also stored as snapshots to preserve historical context when institutional records change.
 
-## 3. Institutional Data Sources and Synchronization
+## 3. Institutional Data Import
 
 ### Sources of truth
 
-- Google Sheets remains the source of catalog, enrollment, and curriculum data.
-- The canonical course name in `courses.name` comes exclusively from the `Asignatura` column of the enrollment spreadsheet.
-- `AsignaturaSinonimo` is stored separately and takes precedence only as the display label shown to teachers. Curriculum imports must not overwrite the canonical course name.
-- An enrollment row without `Asignatura` aborts synchronization. The system must not retain an obsolete name or replace it with a name from the curriculum spreadsheet.
-- The enrollment spreadsheet must contain all 27 expected columns. Only records for the configured academic period are processed.
+- PostgreSQL is the operational source used by teacher workflows. Administrators stage institutional CSV data and explicitly confirm a reviewed preview before it is applied.
+- The parser requires the exact 27-column institutional header contract and supports UTF-8, BOM, quoted fields, and comma or semicolon delimiters. Uploads are disk-backed and bounded by file, record, and row limits.
+- `Identificacion` and `IdentificacionDocente` remain text identifiers. The functional course code comes from the portion of `AsignaturaSinonimo` before ` - `; if that separator is absent, `CodigoInterno` is used.
+- `Asignatura` is the source course name. `AsignaturaSinonimo` is stored separately and takes precedence only as the display label. Curriculum data is not imported by this CSV flow.
+- Only `matriculada` and `cancelada` are accepted enrollment states. An explicitly cancelled row becomes inactive. An enrollment absent from the uploaded file is reported but is not cancelled or deleted.
+- Staging, validation, preview, and discrepancy inspection do not modify academic entities. Confirmation uses a transaction and rejects a stale preview fingerprint.
 
 ### Course and group identification
 
@@ -49,29 +51,29 @@ This document describes the business rules implemented in the Cloudflare Worker 
 
 ### Synchronization and conflict handling
 
-- Synchronization updates existing records and marks records that are no longer present in the source as inactive. It must not delete historical records or enrollments that are still referenced.
-- Duplicate identifiers, unexpected headers, contradictory curriculum information, or missing mandatory enrollment data abort the transaction.
-- Missing teacher identity or email must not cause groups or enrollments to be discarded. Such records remain unassigned and inaccessible to teachers until a subsequent synchronization resolves the source data.
-- If institutional sources contradict one another about a teacher assignment, the assignment remains unresolved rather than selecting a teacher arbitrarily.
-- The enrollment reader requests only the columns required for groups, teachers, and enrollments.
+- Import is idempotent. Missing source rows do not cause deactivation; only explicit enrollment status changes update enrollment activity.
+- Duplicate or contradictory rows, mixed periods, unknown enrollment states, and conflicting teacher assignments are surfaced as row errors and cannot be applied.
+- Local corrections are stored separately from imported values, audited, applied as effective values in teacher workflows, and retained across later imports. Preview identifies when the incoming file differs from a local correction.
 - Only the student's identification, first name, and last name are retained. The student endpoint returns only these minimum fields.
 
 ## 4. Migration and Data Handling
 
-- The current synchronization flow writes Google Sheets data directly to PostgreSQL.
-- Firebase/Firestore is not part of the intended source-data or runtime flow for this implementation.
+- Google Sheets synchronization is no longer scheduled by the Node API or Worker. A token-protected manual seed action remains only for explicit migration/transition work.
+- Administrative record creation, local overrides, teacher identity links, import confirmation, and allowlist changes are auditable. Admin access is granted by verified Better Auth user ID, not email.
+- Historical data provisioning is managed separately from this application's runtime and source-data flow.
 - The pre-import inspection reports counts and conflicts only. It must not expose personal data or write database records.
 
 ## 5. Verification Notes
 
-These rules describe the intended application behavior; this document alone does not prove that every rule is enforced by the currently deployed Worker.
+These rules describe the intended application behavior; this document alone does not prove that every rule is enforced by a deployed Node API or optional Worker adapter.
 
 In particular, verify the following before relying on these guarantees:
 
 - **Authorization:** every relevant endpoint checks the authenticated teacher's assignment to the requested group.
 - **Project validation:** required fields, catalog membership, curriculum hierarchy, student enrollment, team assignment, project numbering, and PIA integrations are validated server-side.
 - **Transactions and concurrency:** related project records are saved atomically, and stale updates return HTTP `409`.
-- **Synchronization:** the deployed Worker matches the PostgreSQL schema and successfully completes imports.
+- **CSV import:** headers, row validation, preview, transactional apply, idempotence, stale-preview rejection, overrides, and absent-enrollment retention are covered by the isolated PostgreSQL integration suite.
+- **Sheets transition:** no automatic scheduler should run; any manual seed action must be explicitly authorized and treated as migration work.
 - **Teacher assignment recovery:** synchronization correctly resolves institutional teacher identities and repopulates the corresponding teacher and group records.
 - **Migration state:** project-draft functionality and any associated schema changes are verified separately; the presence of rules here does not establish that those features are deployed.
 

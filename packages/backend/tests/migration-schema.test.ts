@@ -8,6 +8,7 @@ const curriculumHierarchySql = readFile(new URL("../src/db/migrations/004_curric
 const explicitEntityColumnNamesSql = readFile(new URL("../src/db/migrations/005_explicit_entity_column_names.sql", import.meta.url), "utf8");
 const institutionalTeacherEmailSql = readFile(new URL("../src/db/migrations/006_institutional_teacher_email.sql", import.meta.url), "utf8");
 const projectDraftsSql = readFile(new URL("../src/db/migrations/007_project_drafts.sql", import.meta.url), "utf8");
+const academicImportsSql = readFile(new URL("../src/db/migrations/008_academic_imports.sql", import.meta.url), "utf8");
 
 describe("initial CNTXT PostgreSQL migration", () => {
   it("creates the relational entities in the isolated schema", async () => {
@@ -98,6 +99,21 @@ describe("initial CNTXT PostgreSQL migration", () => {
     expect(sql).toContain("payload jsonb NOT NULL");
     expect(sql).toContain("UNIQUE (period_id, group_id)");
     expect(sql).toContain("REFERENCES cntxt.academic_groups");
+    expect(sql).not.toMatch(/\b(DROP|TRUNCATE)\b/i);
+  });
+
+  it("adds import staging, explicit administration and local correction records additively", async () => {
+    const sql = await academicImportsSql;
+    for (const table of [
+      "admin_users", "teacher_auth_links", "academic_overrides", "academic_imports",
+      "academic_import_rows", "academic_admin_audit"
+    ]) {
+      expect(sql).toContain(`CREATE TABLE cntxt.${table}`);
+    }
+    expect(sql).toContain("UNIQUE (provider_issuer, provider_subject)");
+    expect(sql).toContain("REFERENCES cntxt.academic_imports(import_id) ON DELETE CASCADE");
+    expect(sql).toContain("row_errors jsonb NOT NULL");
+    expect(sql).toContain("CHECK (entity_type IN ('teacher', 'student', 'course', 'group', 'enrollment'))");
     expect(sql).not.toMatch(/\b(DROP|TRUNCATE)\b/i);
   });
 });

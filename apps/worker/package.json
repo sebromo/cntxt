@@ -12,6 +12,7 @@
     "deploy:dry-run": "wrangler deploy --dry-run -c wrangler.jsonc"
   },
   "dependencies": {
+    "@cntxt/backend": "*",
     "@cntxt/shared": "*",
     "jose": "^5.10.0",
     "pg": "^8.23.1"

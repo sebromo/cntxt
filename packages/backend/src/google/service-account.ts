@@ -1,5 +1,5 @@
 import { importPKCS8, SignJWT } from "jose";
-import type { Env } from "../env";
+import type { BackendEnv } from "../env";
 import { HttpError } from "../errors";
 
 interface ServiceAccount {
@@ -15,7 +15,7 @@ interface TokenEntry {
 
 const tokenCache = new Map<string, TokenEntry>();
 
-export const googleAccessToken = async (env: Env, scope: string): Promise<string> => {
+export const googleAccessToken = async (env: BackendEnv, scope: string): Promise<string> => {
   if (!env.GOOGLE_SERVICE_ACCOUNT_JSON) {
     throw new HttpError(503, "SHEETS_NOT_CONFIGURED", "La integración de Google Sheets no está configurada.");
   }

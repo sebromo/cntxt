@@ -1,4 +1,4 @@
-import type { Env } from "../env";
+import type { BackendEnv } from "../env";
 import { googleAccessToken } from "../google/service-account";
 import { HttpError } from "../errors";
 import { withClient } from "../db/postgres";
@@ -113,7 +113,7 @@ const retryingFetch = async (url: string, init: RequestInit): Promise<Response> 
 };
 
 const sheetRequest = async (
-  env: Env,
+  env: BackendEnv,
   spreadsheetId: string,
   range?: string
 ): Promise<Response> => {
@@ -124,7 +124,7 @@ const sheetRequest = async (
   return retryingFetch(endpoint, { headers: { authorization: `Bearer ${token}` } });
 };
 
-const readValues = async (env: Env, spreadsheetId: string, range: string): Promise<SheetRows> => {
+const readValues = async (env: BackendEnv, spreadsheetId: string, range: string): Promise<SheetRows> => {
   const response = await sheetRequest(env, spreadsheetId, range);
   if (!response.ok) {
     throw new HttpError(502, "SHEETS_READ_FAILED", `Google Sheets rechazó la lectura solicitada (HTTP ${response.status}).`);
@@ -133,7 +133,7 @@ const readValues = async (env: Env, spreadsheetId: string, range: string): Promi
   return body.values ?? [];
 };
 
-const readEnrollmentRows = async (env: Env): Promise<SheetRows> => {
+const readEnrollmentRows = async (env: BackendEnv): Promise<SheetRows> => {
   const tab = `'${env.GOOGLE_SHEETS_ENROLLMENTS_TAB.replace(/'/g, "''")}'`;
   const headerRows = await readValues(
     env,
@@ -177,14 +177,15 @@ const readEnrollmentRows = async (env: Env): Promise<SheetRows> => {
   return [headers, ...rows];
 };
 
-const readWorkbookRows = async (env: Env, spreadsheetId: string): Promise<SheetRows[]> => {
+const readWorkbookRows = async (env: BackendEnv, spreadsheetId: string): Promise<SheetRows[]> => {
   const response = await sheetRequest(env, spreadsheetId);
   if (!response.ok) {
     throw new HttpError(502, "SHEETS_READ_FAILED", `Google Sheets rechazó un libro curricular (HTTP ${response.status}).`);
   }
   const metadata = await response.json() as { sheets?: Array<{ properties?: { title?: string } }> };
-  const title = metadata.sheets?.[0]?.properties?.title ?? "";
-  return title ? [await readValues(env, spreadsheetId, title)] : [];
+  const titles = metadata.sheets?.map((sheet) => sheet.properties?.title ?? "").filter(Boolean) ?? [];
+  if (titles.length === 0) throw new Error("El libro curricular no contiene hojas con nombre.");
+  return Promise.all(titles.map((title) => readValues(env, spreadsheetId, title)));
 };
 
 const rowsAsObjects = (rows: SheetRows): Array<Record<string, Cell>> => {
@@ -197,7 +198,7 @@ const rowsAsObjects = (rows: SheetRows): Array<Record<string, Cell>> => {
   );
 };
 
-const readCatalogs = async (env: Env): Promise<CatalogRow[]> => {
+const readCatalogs = async (env: BackendEnv): Promise<CatalogRow[]> => {
   const sheets = await Promise.all(catalogSheets.map(async ([name, category]) => ({
     name,
     category,
@@ -752,9 +753,9 @@ interface SheetsSeed {
   curricula: Map<string, CurriculumSource>;
 }
 
-const readSheetsSeed = async (env: Env): Promise<SheetsSeed> => {
+const readSheetsSeed = async (env: BackendEnv): Promise<SheetsSeed> => {
   const curriculumIds = env.GOOGLE_SHEETS_CURRICULUM_IDS.split(",").map((value) => value.trim()).filter(Boolean);
-  if (curriculumIds.length !== 3) throw new Error("Se requieren exactamente tres libros en GOOGLE_SHEETS_CURRICULUM_IDS.");
+  if (curriculumIds.length === 0) throw new Error("Se requiere al menos un libro en GOOGLE_SHEETS_CURRICULUM_IDS.");
   const [catalogs, enrollmentRows, curriculumSources] = await Promise.all([
     readCatalogs(env),
     readEnrollmentRows(env),
@@ -767,7 +768,7 @@ const readSheetsSeed = async (env: Env): Promise<SheetsSeed> => {
   };
 };
 
-export const inspectSheetsSeed = async (env: Env): Promise<{
+export const inspectSheetsSeed = async (env: BackendEnv): Promise<{
   period: string;
   sourceCounts: { catalogs: number; groups: number; students: number; curricula: number };
   existingRows: { catalogs: string; groups: string; students: string; curricula: string };
@@ -809,7 +810,7 @@ export const inspectSheetsSeed = async (env: Env): Promise<{
   });
 };
 
-export const syncSheetsToPostgres = async (env: Env): Promise<{
+export const syncSheetsToPostgres = async (env: BackendEnv): Promise<{
   catalogs: number;
   groups: number;
   students: number;

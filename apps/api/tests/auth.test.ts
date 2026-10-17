@@ -1,0 +1,103 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { isAllowedGoogleIdentity, LOCAL_AUTH_DEFAULTS } from "../src/auth";
+import { loadConfig } from "../src/config";
+import { assertDedicatedDatabaseUrl, assertSameDatabaseDifferentRoles } from "../src/database-safety";
+
+afterEach(() => vi.unstubAllEnvs());
+
+const stubPasswordEnvironment = (): void => {
+  vi.stubEnv("NODE_ENV", "development");
+  vi.stubEnv("AUTH_MODE", "password");
+  vi.stubEnv("DATABASE_URL", "postgres://localhost/cntxt");
+  vi.stubEnv("AUTH_TEST_DATABASE_URL", "");
+  vi.stubEnv("GOOGLE_CLIENT_ID", "");
+  vi.stubEnv("GOOGLE_CLIENT_SECRET", "");
+  vi.stubEnv("GOOGLE_ALLOWED_DOMAIN", "pascualbravo.edu.co");
+  vi.stubEnv("BETTER_AUTH_URL", "http://localhost:3000");
+  vi.stubEnv("BETTER_AUTH_SECRET", "cntxt-local-auth-secret-with-more-than-32-characters");
+}
+
+describe("Google identity policy", () => {
+  it("allows verified addresses from the exact institutional domain", () => {
+    expect(isAllowedGoogleIdentity({
+      email: "Teacher@PascualBravo.edu.co",
+      emailVerified: true
+    }, "pascualbravo.edu.co")).toBe(true);
+  });
+
+  it("rejects unverified addresses and domain lookalikes", () => {
+    expect(isAllowedGoogleIdentity({
+      email: "teacher@pascualbravo.edu.co",
+      emailVerified: false
+    }, "pascualbravo.edu.co")).toBe(false);
+    expect(isAllowedGoogleIdentity({
+      email: "teacher@sub.pascualbravo.edu.co",
+      emailVerified: true
+    }, "pascualbravo.edu.co")).toBe(false);
+    expect(isAllowedGoogleIdentity({
+      email: "teacher@pascualbravo.edu.co.attacker.example",
+      emailVerified: true
+    }, "pascualbravo.edu.co")).toBe(false);
+  });
+});
+
+describe("authentication mode policy", () => {
+  it("requires a separate test database", () => {
+    expect(() => assertDedicatedDatabaseUrl("postgres://localhost/cntxt_test", "test")).not.toThrow();
+    expect(() => assertDedicatedDatabaseUrl("postgres://localhost/cntxt", "test")).toThrow(/suffix/);
+    expect(() => assertDedicatedDatabaseUrl(
+      "postgres://localhost/cntxt_test",
+      "test",
+      ["postgres://other-user@localhost:5432/cntxt_test"]
+    )).toThrow(/separate/);
+  });
+
+  it("requires separate migration and runtime roles on the same test database", () => {
+    expect(() => assertSameDatabaseDifferentRoles(
+      "postgres://migrator@localhost/cntxt_test",
+      "postgres://runtime@localhost:5432/cntxt_test"
+    )).not.toThrow();
+    expect(() => assertSameDatabaseDifferentRoles(
+      "postgres://migrator@localhost/cntxt_test",
+      "postgres://runtime@localhost/cntxt_other_test"
+    )).toThrow(/same isolated database/);
+    expect(() => assertSameDatabaseDifferentRoles(
+      "postgres://runtime@localhost/cntxt_test",
+      "postgres://runtime@localhost/cntxt_test"
+    )).toThrow(/different PostgreSQL roles/);
+  });
+
+  it("loads password auth on the application database without Google credentials", () => {
+    stubPasswordEnvironment();
+    const config = loadConfig();
+    expect(config.auth.mode).toBe("password");
+    expect(config.auth.googleClientSecret).toBeUndefined();
+    expect(config.env.DATABASE_URL).toBe("postgres://localhost/cntxt");
+  });
+
+  it("uses local Better Auth defaults only in development", () => {
+    stubPasswordEnvironment();
+    vi.stubEnv("BETTER_AUTH_URL", "");
+    vi.stubEnv("BETTER_AUTH_SECRET", "");
+    expect(loadConfig().auth).toMatchObject(LOCAL_AUTH_DEFAULTS);
+  });
+
+  it("allows provisioned password auth in production without Google credentials", () => {
+    stubPasswordEnvironment();
+    vi.stubEnv("NODE_ENV", "production");
+    expect(loadConfig().auth.mode).toBe("password");
+  });
+
+  it("requires an explicit Better Auth secret in production", () => {
+    stubPasswordEnvironment();
+    vi.stubEnv("NODE_ENV", "production");
+    vi.stubEnv("BETTER_AUTH_SECRET", "");
+    expect(() => loadConfig()).toThrow(/BETTER_AUTH_SECRET/);
+  });
+
+  it("requires Google credentials when both login methods are enabled", () => {
+    stubPasswordEnvironment();
+    vi.stubEnv("AUTH_MODE", "both");
+    expect(() => loadConfig()).toThrow(/GOOGLE_CLIENT_ID/);
+  });
+});

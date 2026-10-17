@@ -1,13 +1,14 @@
 {
-  "name": "cntxt-cloudflare-migration",
+  "name": "cntxt-platform",
   "private": true,
-  "workspaces": ["apps/worker", "apps/web", "packages/shared"],
+  "workspaces": ["apps/api", "apps/worker", "apps/web", "packages/backend", "packages/shared"],
   "scripts": {
-    "build": "npm run build -w @cntxt/web && npm run build -w @cntxt/worker",
+    "build": "npm run build -w @cntxt/api && npm run build -w @cntxt/web && npm run build -w @cntxt/worker",
     "deploy:web:staging": "VITE_API_BASE_URL=https://cntxt-api.romo1128.workers.dev VITE_GOOGLE_CLIENT_ID=63389208974-ghlbj4bkhu0b8tldaqg7nfhdrr7eviqe.apps.googleusercontent.com npm run build -w @cntxt/web && npx wrangler pages deploy apps/web/dist --project-name cntxt-web-staging --branch cntxt_cloudflare --commit-message \"Update staging web app\"",
-    "dev": "concurrently \"npm run dev -w @cntxt/worker\" \"npm run dev -w @cntxt/web\"",
-    "test": "npm run test -w @cntxt/shared && npm run test -w @cntxt/worker",
-    "typecheck": "npm run typecheck -w @cntxt/shared && npm run typecheck -w @cntxt/worker && npm run typecheck -w @cntxt/web",
+    "dev": "concurrently \"npm run dev -w @cntxt/api\" \"npm run dev -w @cntxt/web\"",
+    "dev:worker": "npm run dev -w @cntxt/worker",
+    "test": "npm run test -w @cntxt/shared && npm run test -w @cntxt/backend && npm run test -w @cntxt/api && npm run test -w @cntxt/worker",
+    "typecheck": "npm run typecheck -w @cntxt/shared && npm run typecheck -w @cntxt/backend && npm run typecheck -w @cntxt/api && npm run typecheck -w @cntxt/worker && npm run typecheck -w @cntxt/web",
     "lint": "npm run lint -w @cntxt/shared && npm run lint -w @cntxt/worker && npm run lint -w @cntxt/web"
   },
   "devDependencies": {
