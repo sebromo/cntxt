@@ -2,11 +2,11 @@
 
 ## Portable Node.js Deployment
 
-The replacement API lives in `apps/api` and runs on Node.js 22 LTS with Express. Platform-neutral routes, repository, validation, PostgreSQL migrations, and Google Sheets synchronization are owned by `packages/backend`. The optional `apps/worker` entrypoint delegates to that package and only adapts Cloudflare bindings. Node authentication uses Better Auth, Google redirect OAuth, and database-backed sessions; the Worker retains its legacy Google ID-token adapter during transition. Do not remove or disable the Worker until the Node deployment is operationally validated.
+The current API lives in `apps/api` and runs on Node.js 22 LTS with Express. Platform-neutral routes, repositories, validation, PostgreSQL migrations, and the migration-only Google Sheets seed are owned by `packages/backend`. The optional `apps/worker` entrypoint delegates to that package and adapts Cloudflare bindings for environments that still use it. Node authentication uses Better Auth and database-backed sessions; the Worker adapter retains Google ID-token authentication for compatibility.
 
-The Node API uses `DATABASE_URL` with the restricted CNTXT runtime role. Explicit schema commands use `MIGRATION_DATABASE_URL` with the separate migrator role. PostgreSQL integration tests use one isolated test database with separate migration and runtime URLs. The backend layer accepts a PostgreSQL connection pool or URL; only the Worker adapter maps its Hyperdrive binding to that URL. The Express process has no Cloudflare binding dependency. Migration 001–007 SQL and checksums are unchanged. Applying application migrations is explicit and repeatable; the API does not migrate during startup.
+The Node API uses `DATABASE_URL` with the restricted CNTXT runtime role. Explicit schema commands use `MIGRATION_DATABASE_URL` with the separate migrator role. PostgreSQL integration tests use one isolated test database with separate migration and runtime URLs. The backend layer accepts a PostgreSQL connection pool or URL; only the Worker adapter maps its Hyperdrive binding to that URL. The Express process has no Cloudflare binding dependency. Versioned migrations live in `packages/backend/src/db/migrations/`; applying them is explicit and repeatable, and the API does not migrate during startup.
 
-See [MIGRATION_STATUS.md](MIGRATION_STATUS.md) for current evidence and open migration gates, and [MIGRATION_MATRIX.md](MIGRATION_MATRIX.md) for legacy feature coverage. The migration remains partial.
+This guide covers deployment and operational procedures for the current Node API. The Worker adapter is optional and not required by this deployment.
 
 ```bash
 npm ci
@@ -22,7 +22,7 @@ For local password development, set `AUTH_MODE=password` and use the application
 
 Create a Google OAuth client of type **Web application**. For local development, add `http://localhost:3000/api/auth/callback/google` as an authorized redirect URI. For deployment, add `https://<api-host>/api/auth/callback/google` and set `BETTER_AUTH_URL` to `https://<api-host>` (the externally visible HTTPS origin). Keep `GOOGLE_CLIENT_SECRET` and `BETTER_AUTH_SECRET` server-side; never put them in a `VITE_*` variable. Generate a distinct random Better Auth secret of at least 32 characters for each environment.
 
-The local `.env.example` has Sheets synchronization disabled to avoid unexpected source imports. Enable it with `ENABLE_SHEETS_SYNC=true` only after providing the service account and source spreadsheet IDs. `SYNC_CRON` configures the schedule; the documented operational cadence is every six hours (`0 */6 * * *`). Use migration commands only after confirming the target database and taking a verified backup. They use the existing migration ledger and refuse to apply migrations over an untracked non-empty `cntxt` schema.
+The Node and Worker runtimes do not schedule academic Sheets synchronization. The protected Sheets seed action is reserved for explicit migration/bootstrap work. Use migration commands only after confirming the target database and taking a verified backup. They use the existing migration ledger and refuse to apply migrations over an untracked non-empty `cntxt` schema.
 
 ### Docker Compose
 
@@ -104,77 +104,6 @@ For a non-container Linux host, install Node.js 22 LTS, deploy the repository, h
 
 Local validation has applied the Better Auth schema to the configured local PostgreSQL database and exercised database-backed session lookup, expiry, and sign-out revocation. A real Google OAuth redirect/callback still requires the operator's Google client secret and the registered callback URI; it must be verified in the target Google Cloud project before cutover. These checks do not touch production data.
 
-## Previously Recorded Cloudflare Staging Snapshot (2026-10-15)
-
-The details in this section are historical notes from earlier Worker staging checks. They were not revalidated during the 2026-10-16 Node migration audit and must not be treated as the current production state. See [MIGRATION_STATUS.md](MIGRATION_STATUS.md) for the current local evidence and unresolved cutover conditions.
-
-CNTXT is a React/TypeScript web application with a Cloudflare Workers/TypeScript API and PostgreSQL accessed through Cloudflare Hyperdrive.
-
-- **Frontend:** React, TypeScript, and Vite, located in `apps/web`.
-- **API:** Cloudflare Worker `cntxt-api`, located in `apps/worker`.
-- **Database:** PostgreSQL, using the dedicated `cntxt` schema.
-- **Database connectivity:** Existing Cloudflare Hyperdrive binding, `HYPERDRIVE`.
-- **Institutional data sources:** Google Sheets.
-- **Node authentication:** Better Auth Google redirect OAuth, with database-backed sessions, secure cookies in HTTPS environments, and a verified institutional-domain check.
-- **Worker authentication:** Existing Google ID-token validation remains active during transition.
-- **Staging frontend:** [cntxt-web-staging.pages.dev](https://cntxt-web-staging.pages.dev).
-- **Production frontend:** No production Pages project is configured.
-- **Worker environment:** `cntxt-api` is deployed in Cloudflare's `production` slot with `ENVIRONMENT=staging`.
-- **Latest Worker version:** `312fce37-13a7-47fc-aa08-5b25030dcf59`.
-
-The PostgreSQL database is shared with other applications. CNTXT stores its application data in the `cntxt` schema.
-
-### Database Migration Status
-
-Migrations 1–6 are recorded in `cntxt.schema_migrations`:
-
-| Version | Migration |
-| --- | --- |
-| 1 | `initial_cntxt_schema` |
-| 2 | `teacher_email_default` |
-| 3 | `unassigned_teacher_groups` |
-| 4 | `curriculum_hierarchy` |
-| 5 | `explicit_entity_column_names` |
-| 6 | `institutional_teacher_email` |
-| 7 | `project_drafts` |
-
-Migration 007, which creates `cntxt.project_drafts`, was applied to the staging database on 2026-10-15. The API and frontend draft functionality were deployed to the staging environment on the same date.
-
-Versions 1–7 are recorded in the migration ledger. The migration endpoint inspection confirmed that the draft table and its indexes exist. This does not, by itself, establish that synchronization or all application operations are working correctly.
-
-### Synchronization Status
-
-An earlier Worker version produced the following PostgreSQL error during scheduled synchronization:
-
-`column "name" of relation "catalog_items" does not exist`
-
-The schema uses `cntxt.catalog_items.catalog_item_name`. The Worker was updated to use the current column name, and a subsequent scheduled synchronization completed with 83 catalogs, 2,875 groups, 10,537 students, and 49 curricula. The currently deployed Worker health endpoint also returns `ok`.
-
-The latest previously confirmed database row-count estimates were:
-
-| Table | Estimated rows |
-| --- | ---: |
-| `catalog_items` | 83 |
-| `academic_groups` | 2,875 |
-| `students` | 10,537 |
-| `teachers` | 830 |
-| `enrollments` | 54,999 |
-| `curricula` | 49 |
-| `curriculum_uras` | 49 |
-| `curriculum_eras` | 190 |
-| `curriculum_iras` | 944 |
-
-These are estimates, not a replacement for checking scheduled execution logs.
-
-Migration 006 cleared legacy teacher email values before they could be repopulated from the institutional source. The relevant current columns are:
-
-- `cntxt.teachers.teacher_email_institutional`
-- `cntxt.academic_groups.teacher_email_institutional_snapshot`
-
-Their current population status must be verified independently.
-
-A previous repeated migration `apply` invocation returned `column "email" does not exist`, despite the migration ledger showing versions 1–6. Applying migration 007 later returned only `[7]` and the inspection confirmed the table was created; the earlier discrepancy remains unexplained.
-
 ## PostgreSQL Requirements
 
 CNTXT uses the `cntxt` schema exclusively. Other applications' schemas and objects are outside CNTXT's database model.
@@ -197,7 +126,7 @@ Project updates use transactions and version checks to detect concurrent modific
 
 ## Secrets and Configuration
 
-The Worker uses the following configuration:
+The Node API uses the following configuration. `HYPERDRIVE` applies only to the optional Worker adapter.
 
 | Setting | Purpose |
 | --- | --- |
@@ -216,28 +145,11 @@ The Worker uses the following configuration:
 
 Secret values must be stored as Worker secrets rather than committed to the repository or exposed through frontend `VITE_*` variables.
 
-For Better Auth, register `https://<api-host>/api/auth/callback/google` as an authorized redirect URI and set `BETTER_AUTH_URL=https://<api-host>`. The OAuth callback is served by the API, not the frontend. Node API cookies are HttpOnly and same-site; TLS deployments use Secure cookies. API resource authorization remains separate and continues to scope groups/projects by the authenticated institutional email. The retained Worker continues to validate Google identity tokens and its configured OAuth audience.
+For Better Auth, register `https://<api-host>/api/auth/callback/google` as an authorized redirect URI and set `BETTER_AUTH_URL=https://<api-host>`. The OAuth callback is served by the API, not the frontend. Node API cookies are HttpOnly and same-site; TLS deployments use Secure cookies. API resource authorization remains separate from authentication and scopes groups/projects through explicit identity links. If the optional Worker is deployed, validate its Google ID-token audience and institutional-domain restrictions independently.
 
-## Institutional Data Synchronization
+## Academic Data Imports and Seed
 
-Google Sheets is the configured source for institutional catalogs, curricula, groups, and enrollment data. Synchronization writes this data to PostgreSQL. Historical project-data preparation is outside this branch and must be completed through the operator's separately managed process if needed.
-
-The scheduled Worker uses the cron expression currently configured in Cloudflare. During testing, the configured schedule has been `*/10 * * * *`, which runs every ten minutes. The intended regular operating schedule is `0 */6 * * *`, which runs every six hours.
-
-The active schedule should be confirmed against the deployed Worker configuration before relying on either interval.
-
-### Synchronization Behavior
-
-The synchronization process validates source structure and duplicate records before writing data. Database writes are transactional, and missing source records are deactivated rather than deleted, preserving references and project history.
-
-The synchronization is designed to update:
-
-- Catalog items.
-- Academic groups and teacher assignments.
-- Students and enrollments.
-- Curricula and their URA/ERA/IRA hierarchy.
-
-A successful health check confirms database connectivity, not successful synchronization. Synchronization health must be verified through the scheduled execution logs and resulting database state.
+Academic groups, teachers, students, and enrollments are managed operationally through the administrator CSV import workflow. The protected Google Sheets seed remains available for explicit migration/bootstrap work only; neither the Node API nor the Worker schedules academic synchronization. External Apps Script triggers or other automation are outside this repository and must be checked separately if relevant. Historical project-data preparation remains an operator-managed process.
 
 ### Course Names and Aliases
 
@@ -251,13 +163,13 @@ The authoritative teacher email source is `EmailInstitucionalDocente`.
 
 The legacy `EmailDocente` field is not used as a fallback. The institutional email is stored in PostgreSQL as `teacher_email_institutional` and exposed through the API and shared contracts as `emailDocenteInstitucional`.
 
-Migration 006 renamed the relevant email fields to identify their institutional purpose and cleared legacy teacher and group email values that might have originated from the ambiguous source. These fields require successful synchronization from the authoritative source to be repopulated.
+Migration 006 renamed the relevant email fields to identify their institutional purpose and cleared legacy teacher and group email values that might have originated from the ambiguous source. These fields are populated from the authoritative CSV import or an explicitly approved migration-only seed.
 
 Project email snapshots are retained as historical project data.
 
 ### Importing Curriculum Data
 
-`GOOGLE_SHEETS_CURRICULUM_IDS` accepts one or more spreadsheet IDs. Synchronization reads every named tab in each workbook, in workbook and tab order; each tab may contain a group of courses. If a course code appears more than once, only its first occurrence is imported, and later occurrences do not merge with or overwrite it.
+`GOOGLE_SHEETS_CURRICULUM_IDS` accepts one or more spreadsheet IDs. The migration-only seed reads named tabs in workbook and tab order; each tab may contain a group of courses. If a course code appears more than once, only its first occurrence is imported, and later occurrences do not merge with or overwrite it.
 
 The initial development import produced 49 unique course curricula.
 
@@ -265,9 +177,9 @@ The initial development import produced 49 unique course curricula.
 
 Database migrations are versioned SQL files under:
 
-`apps/worker/src/db/migrations/`
+`packages/backend/src/db/migrations/`
 
-The migration mechanism records applied versions and checksums in `cntxt.schema_migrations`. Migration operations support inspection and application through a protected Worker endpoint.
+The migration mechanism records applied versions and checksums in `cntxt.schema_migrations`. Use the explicit Node CLI commands above for normal schema operations. The shared backend also exposes a protected migration-only inspection/application route when that operational mode is deliberately configured; it is not a normal application endpoint.
 
 Migration operations require:
 
@@ -283,9 +195,7 @@ These operations use Google Sheets as the source for catalogs, enrollments, and 
 
 ## TLS and Network Security
 
-PostgreSQL connectivity uses the existing Cloudflare Workers VPC Service and Hyperdrive configuration.
-
-The current configuration includes a TLS certificate-verification exception because PostgreSQL uses a self-signed certificate. Replacing that certificate with one trusted by the client and restoring certificate verification is a pending security improvement.
+For remote PostgreSQL connections, configure TLS and certificate verification according to the database provider and trust its CA. No application-wide certificate-verification exception is configured in this repository. The optional Worker uses its platform-managed Hyperdrive binding.
 
 ## Validation and Deployment
 
@@ -295,13 +205,12 @@ The following commands provide local validation:
 npm run typecheck
 npm test
 npm run build
-npm run deploy:dry-run -w @cntxt/worker
 ```
 
-Frontend deployment to Cloudflare Pages is separate from Worker deployment.
+If the optional Worker adapter is deployed, validate it separately with `npm run deploy:dry-run -w @cntxt/worker`. Frontend deployment to Cloudflare Pages is separate from the Node API.
 
-Before a production release, the environment must have validated database permissions, applied migrations, verified institutional data sources, reconciled project data, passing PostgreSQL integration tests, and the correct Google OAuth authorized origins.
+For each deployment, validate database permissions, schema compatibility, required institutional data, PostgreSQL integration tests, and the configured Google OAuth origins in the target environment.
 
 The existing migration history, database health endpoint, and row counts are useful checks, but none alone establishes production readiness.
 
-The replacement Node service requires independent validation against its target PostgreSQL database before cutover.
+Changes to the database environment require validation against that target before deployment.

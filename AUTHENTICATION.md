@@ -68,6 +68,5 @@ Environment-specific settings must be configured and verified independently. A s
 ## 5. Related Documentation
 
 - `DEPLOYMENT.md` — deployment configuration, database permissions, migrations, and known operational issues.
-- `testing.md` — required authentication, authorization, integration, and manual tests.
-- `businessrules.md` — domain rules governing groups, enrollments, and classroom projects.
-- `MIGRATION_STATUS.md` — current migration evidence and cutover gates.
+- [TESTING.md](TESTING.md) — required authentication, authorization, integration, and manual tests.
+- [BUSINESS_RULES.md](BUSINESS_RULES.md) — domain rules governing groups, enrollments, and classroom projects.

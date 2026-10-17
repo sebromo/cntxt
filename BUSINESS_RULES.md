@@ -77,4 +77,4 @@ In particular, verify the following before relying on these guarantees:
 - **Teacher assignment recovery:** synchronization correctly resolves institutional teacher identities and repopulates the corresponding teacher and group records.
 - **Migration state:** project-draft functionality and any associated schema changes are verified separately; the presence of rules here does not establish that those features are deployed.
 
-See `DEPLOYMENT.md` for the known deployment and database concerns, and `testing.md` for the required automated, integration, and manual tests.
+See [DEPLOYMENT.md](DEPLOYMENT.md) for the known deployment and database concerns, and [TESTING.md](TESTING.md) for the required automated, integration, and manual tests.

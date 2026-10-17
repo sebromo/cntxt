@@ -94,6 +94,4 @@ For password-only local use, Google credentials are not required. To test real G
 
 ## Further documentation
 
-See [`DEPLOYMENT.md`](DEPLOYMENT.md) for environment configuration, database migrations, synchronization, and deployment procedures.
-The production frontend should use same-origin API paths or configure `VITE_API_BASE_URL` explicitly.
-See [`MIGRATION_STATUS.md`](MIGRATION_STATUS.md) and [`MIGRATION_MATRIX.md`](MIGRATION_MATRIX.md) for the audited migration state, feature parity, risks, and acceptance plan. Historical data provisioning is outside this branch and will be handled separately; the legacy administrative exports are retired, while isolated database validation and verified deployment/backup recovery remain open.
+See [`DEPLOYMENT.md`](DEPLOYMENT.md) for environment configuration, database migrations, academic imports, and deployment procedures; see [`TESTING.md`](TESTING.md) for automated and integration test guidance. The production frontend should use same-origin API paths or configure `VITE_API_BASE_URL` explicitly. Historical data provisioning remains operator-managed; legacy administrative exports are retired.

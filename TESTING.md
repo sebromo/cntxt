@@ -151,6 +151,6 @@ A complete test report should distinguish among:
 - **Deployment checks:** Node API, PostgreSQL, web proxy, and optional Worker adapter runtime behavior.
 - **Manual acceptance tests:** user workflows, including drafts and project submission.
 
-Passing local tests alone does not establish that a deployed environment is healthy. Deployment verification must also confirm database schema compatibility, successful synchronization, correct institutional email data, and the expected authentication and authorization behavior.
+Passing local tests alone does not establish that a deployed environment is healthy. Deployment verification must also confirm database schema compatibility, required academic imports or migration-only seed data, correct institutional email data, and the expected authentication and authorization behavior.
 
-See `MIGRATION_STATUS.md` for the migration acceptance gates that remain unverified.
+See [DEPLOYMENT.md](DEPLOYMENT.md) for target-environment setup and operational validation procedures.

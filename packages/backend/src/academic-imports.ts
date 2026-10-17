@@ -570,11 +570,7 @@ export const prepareAcademicImport = async (
   await withClient(env, async (client) => {
     await client.query(`
       DELETE FROM cntxt.academic_imports
-      WHERE expires_at < now() AND status IN ('parsing', 'invalid', 'failed')
-    `);
-    await client.query(`
-      DELETE FROM cntxt.academic_imports
-      WHERE expires_at < now() AND status = 'applied'
+      WHERE expires_at <= now()
     `);
     await client.query(`
       INSERT INTO cntxt.academic_imports (import_id, file_sha256, status, uploaded_by)
@@ -686,12 +682,13 @@ export const refreshAcademicImportPreview = async (env: BackendEnv, importId: st
   withClient(env, async (client) => {
     await client.query("BEGIN ISOLATION LEVEL REPEATABLE READ");
     try {
-      const result = await client.query<{ status: string; period_id: string | null }>(
-        "SELECT status, period_id FROM cntxt.academic_imports WHERE import_id = $1 FOR UPDATE",
+      const result = await client.query<{ status: string; period_id: string | null; expired: boolean }>(
+        "SELECT status, period_id, expires_at <= now() AS expired FROM cntxt.academic_imports WHERE import_id = $1 FOR UPDATE",
         [importId]
       );
       const batch = result.rows[0];
       if (!batch) throw new HttpError(404, "IMPORT_NOT_FOUND", "La importación no existe o ya expiró.");
+      if (batch.expired) throw new HttpError(409, "IMPORT_PREVIEW_EXPIRED", "La vista previa expiró. Carga el archivo nuevamente.");
       if (batch.status !== "ready") throw new HttpError(409, "IMPORT_NOT_READY", "La importación no está lista para vista previa.");
       const { summary, fingerprint } = await previewQueries(client, importId, batch.period_id);
       await client.query(`
@@ -710,7 +707,10 @@ export const refreshAcademicImportPreview = async (env: BackendEnv, importId: st
 
 export const getAcademicImport = async (env: BackendEnv, importId: string): Promise<AcademicImportView> =>
   withClient(env, async (client) => {
-    const result = await client.query("SELECT * FROM cntxt.academic_imports WHERE import_id = $1", [importId]);
+    const result = await client.query(
+      "SELECT * FROM cntxt.academic_imports WHERE import_id = $1 AND expires_at > now()",
+      [importId]
+    );
     if (!result.rows[0]) throw new HttpError(404, "IMPORT_NOT_FOUND", "La importación no existe o ya expiró.");
     return importView(result.rows[0]);
   });
@@ -719,6 +719,7 @@ export const listAcademicImports = async (env: BackendEnv, limit = 50, offset = 
   withClient(env, async (client) => {
     const result = await client.query(`
       SELECT * FROM cntxt.academic_imports
+      WHERE expires_at > now()
       ORDER BY uploaded_at DESC, import_id DESC
       LIMIT $1 OFFSET $2
     `, [Math.min(Math.max(limit, 1), 100), Math.max(offset, 0)]);
@@ -733,10 +734,12 @@ export const listAcademicImportRows = async (
   offset = 0
 ): Promise<{ total: number; rows: Array<Record<string, unknown>> }> =>
   withClient(env, async (client) => {
-    const existence = await client.query<{ status: string }>(
-      "SELECT status FROM cntxt.academic_imports WHERE import_id = $1", [importId]
+    const existence = await client.query<{ expired: boolean }>(
+      "SELECT expires_at <= now() AS expired FROM cntxt.academic_imports WHERE import_id = $1",
+      [importId]
     );
     if (!existence.rows[0]) throw new HttpError(404, "IMPORT_NOT_FOUND", "La importación no existe o ya expiró.");
+    if (existence.rows[0].expired) throw new HttpError(404, "IMPORT_NOT_FOUND", "La importación no existe o ya expiró.");
     const boundedLimit = Math.min(Math.max(limit, 1), 100);
     const boundedOffset = Math.max(offset, 0);
     if (kind === "errors") {

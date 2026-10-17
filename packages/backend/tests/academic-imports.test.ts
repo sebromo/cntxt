@@ -11,6 +11,8 @@ import type { BackendEnv } from "../src/env";
 import type { AcademicImportPhase, InstitutionalCsvRecord } from "../src/academic-imports";
 import {
   applyAcademicImport,
+  getAcademicImport,
+  listAcademicImports,
   listAcademicImportRows,
   prepareAcademicImport,
   refreshAcademicImportPreview
@@ -162,6 +164,41 @@ describeWithDatabase("academic import PostgreSQL integration", () => {
     actorId,
     "a".repeat(64)
   );
+
+  it("hides expired previews and purges their staged rows", async () => {
+    const expiredStudentId = `STUDENT-${crypto.randomUUID()}`;
+    studentIds = [expiredStudentId];
+    const expired = await prepare([record(expiredStudentId)]);
+    await pool.query(
+      "UPDATE cntxt.academic_imports SET expires_at = now() - interval '1 second' WHERE import_id = $1",
+      [expired.importId]
+    );
+
+    await expect(getAcademicImport(env, expired.importId)).rejects.toMatchObject({ status: 404 });
+    expect((await listAcademicImports(env)).some((item) => item.importId === expired.importId)).toBe(false);
+    await expect(listAcademicImportRows(env, expired.importId, "errors"))
+      .rejects.toMatchObject({ status: 404 });
+    await expect(refreshAcademicImportPreview(env, expired.importId))
+      .rejects.toMatchObject({ status: 409, code: "IMPORT_PREVIEW_EXPIRED" });
+    await expect(applyAcademicImport(env, expired.importId, actorId))
+      .rejects.toMatchObject({ status: 409, code: "IMPORT_PREVIEW_EXPIRED" });
+
+    const stagedBeforeCleanup = await pool.query<{ count: string }>(
+      "SELECT count(*)::text AS count FROM cntxt.academic_import_rows WHERE import_id = $1",
+      [expired.importId]
+    );
+    expect(stagedBeforeCleanup.rows[0]?.count).toBe("1");
+
+    const next = await prepare([record(`STUDENT-${crypto.randomUUID()}`)]);
+    expect(next.status).toBe("ready");
+    const expiredAfterCleanup = await pool.query<{ imports: string; rows: string }>(`
+      SELECT count(i.import_id)::text AS imports, count(r.import_id)::text AS rows
+      FROM cntxt.academic_imports i
+      LEFT JOIN cntxt.academic_import_rows r ON r.import_id = i.import_id
+      WHERE i.import_id = $1
+    `, [expired.importId]);
+    expect(expiredAfterCleanup.rows[0]).toEqual({ imports: "0", rows: "0" });
+  });
 
   it("applies explicit cancellations, retains absent enrollments, and is idempotent", async () => {
     const firstStudent = `STUDENT-${crypto.randomUUID()}`;

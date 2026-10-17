@@ -2344,3 +2344,69 @@ REPORT
 stderr original:
 (vacio)
 Codigo de salida: 0
+
+=== F14.1 | Adenda de correcciones posteriores ===
+Fecha/hora: 2026-10-17T19:17:58.110Z
+Objetivo: Registrar append-only los cambios autorizados tras la auditoria y las validaciones seguras, sin alterar las ocho modificaciones locales originales.
+Comando exacto: cd /home/sebastian/Documents/Repositories/EnCntxt && printf "%s\\n" "Archivos de codigo: packages/backend/src/academic-imports.ts y packages/backend/tests/academic-imports.test.ts. Se purgan todos los imports vencidos al preparar una carga; get/list/rows ocultan imports expirados; refresh rechaza previews vencidas; apply conserva 409 especifico. Se agrego regresion sintetica para ocultamiento y cascada." "Configuracion/documentacion: eliminadas ENABLE_SHEETS_SYNC y SYNC_CRON de .env.example y ambos Compose; DEPLOYMENT aclara que no hay cron runtime; corregidos enlaces case-sensitive; MIGRATION_STATUS y MIGRATION_MATRIX distinguen timeout previo de corrida sintetica posterior reportada (11.9s staging/preview, 13.4s apply), sin certificarla en este entorno." "Validacion: backend typecheck exit 0; backend tests con CNTXT_IMPORT_TEST_DATABASE_URL, AUTH_TEST_DATABASE_URL, AUTH_TEST_MIGRATION_DATABASE_URL y DATABASE_URL explicitamente unset: 33 passed, 7 skipped (toda la suite academic-imports PostgreSQL); dos Compose parsed por PyYAML; git diff --check exit 0; assertions rg sin variables/links activos obsoletos." "Restriccion: no existe URL para DB de import-test aislada; no se ejecutaron pruebas PostgreSQL ni benchmark, y no se conecto a DB. No se alteraron .env locales."
+stdout original (filtrado solo cuando se indica):
+Archivos de codigo: packages/backend/src/academic-imports.ts y packages/backend/tests/academic-imports.test.ts. Se purgan todos los imports vencidos al preparar una carga; get/list/rows ocultan imports expirados; refresh rechaza previews vencidas; apply conserva 409 especifico. Se agrego regresion sintetica para ocultamiento y cascada.
+Configuracion/documentacion: eliminadas ENABLE_SHEETS_SYNC y SYNC_CRON de .env.example y ambos Compose; DEPLOYMENT aclara que no hay cron runtime; corregidos enlaces case-sensitive; MIGRATION_STATUS y MIGRATION_MATRIX distinguen timeout previo de corrida sintetica posterior reportada (11.9s staging/preview, 13.4s apply), sin certificarla en este entorno.
+Validacion: backend typecheck exit 0; backend tests con CNTXT_IMPORT_TEST_DATABASE_URL, AUTH_TEST_DATABASE_URL, AUTH_TEST_MIGRATION_DATABASE_URL y DATABASE_URL explicitamente unset: 33 passed, 7 skipped (toda la suite academic-imports PostgreSQL); dos Compose parsed por PyYAML; git diff --check exit 0; assertions rg sin variables/links activos obsoletos.
+Restriccion: no existe URL para DB de import-test aislada; no se ejecutaron pruebas PostgreSQL ni benchmark, y no se conecto a DB. No se alteraron .env locales.
+stderr original:
+(vacio)
+Codigo de salida: 0
+
+=== F14.2 | Estado Git posterior a las correcciones ===
+Fecha/hora: 2026-10-17T19:18:12.817Z
+Objetivo: Registrar el estado final, distinguiendo las modificaciones preexistentes de las correcciones autorizadas y el informe append-only.
+Comando exacto: cd /home/sebastian/Documents/Repositories/EnCntxt && git status --short && git diff --stat && git diff --cached --stat
+stdout original (filtrado solo cuando se indica):
+ M .env.example
+ M AUTHENTICATION.md
+ M BUSINESS_RULES.md
+ M CNTXT_AUDITORIA_FORENSE.txt
+ M DEPLOYMENT.md
+ M MIGRATION_MATRIX.md
+ M MIGRATION_STATUS.md
+ M docker-compose.external.yml
+ M docker-compose.yml
+ M packages/backend/src/academic-imports.ts
+ M packages/backend/tests/academic-imports.test.ts
+ .env.example                                    |  2 --
+ AUTHENTICATION.md                               |  4 +--
+ BUSINESS_RULES.md                               |  2 +-
+ CNTXT_AUDITORIA_FORENSE.txt                     | 13 +++++++++
+ DEPLOYMENT.md                                   |  2 +-
+ MIGRATION_MATRIX.md                             |  2 +-
+ MIGRATION_STATUS.md                             | 10 +++----
+ docker-compose.external.yml                     |  2 --
+ docker-compose.yml                              |  2 --
+ packages/backend/src/academic-imports.ts        | 23 ++++++++-------
+ packages/backend/tests/academic-imports.test.ts | 37 +++++++++++++++++++++++++
+ 11 files changed, 73 insertions(+), 26 deletions(-)
+stderr original:
+(vacio)
+Codigo de salida: 0
+
+=== F14.3 | Cambio externo de HEAD durante la continuacion ===
+Fecha/hora: 2026-10-17T19:18:39.915Z
+Objetivo: Documentar que el HEAD cambió desde el commit base de la auditoria y preservar la nueva base; consultar solo hash/fecha y nombres de archivos del commit.
+Comando exacto: cd /home/sebastian/Documents/Repositories/EnCntxt && printf "HEAD\n" && git log -1 --date=short --format="%h %ad" && printf "COMMIT_FILES\n" && git diff-tree --no-commit-id --name-only -r HEAD
+stdout original (filtrado solo cuando se indica):
+HEAD
+94581db 2026-10-17
+COMMIT_FILES
+CNTXT_AUDITORIA_FORENSE.txt
+TESTING.md
+apps/api/src/database-safety.ts
+apps/api/tests/auth.test.ts
+apps/web/src/AdminPanel.tsx
+apps/web/src/App.tsx
+packages/backend/src/academic-imports.ts
+packages/backend/tests/academic-imports.test.ts
+packages/backend/tests/repository.test.ts
+stderr original:
+(vacio)
+Codigo de salida: 0
