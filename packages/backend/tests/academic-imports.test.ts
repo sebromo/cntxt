@@ -1,9 +1,14 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { readFile } from "node:fs/promises";
+import { createWriteStream } from "node:fs";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { Readable } from "node:stream";
+import { pipeline } from "node:stream/promises";
+import { join } from "node:path";
+import { tmpdir } from "node:os";
 import { performance } from "node:perf_hooks";
 import { Pool } from "pg";
 import type { BackendEnv } from "../src/env";
-import type { InstitutionalCsvRecord } from "../src/academic-imports";
+import type { AcademicImportPhase, InstitutionalCsvRecord } from "../src/academic-imports";
 import {
   applyAcademicImport,
   listAcademicImportRows,
@@ -12,10 +17,18 @@ import {
 } from "../src/academic-imports";
 import { listAcademicRecords, removeAcademicOverride, writeAcademicRecord } from "../src/academic-admin";
 import { CntxtRepository } from "../src/repositories/cntxt";
-import { assertDedicatedDatabaseUrl } from "../../../apps/api/src/database-safety";
+import { assertDedicatedDatabaseUrl, isLoopbackPostgresUrl } from "../../../apps/api/src/database-safety";
+import { ACADEMIC_CSV_HEADERS, readAcademicCsv } from "../../../apps/api/src/academic-csv";
 
 const databaseUrl = process.env.CNTXT_IMPORT_TEST_DATABASE_URL;
-if (databaseUrl) {
+const currentDevelopmentDatabase = Boolean(databaseUrl &&
+  isLoopbackPostgresUrl(databaseUrl) &&
+  process.env.CNTXT_LOCAL_DATABASE_TESTS === "1" &&
+  process.env.NODE_ENV === "development" &&
+  databaseUrl === process.env.DATABASE_URL &&
+  new URL(databaseUrl).pathname === "/cntxt" &&
+  decodeURIComponent(new URL(databaseUrl).username) === "cntxt");
+if (databaseUrl && !currentDevelopmentDatabase) {
   assertDedicatedDatabaseUrl(databaseUrl, "test", [
     process.env.DATABASE_URL,
     process.env.AUTH_TEST_DATABASE_URL
@@ -47,9 +60,28 @@ describeWithDatabase("academic import PostgreSQL integration", () => {
   let teacherId = "";
   let authUserId = "";
   let studentIds: string[] = [];
-  let preserveRowsForBenchmarkCleanup = false;
+  let benchmarkStudentIdPrefix = "";
+  let benchmarkReport: Record<string, unknown> | null = null;
 
   beforeAll(async () => {
+    if (currentDevelopmentDatabase) {
+      const identity = await pool.query<{ database_name: string; role_name: string }>(
+        "SELECT current_database() AS database_name, current_user AS role_name"
+      );
+      if (identity.rows[0]?.database_name !== "cntxt" || identity.rows[0]?.role_name !== "cntxt") {
+        throw new Error("Local import tests are restricted to database and role cntxt.");
+      }
+      const tables = await pool.query<{ imports: boolean; rows: boolean; overrides: boolean; audit: boolean }>(`
+        SELECT to_regclass($1) IS NOT NULL AS imports,
+          to_regclass($2) IS NOT NULL AS rows,
+          to_regclass($3) IS NOT NULL AS overrides,
+          to_regclass($4) IS NOT NULL AS audit
+      `, ["cntxt.academic_imports", "cntxt.academic_import_rows", "cntxt.academic_overrides", "cntxt.academic_admin_audit"]);
+      if (Object.values(tables.rows[0] ?? {}).some((exists) => !exists)) {
+        throw new Error("Local import tests require the academic import schema to be applied.");
+      }
+      return;
+    }
     await pool.query("CREATE SCHEMA IF NOT EXISTS cntxt");
     for (const version of ["001_initial", "002_teacher_email_default", "003_unassigned_teacher_groups",
       "004_curriculum_hierarchy", "005_explicit_entity_column_names", "006_institutional_teacher_email",
@@ -69,11 +101,12 @@ describeWithDatabase("academic import PostgreSQL integration", () => {
     teacherId = `TEACHER-${testId}`;
     authUserId = `auth-${testId}`;
     studentIds = [];
-    preserveRowsForBenchmarkCleanup = false;
+    benchmarkStudentIdPrefix = `BENCH-${runId}-${testId}-`;
+    benchmarkReport = null;
   });
 
   afterEach(async () => {
-    if (preserveRowsForBenchmarkCleanup) return;
+    const cleanupStartedAt = performance.now();
     await pool.query("DELETE FROM cntxt.academic_imports WHERE uploaded_by = $1", [actorId]);
     await pool.query("DELETE FROM cntxt.academic_admin_audit WHERE actor_user_id = $1", [actorId]);
     await pool.query("DELETE FROM cntxt.teacher_auth_links WHERE auth_user_id = $1", [authUserId]);
@@ -84,10 +117,20 @@ describeWithDatabase("academic import PostgreSQL integration", () => {
     await pool.query("DELETE FROM cntxt.academic_overrides WHERE entity_id = ANY($1::text[]) OR related_id = ANY($1::text[])", [[
       courseCode, teacherId, `${courseCode}-01`, ...studentIds
     ]]);
+    await pool.query("DELETE FROM cntxt.academic_overrides WHERE entity_id LIKE $1 OR related_id LIKE $1", [`${benchmarkStudentIdPrefix}%`]);
     await pool.query("DELETE FROM cntxt.courses WHERE course_code = $1", [courseCode]);
     await pool.query("DELETE FROM cntxt.teachers WHERE teacher_id = $1", [teacherId]);
     await pool.query("DELETE FROM cntxt.students WHERE student_id = ANY($1::text[])", [studentIds]);
+    await pool.query("DELETE FROM cntxt.students WHERE student_id LIKE $1", [`${benchmarkStudentIdPrefix}%`]);
     await pool.query("DELETE FROM cntxt.periods WHERE period_id = $1", [periodId]);
+    if (benchmarkReport) {
+      benchmarkReport.databaseCleanupMs = Math.round(performance.now() - cleanupStartedAt);
+      const memory = process.memoryUsage();
+      benchmarkReport.rssAfterCleanupMiB = Math.round(memory.rss / 1024 / 1024);
+      benchmarkReport.heapAfterCleanupMiB = Math.round(memory.heapUsed / 1024 / 1024);
+      console.info(JSON.stringify(benchmarkReport));
+      benchmarkReport = null;
+    }
   });
 
   afterAll(async () => {
@@ -244,24 +287,66 @@ describeWithDatabase("academic import PostgreSQL integration", () => {
     });
   });
 
-  it.skipIf(process.env.CNTXT_IMPORT_BENCHMARK !== "1")("stages 50000 synthetic rows incrementally", async () => {
-    preserveRowsForBenchmarkCleanup = true;
-    async function* records() {
+  it.skipIf(process.env.CNTXT_IMPORT_BENCHMARK !== "1")("imports 50000 synthetic CSV rows through apply and cleanup", async () => {
+    const directory = await mkdtemp(join(tmpdir(), "cntxt-import-benchmark-"));
+    const csvPath = join(directory, "synthetic.csv");
+    let csvReadParseMs = 0;
+    const phaseDurations: Partial<Record<AcademicImportPhase, number>> = {};
+    const encodeCsvField = (value: string): string => /[",\r\n]/.test(value)
+      ? `"${value.replaceAll('"', '""')}"`
+      : value;
+    async function* csvLines() {
+      yield `${ACADEMIC_CSV_HEADERS.join(",")}\n`;
       for (let index = 0; index < 50_000; index += 1) {
-        yield record(`BENCH-${runId}-${index}`);
+        const row = record(`${benchmarkStudentIdPrefix}${index}`);
+        yield `${ACADEMIC_CSV_HEADERS.map((header) => encodeCsvField(row[header] ?? "")).join(",")}\n`;
       }
     }
+    await pipeline(Readable.from(csvLines()), createWriteStream(csvPath, { flags: "wx" }));
     const before = process.memoryUsage();
     const started = performance.now();
-    const batch = await prepareAcademicImport(env, records(), actorId, "b".repeat(64));
-    const elapsedMs = performance.now() - started;
-    const after = process.memoryUsage();
-    expect(batch).toMatchObject({ status: "ready", sourceRows: 50_000, errorRows: 0 });
-    console.info(JSON.stringify({
-      rows: batch.sourceRows,
-      elapsedMs: Math.round(elapsedMs),
-      rssDeltaMiB: Math.round((after.rss - before.rss) / 1024 / 1024),
-      heapUsedDeltaMiB: Math.round((after.heapUsed - before.heapUsed) / 1024 / 1024)
-    }));
-  }, 120_000);
+    async function* measuredCsvRows() {
+      const iterator = readAcademicCsv(csvPath)[Symbol.asyncIterator]();
+      while (true) {
+        const parseStarted = performance.now();
+        const result = await iterator.next();
+        csvReadParseMs += performance.now() - parseStarted;
+        if (result.done) return;
+        yield result.value;
+      }
+    }
+    try {
+      const batch = await prepareAcademicImport(env, measuredCsvRows(), actorId, "b".repeat(64), (phase, durationMs) => {
+        phaseDurations[phase] = (phaseDurations[phase] ?? 0) + durationMs;
+      });
+      const stageAndPreviewMs = performance.now() - started;
+      expect(batch).toMatchObject({ status: "ready", sourceRows: 50_000, errorRows: 0 });
+      const applyStarted = performance.now();
+      const applied = await applyAcademicImport(env, batch.importId, actorId);
+      const applyMs = performance.now() - applyStarted;
+      expect(applied.import.status).toBe("applied");
+      expect(applied.import.sourceRows).toBe(50_000);
+      expect(applied.import.errorRows).toBe(0);
+      expect(applied.written.students).toBe(50_000);
+      expect(applied.written.enrollments).toBe(50_000);
+      const after = process.memoryUsage();
+      const csvCleanupStarted = performance.now();
+      await rm(directory, { recursive: true, force: true });
+      const csvFileCleanupMs = performance.now() - csvCleanupStarted;
+      benchmarkReport = {
+        rows: batch.sourceRows,
+        csvReadParseMs: Math.round(csvReadParseMs),
+        ...Object.fromEntries(Object.entries(phaseDurations).map(([name, value]) => [name, Math.round(value ?? 0)])),
+        stageAndPreviewMs: Math.round(stageAndPreviewMs),
+        rowsPerSecond: Math.round(batch.sourceRows / (stageAndPreviewMs / 1000)),
+        applyMs: Math.round(applyMs),
+        validation: { status: batch.status, sourceRows: batch.sourceRows, validRows: batch.summary.validRows, errorRows: batch.errorRows },
+        rssDeltaMiB: Math.round((after.rss - before.rss) / 1024 / 1024),
+        heapUsedDeltaMiB: Math.round((after.heapUsed - before.heapUsed) / 1024 / 1024),
+        csvFileCleanupMs: Math.round(csvFileCleanupMs)
+      };
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  }, 600_000);
 });

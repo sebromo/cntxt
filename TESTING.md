@@ -39,6 +39,8 @@ export CNTXT_IMPORT_TEST_DATABASE_URL=postgres://localhost:5432/cntxt_import_tes
 npx vitest run packages/backend/tests/academic-imports.test.ts
 ```
 
+For explicitly authorized local development validation, the academic import suite also has a guarded mode for the existing `cntxt` database. It requires `NODE_ENV=development`, `CNTXT_LOCAL_DATABASE_TESTS=1`, `CNTXT_IMPORT_TEST_DATABASE_URL` identical to `DATABASE_URL`, a loopback PostgreSQL host, database path `/cntxt`, and role `cntxt`. The schema must already exist; this mode does not create databases, roles, or schemas. It uses synthetic identifiers and cleanup hooks. Never enable this mode against a remote host or production data.
+
 The following integration tests should use an isolated PostgreSQL test environment:
 
 - **Migrations:** verify migration ordering, checksums, schema changes, and behavior when migrations are reapplied.
@@ -64,7 +66,7 @@ Import tests should verify:
 4. Contradictory enrollment, group, course, or teacher rows are invalidated and cannot be applied.
 5. Staging and preview do not write academic entities; confirmation is transactional and rejects stale fingerprints.
 6. Repeated imports are idempotent, and local corrections remain effective while incoming differences appear in preview.
-7. Synthetic performance coverage can be enabled with `CNTXT_IMPORT_BENCHMARK=1`; it must run only against an isolated `CNTXT_IMPORT_TEST_DATABASE_URL` and may need extended Vitest timeouts.
+7. Synthetic performance coverage can be enabled with `CNTXT_IMPORT_BENCHMARK=1`; use an isolated `CNTXT_IMPORT_TEST_DATABASE_URL` by default. The guarded local-development mode above is permitted only for explicit validation against the existing loopback `cntxt` database, uses synthetic rows, and may need extended Vitest timeouts.
 
 The application does not run an automatic Sheets writer. Do not use the manual migration seed route as a recurring production synchronization job.
 

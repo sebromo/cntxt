@@ -1,5 +1,17 @@
 export type DedicatedDatabasePurpose = "test";
 
+export const isLoopbackPostgresUrl = (value: string | undefined): boolean => {
+  if (!value) return false;
+  try {
+    const url = new URL(value);
+    if (url.protocol !== "postgres:" && url.protocol !== "postgresql:") return false;
+    const hostname = url.hostname.toLowerCase().replace(/^\[|\]$/g, "");
+    return hostname === "localhost" || hostname === "127.0.0.1" || hostname === "::1";
+  } catch {
+    return false;
+  }
+};
+
 const databaseIdentity = (value: string): string => {
   const url = new URL(value);
   if (url.protocol !== "postgres:" && url.protocol !== "postgresql:") {

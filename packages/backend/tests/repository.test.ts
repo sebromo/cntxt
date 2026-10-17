@@ -168,7 +168,7 @@ describe("CNTXT PostgreSQL repository", () => {
           { category: "project_context", item_id: "contexto", catalog_item_name: "Contexto", group_inv: "" }
         ] };
       }
-      if (sql.includes("SELECT student_id FROM cntxt.enrollments")) {
+      if (sql.includes("SELECT e.student_id FROM cntxt.enrollments e")) {
         return { rows: [{ student_id: "123" }] };
       }
       if (sql.includes("SELECT version FROM cntxt.classroom_projects")) return { rows: [] };

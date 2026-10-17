@@ -203,10 +203,11 @@ function RecordWorkspace({ setError, setNotice }: { setError: (value: string) =>
   const load = async (nextOffset = 0) => {
     const result = await api.adminRecords(entity, search, period, nextOffset);
     setRecords(result.records); setTotal(result.total); setOffset(nextOffset);
+    return result;
   };
   useEffect(() => { setSelected(null); setCreating(false); setKey({}); setFields({}); void load().catch((reason: unknown) => setError(errorMessage(reason))); }, [entity]);
 
-  const run = async (operation: () => Promise<void>) => {
+  const run = async (operation: () => Promise<unknown>) => {
     setBusy(true); setError(""); setNotice("");
     try { await operation(); } catch (reason) { setError(errorMessage(reason)); }
     finally { setBusy(false); }
@@ -239,8 +240,8 @@ function RecordWorkspace({ setError, setNotice }: { setError: (value: string) =>
   const removeOverride = (field: string) => void run(async () => {
     await api.removeAdminOverride(entity, key, field);
     setNotice(`Corrección retirada: ${labels[field] ?? field}.`);
-    await load(offset);
-    if (selected) selectRecord(records.find((record) => record.id === selected.id) ?? selected);
+    const refreshed = await load(offset);
+    if (selected) selectRecord(refreshed.records.find((record) => record.id === selected.id) ?? selected);
   });
   const title = (row: Row) => `${valueOf(row, "id") || valueOf(row, "group_id")} ${valueOf(row, "first_name")} ${valueOf(row, "last_name")} ${valueOf(row, "course_name")}`.trim();
 

@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { isAllowedGoogleIdentity, LOCAL_AUTH_DEFAULTS } from "../src/auth";
 import { loadConfig } from "../src/config";
-import { assertDedicatedDatabaseUrl, assertSameDatabaseDifferentRoles } from "../src/database-safety";
+import { assertDedicatedDatabaseUrl, assertSameDatabaseDifferentRoles, isLoopbackPostgresUrl } from "../src/database-safety";
 
 afterEach(() => vi.unstubAllEnvs());
 
@@ -42,6 +42,15 @@ describe("Google identity policy", () => {
 });
 
 describe("authentication mode policy", () => {
+  it("limits local integration testing to loopback PostgreSQL hosts", () => {
+    expect(isLoopbackPostgresUrl("postgres://cntxt@localhost:5432/cntxt")).toBe(true);
+    expect(isLoopbackPostgresUrl("postgres://cntxt@127.0.0.1:5432/cntxt")).toBe(true);
+    expect(isLoopbackPostgresUrl("postgres://cntxt@[::1]:5432/cntxt")).toBe(true);
+    expect(isLoopbackPostgresUrl("postgres://cntxt@db.example.test:5432/cntxt")).toBe(false);
+    expect(isLoopbackPostgresUrl("https://localhost/cntxt")).toBe(false);
+    expect(isLoopbackPostgresUrl(undefined)).toBe(false);
+  });
+
   it("requires a separate test database", () => {
     expect(() => assertDedicatedDatabaseUrl("postgres://localhost/cntxt_test", "test")).not.toThrow();
     expect(() => assertDedicatedDatabaseUrl("postgres://localhost/cntxt", "test")).toThrow(/suffix/);

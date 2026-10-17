@@ -1,9 +1,21 @@
 import type { Client, QueryResultRow } from "pg";
+import { performance } from "node:perf_hooks";
 import type { BackendEnv } from "./env";
 import { HttpError } from "./errors";
 import { withClient } from "./db/postgres";
 
 export type InstitutionalCsvRecord = Record<string, string>;
+export type AcademicImportPhase =
+  | "validation"
+  | "staging_insert"
+  | "cross_row_validation"
+  | "summary_counts"
+  | "preview_counts"
+  | "difference_calculation"
+  | "preview_assembly"
+  | "preview_total"
+  | "preview_persist";
+export type AcademicImportPhaseObserver = (phase: AcademicImportPhase, durationMs: number) => void;
 
 export interface AcademicImportSummary {
   period: string | null;
@@ -280,8 +292,10 @@ const markCrossRowErrors = async (client: Client, importId: string): Promise<voi
 const previewQueries = async (
   client: Client,
   importId: string,
-  periodId: string | null
+  periodId: string | null,
+  observePhase?: AcademicImportPhaseObserver
 ): Promise<{ summary: AcademicImportSummary; fingerprint: string }> => {
+  const statsStartedAt = observePhase ? performance.now() : 0;
   const stats = await client.query<{
     source_rows: string;
     valid_rows: string;
@@ -311,9 +325,11 @@ const previewQueries = async (
       (SELECT count(*) - count(DISTINCT (period_id, group_id, student_id)) FROM valid)::text AS duplicate_enrollments,
       (SELECT count(*) FROM teacher_conflicts)::text AS teacher_assignment_conflicts
   `, [importId]);
+  if (observePhase) observePhase("preview_counts", performance.now() - statsStartedAt);
   const stat = stats.rows[0];
   if (!stat) throw new Error("No fue posible calcular el resumen del archivo.");
 
+  const comparisonStartedAt = observePhase ? performance.now() : 0;
   const comparison = await client.query<{
     new_enrollments: string;
     changed_enrollments: string;
@@ -503,9 +519,11 @@ const previewQueries = async (
     FROM enrollment_counts CROSS JOIN group_counts CROSS JOIN discrepancy_count
       CROSS JOIN unreported CROSS JOIN current_fingerprint
   `, [importId, periodId]);
+  if (observePhase) observePhase("difference_calculation", performance.now() - comparisonStartedAt);
   const row = comparison.rows[0];
   if (!row) throw new Error("No fue posible comparar el archivo con PostgreSQL.");
   const number = (value: string): number => Number.parseInt(value, 10) || 0;
+  const assemblyStartedAt = observePhase ? performance.now() : 0;
   const summary: AcademicImportSummary = {
     period: periodId,
     sourceRows: number(stat.source_rows),
@@ -525,6 +543,7 @@ const previewQueries = async (
     overrideDiscrepancies: number(row.override_discrepancies),
     unreportedActiveEnrollments: number(row.unreported_active_enrollments)
   };
+  if (observePhase) observePhase("preview_assembly", performance.now() - assemblyStartedAt);
   return { summary, fingerprint: row.fingerprint };
 };
 
@@ -544,7 +563,8 @@ export const prepareAcademicImport = async (
   env: BackendEnv,
   rows: AsyncIterable<InstitutionalCsvRecord>,
   uploadedBy: string,
-  fileSha256: string
+  fileSha256: string,
+  observePhase?: AcademicImportPhaseObserver
 ): Promise<AcademicImportView> => {
   const importId = crypto.randomUUID();
   await withClient(env, async (client) => {
@@ -563,6 +583,8 @@ export const prepareAcademicImport = async (
   });
 
   let stagedCount = 0;
+  let validationDurationMs = 0;
+  let stagingInsertDurationMs = 0;
   try {
     await withClient(env, async (client) => {
       await client.query("BEGIN ISOLATION LEVEL REPEATABLE READ");
@@ -574,20 +596,34 @@ export const prepareAcademicImport = async (
           if (stagedCount > MAX_IMPORT_ROWS) {
             throw new Error(`El archivo supera el límite de ${MAX_IMPORT_ROWS} filas.`);
           }
+          const validationStartedAt = observePhase ? performance.now() : 0;
           const staged = mapRow(record, stagedCount + 1);
           if (firstPeriod === null) firstPeriod = staged.periodId || null;
           else if (staged.periodId && firstPeriod !== staged.periodId) {
             staged.errors.push({ code: "MIXED_PERIODS", message: "El archivo contiene más de un período académico." });
           }
+          if (observePhase) validationDurationMs += performance.now() - validationStartedAt;
           batch.push(staged);
           if (batch.length >= INSERT_BATCH_SIZE) {
+            const insertStartedAt = observePhase ? performance.now() : 0;
             await insertStagedRows(client, importId, batch);
+            if (observePhase) stagingInsertDurationMs += performance.now() - insertStartedAt;
             batch = [];
           }
         }
-        if (batch.length > 0) await insertStagedRows(client, importId, batch);
+        if (batch.length > 0) {
+          const insertStartedAt = observePhase ? performance.now() : 0;
+          await insertStagedRows(client, importId, batch);
+          if (observePhase) stagingInsertDurationMs += performance.now() - insertStartedAt;
+        }
+        observePhase?.("validation", validationDurationMs);
+        observePhase?.("staging_insert", stagingInsertDurationMs);
         if (stagedCount === 0) throw new Error("El archivo no contiene filas académicas.");
+        await client.query("ANALYZE cntxt.academic_import_rows");
+        const crossRowStartedAt = observePhase ? performance.now() : 0;
         await markCrossRowErrors(client, importId);
+        if (observePhase) observePhase("cross_row_validation", performance.now() - crossRowStartedAt);
+        const summaryStartedAt = observePhase ? performance.now() : 0;
         const totals = await client.query<{ source_rows: string; valid_rows: string; error_rows: string }>(`
           SELECT count(*)::text AS source_rows,
             count(*) FILTER (WHERE row_errors = '[]'::jsonb)::text AS valid_rows,
@@ -601,8 +637,12 @@ export const prepareAcademicImport = async (
           FROM cntxt.academic_import_rows WHERE import_id = $1
         `, [importId]);
         const periodId = periodResult.rows[0]?.period_id ?? null;
-        const { summary, fingerprint } = await previewQueries(client, importId, periodId);
+        if (observePhase) observePhase("summary_counts", performance.now() - summaryStartedAt);
+        const previewStartedAt = observePhase ? performance.now() : 0;
+        const { summary, fingerprint } = await previewQueries(client, importId, periodId, observePhase);
+        if (observePhase) observePhase("preview_total", performance.now() - previewStartedAt);
         const status = Number.parseInt(total.error_rows, 10) > 0 ? "invalid" : "ready";
+        const persistStartedAt = observePhase ? performance.now() : 0;
         await client.query(`
           UPDATE cntxt.academic_imports
           SET period_id = $2, source_rows = $3, valid_rows = $4, error_rows = $5,
@@ -612,6 +652,7 @@ export const prepareAcademicImport = async (
         `, [importId, periodId, total.source_rows, total.valid_rows, total.error_rows,
           status, fingerprint, JSON.stringify(summary)]);
         await client.query("COMMIT");
+        if (observePhase) observePhase("preview_persist", performance.now() - persistStartedAt);
       } catch (error) {
         await client.query("ROLLBACK");
         throw error;

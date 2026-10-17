@@ -65,10 +65,15 @@ export function App() {
         setDraftVersion(null);
         setProject(emptyPayload(selected.idGrupo));
       }
-      const failures = [studentsResult, curriculumResult, projectResult]
+      const missingCurriculum = curriculumResult.status === "rejected" &&
+        curriculumResult.reason instanceof ApiClientError && curriculumResult.reason.code === "CURRICULUM_NOT_FOUND";
+      const failures = [studentsResult, projectResult]
         .filter((result): result is PromiseRejectedResult => result.status === "rejected");
-      if (failures.length > 0) {
-        const reason = failures[0]?.reason;
+      const curriculumFailure = curriculumResult.status === "rejected" && !missingCurriculum
+        ? curriculumResult
+        : undefined;
+      const reason = failures[0]?.reason ?? curriculumFailure?.reason;
+      if (reason) {
         setError(reason instanceof Error ? reason.message : "No fue posible cargar todos los datos del grupo.");
       }
     } finally { setBusy(false); }
