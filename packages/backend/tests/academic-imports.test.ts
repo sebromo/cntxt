@@ -80,7 +80,8 @@ describeWithDatabase("academic import PostgreSQL integration", () => {
     await pool.query("CREATE SCHEMA IF NOT EXISTS cntxt");
     for (const version of ["001_initial", "002_teacher_email_default", "003_unassigned_teacher_groups",
       "004_curriculum_hierarchy", "005_explicit_entity_column_names", "006_institutional_teacher_email",
-      "007_project_drafts", "008_academic_imports"]) {
+      "007_project_drafts", "008_academic_imports", "009_installation_auth_settings",
+      "010_institutional_student_email", "011_institutional_student_email_staging"]) {
       const sql = await readFile(new URL(`../src/db/migrations/${version}.sql`, import.meta.url), "utf8");
       await pool.query(sql);
     }
@@ -135,11 +136,22 @@ describeWithDatabase("academic import PostgreSQL integration", () => {
   const record = (studentId: string, changes: Partial<InstitutionalCsvRecord> = {}): InstitutionalCsvRecord => ({
     Periodo: periodId,
     Identificacion: studentId,
+    CodigoEstudiante: `CODE-${studentId}`,
+    TipoDeIdentificacion: "CC",
     NombresDeEstudiante: "Synthetic",
     ApellidosDeEstudiante: "Student",
+    EmailInstitucional: `${studentId.toLowerCase()}@students.example.test`,
+    Email: "excluded@example.test",
+    TelefonoEstudiante: "excluded",
+    CelularEstudiante: "excluded",
+    DireccionEstudiante: "excluded",
     CodigoInterno: courseCode,
     Asignatura: "Synthetic course",
     AsignaturaSinonimo: "",
+    Programa: "Program",
+    Convenio: "",
+    Departamento: "",
+    EstadoDeEstudiante: "Activo",
     Grupo: "01",
     Jornada: "Day",
     EstadoDeAsignatura: "matriculada",
@@ -147,6 +159,7 @@ describeWithDatabase("academic import PostgreSQL integration", () => {
     IdentificacionDocente: teacherId,
     NombresDeDocente: "Synthetic",
     ApellidosDeDocente: "Teacher",
+    EmailDocente: "excluded@example.test",
     EmailInstitucionalDocente: "teacher@example.test",
     ...changes
   });
@@ -315,6 +328,26 @@ describeWithDatabase("academic import PostgreSQL integration", () => {
       status: 409,
       code: "IMPORT_NOT_READY"
     });
+  });
+
+  it("uses the first non-empty schedule when group rows report different values", async () => {
+    const firstStudent = `STUDENT-${crypto.randomUUID()}`;
+    const secondStudent = `STUDENT-${crypto.randomUUID()}`;
+    studentIds = [firstStudent, secondStudent];
+    const imported = await prepare([
+      record(firstStudent, { Horario: "Saturday: 07:00 - 11:00" }),
+      record(secondStudent, { Horario: "Friday: 18:00 - 22:00" })
+    ]);
+
+    expect(imported.status).toBe("ready");
+    expect(imported.summary.errorRows).toBe(0);
+    await applyAcademicImport(env, imported.importId, actorId);
+
+    const result = await pool.query<{ schedule: string }>(
+      "SELECT schedule FROM cntxt.academic_groups WHERE period_id = $1 AND group_id = $2",
+      [periodId, `${courseCode}-01`]
+    );
+    expect(result.rows[0]?.schedule).toBe("Saturday: 07:00 - 11:00");
   });
 
   it.skipIf(process.env.CNTXT_IMPORT_BENCHMARK !== "1")("imports 50000 synthetic CSV rows through apply and cleanup", async () => {

@@ -157,7 +157,7 @@ export const createApp = (env: BackendEnv, logger: Logger, auth?: AuthSource, oa
       },
       filename: (_request, _file, callback) => callback(null, randomUUID())
     }),
-    limits: { fileSize: 100 * 1024 * 1024, files: 1, fields: 0, parts: 1, fieldNameSize: 32 }
+    limits: { fileSize: 25 * 1024 * 1024, files: 1, fields: 0, parts: 1, fieldNameSize: 32 }
   }).single("file");
   app.post("/api/admin/imports", async (request, response, next) => {
     const snapshot = snapshotFor(request);
@@ -195,7 +195,7 @@ export const createApp = (env: BackendEnv, logger: Logger, auth?: AuthSource, oa
             const tooLarge = uploadError instanceof multer.MulterError && uploadError.code === "LIMIT_FILE_SIZE";
             response.status(tooLarge ? 413 : 400).json({ error: {
               code: tooLarge ? "UPLOAD_TOO_LARGE" : "INVALID_UPLOAD",
-              message: tooLarge ? "El archivo supera el límite de 100 MiB." : "No se pudo recibir el archivo CSV."
+              message: tooLarge ? "El archivo supera el límite de 25 MiB. Selecciona un CSV más pequeño." : "No se pudo recibir el archivo CSV."
             } });
           });
           return;

@@ -32,8 +32,8 @@ describe("CNTXT PostgreSQL repository", () => {
     vi.clearAllMocks();
   });
 
-  it("resolves groups through an explicit auth identity link", async () => {
-    const query = vi.fn(async (sql: string) => sql.includes("teacher_auth_links")
+  it("resolves groups through the unique institutional teacher email", async () => {
+    const query = vi.fn(async (sql: string) => sql.includes("matching_teachers")
       ? { rows: [{ teacher_id: "DOCENTE-1" }] }
       : { rows: [groupRow] });
     withClient.mockImplementation(async (_env, operation) =>
@@ -43,8 +43,8 @@ describe("CNTXT PostgreSQL repository", () => {
     const groups = await new CntxtRepository(env).groupsForUser(user);
 
     expect(query).toHaveBeenCalledWith(
-      expect.stringContaining("teacher_auth_links"),
-      ["google-sub-1", "google-sub-1"]
+      expect.stringContaining("matching_teachers"),
+      ["ana@example.test", "20262"]
     );
     expect(groups[0]).toMatchObject({
       idGrupo: "ME0017-001",
@@ -54,7 +54,7 @@ describe("CNTXT PostgreSQL repository", () => {
   });
 
   it("rejects group access without a stable identity link even when email matches", async () => {
-    const query = vi.fn(async (sql: string) => sql.includes("teacher_auth_links")
+    const query = vi.fn(async (sql: string) => sql.includes("matching_teachers")
       ? { rows: [] }
       : { rows: [groupRow] });
     withClient.mockImplementation(async (_env, operation) =>
@@ -107,7 +107,7 @@ describe("CNTXT PostgreSQL repository", () => {
 
   it("lists only drafts linked to the authenticated teacher in the current periods", async () => {
     const updatedAt = new Date("2026-10-15T02:00:00.000Z");
-    const query = vi.fn(async (sql: string) => sql.includes("teacher_auth_links")
+    const query = vi.fn(async (sql: string) => sql.includes("matching_teachers")
       ? { rows: [{ teacher_id: "DOCENTE-1" }] }
       : { rows: [{ id_grupo: "ME0017-001", titulo: "Proyecto parcial", updated_at: updatedAt }] });
     withClient.mockImplementation(async (_env, operation) =>
@@ -117,8 +117,8 @@ describe("CNTXT PostgreSQL repository", () => {
     const drafts = await new CntxtRepository(env).projectDraftsForUser(user);
 
     expect(query).toHaveBeenCalledWith(
-      expect.stringContaining("teacher_auth_links"),
-      ["google-sub-1", "google-sub-1"]
+      expect.stringContaining("matching_teachers"),
+      ["ana@example.test", "20262"]
     );
     expect(query).toHaveBeenCalledWith(
       expect.stringContaining("ANY($3::text[])"),
@@ -154,7 +154,7 @@ describe("CNTXT PostgreSQL repository", () => {
       }]
     };
     const query = vi.fn(async (sql: string) => {
-      if (sql.includes("teacher_auth_links")) return { rows: [{ teacher_id: "DOCENTE-1" }] };
+      if (sql.includes("matching_teachers")) return { rows: [{ teacher_id: "DOCENTE-1" }] };
       if (sql.includes("FROM cntxt.academic_groups g") && sql.includes("FOR SHARE OF g")) {
         return { rows: [groupRow] };
       }

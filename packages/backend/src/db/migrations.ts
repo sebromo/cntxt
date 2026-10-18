@@ -7,6 +7,8 @@ import institutionalTeacherEmail from "./migrations/006_institutional_teacher_em
 import projectDrafts from "./migrations/007_project_drafts.sql";
 import academicImports from "./migrations/008_academic_imports.sql";
 import installationAuthSettings from "./migrations/009_installation_auth_settings.sql";
+import institutionalStudentEmail from "./migrations/010_institutional_student_email.sql";
+import institutionalStudentEmailStaging from "./migrations/011_institutional_student_email_staging.sql";
 import type { BackendEnv } from "../env";
 import { withClient } from "./postgres";
 
@@ -19,7 +21,9 @@ const migrations = [
   { version: 6, name: "institutional_teacher_email", sql: institutionalTeacherEmail },
   { version: 7, name: "project_drafts", sql: projectDrafts },
   { version: 8, name: "academic_imports", sql: academicImports },
-  { version: 9, name: "installation_auth_settings", sql: installationAuthSettings }
+  { version: 9, name: "installation_auth_settings", sql: installationAuthSettings },
+  { version: 10, name: "institutional_student_email", sql: institutionalStudentEmail },
+  { version: 11, name: "institutional_student_email_staging", sql: institutionalStudentEmailStaging }
 ] as const;
 
 interface DatabaseInspection {

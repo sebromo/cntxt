@@ -55,6 +55,7 @@ interface StagedRow {
   studentId: string;
   studentFirstName: string;
   studentLastName: string;
+  studentEmail: string;
   internalCode: string;
   courseCode: string;
   courseName: string;
@@ -78,6 +79,7 @@ const sourceHeaders = {
   studentId: "Identificacion",
   studentFirstName: "NombresDeEstudiante",
   studentLastName: "ApellidosDeEstudiante",
+  studentEmail: "EmailInstitucional",
   internalCode: "CodigoInterno",
   courseName: "Asignatura",
   courseAlias: "AsignaturaSinonimo",
@@ -116,12 +118,19 @@ const mapRow = (record: InstitutionalCsvRecord, rowNumber: number): StagedRow =>
   if (statusLabel !== "matriculada" && statusLabel !== "cancelada") {
     errors.push({ code: "COURSE_STATUS_UNKNOWN", message: "EstadoDeAsignatura debe ser matriculada o cancelada." });
   }
+  if (field(record, sourceHeaders.teacherId) && !field(record, sourceHeaders.teacherEmail)) {
+    errors.push({
+      code: "TEACHER_INSTITUTIONAL_EMAIL_REQUIRED",
+      message: "EmailInstitucionalDocente es obligatorio para autorizar al docente."
+    });
+  }
   return {
     rowNumber,
     periodId,
     studentId,
     studentFirstName: field(record, sourceHeaders.studentFirstName),
     studentLastName: field(record, sourceHeaders.studentLastName),
+    studentEmail: normalizeEmail(field(record, sourceHeaders.studentEmail)),
     internalCode,
     courseCode,
     courseName,
@@ -143,7 +152,7 @@ const insertStagedRows = async (client: Client, importId: string, rows: StagedRo
   if (rows.length === 0) return;
   const columns = [
     "import_id", "row_number", "period_id", "student_id", "student_first_name", "student_last_name",
-    "internal_code", "course_code", "course_name", "course_alias", "group_id", "group_number", "shift",
+    "student_email_institutional", "internal_code", "course_code", "course_name", "course_alias", "group_id", "group_number", "shift",
     "schedule", "course_status", "teacher_id", "teacher_first_name", "teacher_last_name",
     "teacher_email_institutional", "row_errors"
   ];
@@ -151,7 +160,7 @@ const insertStagedRows = async (client: Client, importId: string, rows: StagedRo
   const tuples = rows.map((row) => {
     const valuesInRow: unknown[] = [
       importId, row.rowNumber, row.periodId || null, row.studentId || null,
-      row.studentFirstName, row.studentLastName, row.internalCode || null, row.courseCode || null,
+      row.studentFirstName, row.studentLastName, row.studentEmail, row.internalCode || null, row.courseCode || null,
       row.courseName || null, row.courseAlias, row.groupId || null, row.groupNumber || null,
       row.shift, row.schedule, row.courseStatus || null, row.teacherId || null,
       row.teacherFirstName, row.teacherLastName, row.teacherEmail, JSON.stringify(row.errors)
@@ -187,6 +196,25 @@ const markCrossRowErrors = async (client: Client, importId: string): Promise<voi
     WHERE target.import_id = $1 AND target.row_errors = '[]'::jsonb
       AND (target.period_id, target.group_id, target.student_id) =
           (conflict.period_id, conflict.group_id, conflict.student_id)
+  `, [importId]);
+
+  await client.query(`
+    WITH conflicting_emails AS (
+      SELECT teacher_email_institutional
+      FROM cntxt.academic_import_rows
+      WHERE import_id = $1 AND row_errors = '[]'::jsonb
+        AND NULLIF(teacher_email_institutional, '') IS NOT NULL
+      GROUP BY teacher_email_institutional
+      HAVING count(DISTINCT teacher_id) > 1
+    )
+    UPDATE cntxt.academic_import_rows AS target
+    SET row_errors = target.row_errors || jsonb_build_array(jsonb_build_object(
+      'code', 'TEACHER_INSTITUTIONAL_EMAIL_CONFLICT',
+      'message', 'EmailInstitucionalDocente corresponde a más de una identificación docente; no se puede autorizar el acceso.'
+    ))
+    FROM conflicting_emails AS conflict
+    WHERE target.import_id = $1 AND target.row_errors = '[]'::jsonb
+      AND target.teacher_email_institutional = conflict.teacher_email_institutional
   `, [importId]);
 
   await client.query(`
@@ -235,6 +263,7 @@ const markCrossRowErrors = async (client: Client, importId: string): Promise<voi
       GROUP BY student_id
       HAVING count(DISTINCT NULLIF(student_first_name, '')) > 1
         OR count(DISTINCT NULLIF(student_last_name, '')) > 1
+        OR count(DISTINCT NULLIF(student_email_institutional, '')) > 1
     )
     UPDATE cntxt.academic_import_rows AS target
     SET row_errors = target.row_errors || jsonb_build_array(jsonb_build_object(
@@ -257,12 +286,19 @@ const markCrossRowErrors = async (client: Client, importId: string): Promise<voi
         OR count(DISTINCT NULLIF(course_name, '')) > 1
         OR count(DISTINCT NULLIF(internal_code, '')) > 1
         OR count(DISTINCT NULLIF(shift, '')) > 1
-        OR count(DISTINCT NULLIF(schedule, '')) > 1
     )
     UPDATE cntxt.academic_import_rows AS target
     SET row_errors = target.row_errors || jsonb_build_array(jsonb_build_object(
       'code', 'GROUP_DATA_CONFLICT',
-      'message', 'Hay datos contradictorios para el mismo grupo.'
+      'message', format(
+        'El grupo %s del período %s tiene datos contradictorios en las filas %s; revise asignatura, número y jornada. Se conserva el primer Horario no vacío del CSV.',
+        conflict.group_id, conflict.period_id,
+        (SELECT string_agg(affected.row_number::text, ', ' ORDER BY affected.row_number)
+         FROM cntxt.academic_import_rows affected
+         WHERE affected.import_id = $1
+           AND affected.period_id = conflict.period_id
+           AND affected.group_id = conflict.group_id)
+      )
     ))
     FROM conflicting_groups AS conflict
     WHERE target.import_id = $1 AND target.row_errors = '[]'::jsonb
@@ -344,14 +380,17 @@ const previewQueries = async (
     WITH source_enrollments AS (
       SELECT DISTINCT ON (period_id, group_id, student_id)
         row_number, period_id, group_id, student_id, student_first_name, student_last_name,
-        course_status, course_code, course_name, course_alias, group_number, shift, schedule, teacher_id
+        student_email_institutional, course_status, course_code, course_name, course_alias,
+        group_number, shift, schedule, teacher_id
       FROM cntxt.academic_import_rows
       WHERE import_id = $1 AND row_errors = '[]'::jsonb
       ORDER BY period_id, group_id, student_id, row_number
     ), source_groups AS (
       SELECT period_id, group_id, min(course_code) AS course_code, min(group_number) AS group_number,
         min(course_name) AS course_name, min(course_alias) AS course_alias,
-        min(internal_code) AS internal_code, min(shift) AS shift, min(schedule) AS schedule,
+        min(internal_code) AS internal_code, min(shift) AS shift,
+        (array_agg(NULLIF(schedule, '') ORDER BY row_number)
+          FILTER (WHERE NULLIF(schedule, '') IS NOT NULL))[1] AS schedule,
         CASE WHEN count(DISTINCT NULLIF(teacher_id, '')) > 1 THEN NULL ELSE max(NULLIF(teacher_id, '')) END AS teacher_id
       FROM cntxt.academic_import_rows
       WHERE import_id = $1 AND row_errors = '[]'::jsonb
@@ -360,6 +399,7 @@ const previewQueries = async (
       SELECT r.*, e.student_id AS existing_student_id, e.course_status AS existing_course_status,
         eo.override_value AS enrollment_override,
         s.student_first_name AS existing_first_name, s.student_last_name AS existing_last_name,
+        s.student_email_institutional AS existing_student_email,
         so_first.override_value AS student_first_override, so_last.override_value AS student_last_override
       FROM source_enrollments r
       LEFT JOIN cntxt.enrollments e ON e.period_id = r.period_id AND e.group_id = r.group_id AND e.student_id = r.student_id
@@ -395,11 +435,13 @@ const previewQueries = async (
           coalesce(enrollment_override, existing_course_status) IS DISTINCT FROM course_status OR
           (student_first_name <> '' AND student_first_override IS NULL AND student_first_name IS DISTINCT FROM existing_first_name) OR
           (student_last_name <> '' AND student_last_override IS NULL AND student_last_name IS DISTINCT FROM existing_last_name)
+          OR (student_email_institutional <> '' AND student_email_institutional IS DISTINCT FROM existing_student_email)
         ))::text AS changed_enrollments,
         count(*) FILTER (WHERE existing_student_id IS NOT NULL AND NOT (
           coalesce(enrollment_override, existing_course_status) IS DISTINCT FROM course_status OR
           (student_first_name <> '' AND student_first_override IS NULL AND student_first_name IS DISTINCT FROM existing_first_name) OR
           (student_last_name <> '' AND student_last_override IS NULL AND student_last_name IS DISTINCT FROM existing_last_name)
+          OR (student_email_institutional <> '' AND student_email_institutional IS DISTINCT FROM existing_student_email)
         ))::text AS unchanged_enrollments,
         count(*) FILTER (WHERE course_status = 'cancelada')::text AS cancelled_enrollments
       FROM compared
@@ -486,7 +528,7 @@ const previewQueries = async (
       SELECT md5(
         coalesce(string_agg(md5(jsonb_build_array(
           r.row_number, r.period_id, r.group_id, r.student_id,
-          e.course_status, e.active, s.student_first_name, s.student_last_name,
+          e.course_status, e.active, s.student_first_name, s.student_last_name, s.student_email_institutional,
           eo.override_value, so_first.override_value, so_last.override_value,
           g.course_code, g.group_number, g.teacher_id, g.schedule, g.shift,
           c.course_name, co_name.override_value, go_teacher.override_value,
@@ -660,8 +702,8 @@ export const prepareAcademicImport = async (
       await client.query(`
         UPDATE cntxt.academic_imports
         SET status = 'failed', source_rows = $2, error_rows = 1,
-          summary = jsonb_build_object('errors', jsonb_build_array(jsonb_build_object('message', $3))),
-          failure_reason = $3, expires_at = now() + interval '24 hours'
+          summary = jsonb_build_object('errors', jsonb_build_array(jsonb_build_object('message', $3::text))),
+          failure_reason = $3::text, expires_at = now() + interval '24 hours'
         WHERE import_id = $1
       `, [importId, stagedCount, reason.slice(0, 500)]);
     });
@@ -892,8 +934,8 @@ export const applyAcademicImport = async (
               ELSE coalesce(max(NULLIF(r.teacher_first_name, '')), '') END AS teacher_first_name,
             CASE WHEN count(DISTINCT NULLIF(r.teacher_last_name, '')) > 1 THEN ''
               ELSE coalesce(max(NULLIF(r.teacher_last_name, '')), '') END AS teacher_last_name,
-            CASE WHEN count(DISTINCT NULLIF(r.schedule, '')) > 1 THEN ''
-              ELSE coalesce(max(NULLIF(r.schedule, '')), '') END AS schedule,
+            coalesce((array_agg(NULLIF(r.schedule, '') ORDER BY r.row_number)
+              FILTER (WHERE NULLIF(r.schedule, '') IS NOT NULL))[1], '') AS schedule,
             CASE WHEN count(DISTINCT NULLIF(r.shift, '')) > 1 THEN ''
               ELSE coalesce(max(NULLIF(r.shift, '')), '') END AS shift
           FROM cntxt.academic_import_rows r
@@ -950,19 +992,22 @@ export const applyAcademicImport = async (
       const students = await client.query(`
         WITH source AS (
           SELECT student_id, max(NULLIF(student_first_name, '')) AS first_name,
-            max(NULLIF(student_last_name, '')) AS last_name
+            max(NULLIF(student_last_name, '')) AS last_name,
+            max(NULLIF(student_email_institutional, '')) AS institutional_email
           FROM cntxt.academic_import_rows
           WHERE import_id = $1 AND row_errors = '[]'::jsonb
           GROUP BY student_id
         )
-        INSERT INTO cntxt.students (student_id, student_first_name, student_last_name)
-        SELECT student_id, coalesce(first_name, ''), coalesce(last_name, '') FROM source
+        INSERT INTO cntxt.students (student_id, student_first_name, student_last_name, student_email_institutional)
+        SELECT student_id, coalesce(first_name, ''), coalesce(last_name, ''), coalesce(institutional_email, '') FROM source
         ON CONFLICT (student_id) DO UPDATE SET
           student_first_name = coalesce(NULLIF(EXCLUDED.student_first_name, ''), cntxt.students.student_first_name),
           student_last_name = coalesce(NULLIF(EXCLUDED.student_last_name, ''), cntxt.students.student_last_name),
+          student_email_institutional = coalesce(NULLIF(EXCLUDED.student_email_institutional, ''), cntxt.students.student_email_institutional),
           updated_at = now()
         WHERE (NULLIF(EXCLUDED.student_first_name, '') IS NOT NULL AND cntxt.students.student_first_name IS DISTINCT FROM EXCLUDED.student_first_name)
           OR (NULLIF(EXCLUDED.student_last_name, '') IS NOT NULL AND cntxt.students.student_last_name IS DISTINCT FROM EXCLUDED.student_last_name)
+          OR (NULLIF(EXCLUDED.student_email_institutional, '') IS NOT NULL AND cntxt.students.student_email_institutional IS DISTINCT FROM EXCLUDED.student_email_institutional)
       `, [importId]);
 
       const enrollments = await client.query(`
@@ -982,6 +1027,21 @@ export const applyAcademicImport = async (
         WHERE cntxt.enrollments.course_status IS DISTINCT FROM EXCLUDED.course_status
           OR cntxt.enrollments.active IS DISTINCT FROM EXCLUDED.active
       `, [importId]);
+
+      await client.query(`
+        UPDATE cntxt.academic_groups
+        SET active = false, updated_at = now()
+        WHERE period_id = $1
+          AND active
+          AND NOT EXISTS (
+            SELECT 1
+            FROM cntxt.academic_import_rows source
+            WHERE source.import_id = $2
+              AND source.row_errors = '[]'::jsonb
+              AND source.period_id = cntxt.academic_groups.period_id
+              AND source.group_id = cntxt.academic_groups.group_id
+          )
+      `, [batch.period_id, importId]);
 
       await client.query(`
         INSERT INTO cntxt.academic_admin_audit
@@ -1022,4 +1082,3 @@ export const applyAcademicImport = async (
       throw error;
     }
   });
-

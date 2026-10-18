@@ -14,7 +14,7 @@ const entityLabels: Record<AdminEntity, string> = {
 
 const recordFields: Record<AdminEntity, { keys: string[]; fields: string[] }> = {
   teacher: { keys: ["teacher_id"], fields: ["first_name", "last_name", "institutional_email"] },
-  student: { keys: ["student_id"], fields: ["first_name", "last_name"] },
+  student: { keys: ["student_id"], fields: ["first_name", "last_name", "institutional_email"] },
   course: { keys: ["course_code"], fields: ["course_name", "course_alias"] },
   group: { keys: ["period_id", "group_id"], fields: ["course_code", "teacher_id", "group_number", "schedule", "shift"] },
   enrollment: { keys: ["period_id", "group_id", "student_id"], fields: ["course_status"] }
@@ -201,6 +201,7 @@ function ImportWorkspace({ setError, setNotice }: { setError: (value: string) =>
 
   const upload = () => run(async () => {
     if (!file) throw new Error("Selecciona un archivo CSV.");
+    if (file.size > 25 * 1024 * 1024) throw new Error("El archivo supera el límite de 25 MiB. Selecciona un CSV más pequeño.");
     const batch = await api.uploadAcademicImport(file);
     setSelected(batch);
     setFile(null);

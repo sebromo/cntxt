@@ -38,6 +38,9 @@ This document describes business rules implemented by the backend and intended b
 - PostgreSQL is the operational source used by teacher workflows. Administrators stage institutional CSV data and explicitly confirm a reviewed preview before it is applied.
 - The parser requires the exact 27-column institutional header contract and supports UTF-8, BOM, quoted fields, and comma or semicolon delimiters. Uploads are disk-backed and bounded by file, record, and row limits.
 - `Identificacion` and `IdentificacionDocente` remain text identifiers. The functional course code comes from the portion of `AsignaturaSinonimo` before ` - `; if that separator is absent, `CodigoInterno` is used.
+- `Identificacion` remains the student primary key because existing enrollments and project relationships reference it; `CodigoEstudiante` is retained only as an institutional input column and is not used as the key.
+- `EmailInstitucional` is the only student email imported. `EmailInstitucionalDocente` is the only teacher email imported and, after trim/lowercase normalization, is the source for verified Google teacher authorization. A missing or non-unique teacher institutional email prevents authorization and is reported during preview.
+- `Email`, `EmailDocente`, `TelefonoEstudiante`, `CelularEstudiante`, and `DireccionEstudiante` are excluded from staging, persistence, audit, summaries, and logs.
 - `Asignatura` is the source course name. `AsignaturaSinonimo` is stored separately and takes precedence only as the display label. Curriculum data is not imported by this CSV flow.
 - Only `matriculada` and `cancelada` are accepted enrollment states. An explicitly cancelled row becomes inactive. An enrollment absent from the uploaded file is reported but is not cancelled or deleted.
 - Staging, validation, preview, and discrepancy inspection do not modify academic entities. Confirmation uses a transaction and rejects a stale preview fingerprint.

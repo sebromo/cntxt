@@ -10,6 +10,8 @@ const institutionalTeacherEmailSql = readFile(new URL("../src/db/migrations/006_
 const projectDraftsSql = readFile(new URL("../src/db/migrations/007_project_drafts.sql", import.meta.url), "utf8");
 const academicImportsSql = readFile(new URL("../src/db/migrations/008_academic_imports.sql", import.meta.url), "utf8");
 const installationAuthSettingsSql = readFile(new URL("../src/db/migrations/009_installation_auth_settings.sql", import.meta.url), "utf8");
+const institutionalStudentEmailSql = readFile(new URL("../src/db/migrations/010_institutional_student_email.sql", import.meta.url), "utf8");
+const institutionalStudentEmailStagingSql = readFile(new URL("../src/db/migrations/011_institutional_student_email_staging.sql", import.meta.url), "utf8");
 
 describe("initial CNTXT PostgreSQL migration", () => {
   it("creates the relational entities in the isolated schema", async () => {
@@ -127,6 +129,19 @@ describe("initial CNTXT PostgreSQL migration", () => {
     expect(sql).toContain("CHECK (cardinality(allowed_domains) > 0)");
     expect(sql).toContain("google_client_secret_ciphertext text");
     expect(sql).toContain("google_client_id <> '' AND google_client_secret_ciphertext IS NOT NULL");
+    expect(sql).not.toMatch(/\b(DROP|TRUNCATE)\b/i);
+  });
+
+  it("adds institutional student email without changing existing identifiers", async () => {
+    const sql = await institutionalStudentEmailSql;
+    expect(sql).toContain("ADD COLUMN IF NOT EXISTS student_email_institutional text NOT NULL DEFAULT ''");
+    expect(sql).not.toMatch(/\b(DROP|TRUNCATE)\b/i);
+  });
+
+  it("adds institutional student email to import staging", async () => {
+    const sql = await institutionalStudentEmailStagingSql;
+    expect(sql).toContain("ALTER TABLE cntxt.academic_import_rows");
+    expect(sql).toContain("ADD COLUMN IF NOT EXISTS student_email_institutional text");
     expect(sql).not.toMatch(/\b(DROP|TRUNCATE)\b/i);
   });
 });

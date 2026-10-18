@@ -149,19 +149,36 @@ const groupForUserWithClient = async (
     if (exists.rowCount) throw new HttpError(403, "GROUP_FORBIDDEN", "El grupo no está asignado al usuario.");
     throw new HttpError(404, "GROUP_NOT_FOUND", "El grupo no existe.");
   }
-  const assigned = await teacherIdsForUserWithClient(client, user);
+  const assigned = await teacherIdsForUserWithClient(client, user, period);
   if (!group.id_docente || !assigned.has(group.id_docente)) {
     throw new HttpError(403, "GROUP_FORBIDDEN", "El grupo no está asignado al usuario.");
   }
   return group;
 };
 
-const teacherIdsForUserWithClient = async (client: Client, user: AuthUser): Promise<Set<string>> => {
+const teacherIdsForUserWithClient = async (client: Client, user: AuthUser, period: string): Promise<Set<string>> => {
   const result = await client.query<{ teacher_id: string }>(`
-    SELECT teacher_id FROM cntxt.teacher_auth_links
-    WHERE auth_user_id = $1
-      OR (provider_issuer IN ('https://accounts.google.com', 'accounts.google.com') AND provider_subject = $2)
-  `, [user.subject, user.subject]);
+    WITH matching_teachers AS (
+      SELECT teacher_id
+      FROM cntxt.teachers
+      WHERE active
+        AND NULLIF(trim(teacher_email_institutional), '') IS NOT NULL
+        AND lower(trim(teacher_email_institutional)) = lower(trim($1))
+    )
+    SELECT mt.teacher_id
+    FROM matching_teachers mt
+    WHERE (SELECT count(*) FROM matching_teachers) = 1
+      AND EXISTS (
+        SELECT 1
+        FROM cntxt.academic_groups g
+        LEFT JOIN cntxt.academic_overrides go_teacher ON go_teacher.entity_type = 'group'
+          AND go_teacher.period_id = g.period_id
+          AND go_teacher.entity_id = g.group_id
+          AND go_teacher.field_name = 'teacher_id'
+        WHERE COALESCE(go_teacher.override_value, g.teacher_id) = mt.teacher_id
+          AND g.period_id = $2 AND g.active
+      )
+  `, [user.email, period]);
   return new Set(result.rows.map((row) => row.teacher_id));
 };
 
@@ -201,7 +218,7 @@ export class CntxtRepository {
 
   async groupsForUser(user: AuthUser): Promise<Grupo[]> {
     return withClient(this.env, async (client) => {
-      const teacherIds = await teacherIdsForUserWithClient(client, user);
+      const teacherIds = await teacherIdsForUserWithClient(client, user, this.env.PERIODO_MATRICULAS);
       if (teacherIds.size === 0) return [];
       const result = await client.query<GroupRow>(`
         ${groupSelect}
@@ -502,7 +519,7 @@ export class CntxtRepository {
 
   async projectDraftsForUser(user: AuthUser): Promise<ProyectoBorradorResumen[]> {
     return withClient(this.env, async (client) => {
-      const teacherIds = await teacherIdsForUserWithClient(client, user);
+      const teacherIds = await teacherIdsForUserWithClient(client, user, this.env.PERIODO_OPERATIVO);
       if (teacherIds.size === 0) return [];
       const result = await client.query<{
         id_grupo: string;

@@ -9,7 +9,7 @@ export type AcademicFields = Record<string, string>;
 
 const allowedFields: Record<AcademicEntity, Set<string>> = {
   teacher: new Set(["first_name", "last_name", "institutional_email"]),
-  student: new Set(["first_name", "last_name"]),
+  student: new Set(["first_name", "last_name", "institutional_email"]),
   course: new Set(["course_name", "course_alias"]),
   group: new Set(["teacher_id", "schedule", "shift"]),
   enrollment: new Set(["course_status"])
@@ -63,7 +63,8 @@ export const listAcademicRecords = async (
       student: {
         sql: `SELECT count(*) OVER()::integer AS total, s.student_id AS id,
           coalesce(f.override_value, s.student_first_name) AS first_name,
-          coalesce(l.override_value, s.student_last_name) AS last_name
+          coalesce(l.override_value, s.student_last_name) AS last_name,
+          s.student_email_institutional AS institutional_email
         FROM cntxt.students s
         LEFT JOIN cntxt.academic_overrides f ON f.entity_type = 'student' AND f.entity_id = s.student_id AND f.field_name = 'first_name'
         LEFT JOIN cntxt.academic_overrides l ON l.entity_type = 'student' AND l.entity_id = s.student_id AND l.field_name = 'last_name'
@@ -160,7 +161,7 @@ const sourceValue = async (
 ): Promise<string> => {
   const sourceColumn: Record<AcademicEntity, Record<string, string>> = {
     teacher: { first_name: "teacher_first_name", last_name: "teacher_last_name", institutional_email: "teacher_email_institutional" },
-    student: { first_name: "student_first_name", last_name: "student_last_name" },
+    student: { first_name: "student_first_name", last_name: "student_last_name", institutional_email: "student_email_institutional" },
     course: { course_name: "course_name", course_alias: "course_alias" },
     group: { teacher_id: "teacher_id", schedule: "schedule", shift: "shift" },
     enrollment: { course_status: "course_status" }
@@ -232,10 +233,14 @@ const createRecord = async (
         VALUES ($1, $2, $3, $4)`, [teacherId, email, text(fields.first_name), text(fields.last_name)]);
       break;
     }
-    case "student":
-      await client.query(`INSERT INTO cntxt.students (student_id, student_first_name, student_last_name)
-        VALUES ($1, $2, $3)`, [requireKey(key, "student_id"), text(fields.first_name), text(fields.last_name)]);
+    case "student": {
+      const email = text(fields.institutional_email);
+      if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new HttpError(422, "INVALID_EMAIL", "El correo institucional no tiene un formato válido.");
+      if (email && email !== email.toLowerCase()) throw new HttpError(422, "INVALID_EMAIL", "Guarda el correo institucional normalizado en minúsculas.");
+      await client.query(`INSERT INTO cntxt.students (student_id, student_first_name, student_last_name, student_email_institutional)
+        VALUES ($1, $2, $3, $4)`, [requireKey(key, "student_id"), text(fields.first_name), text(fields.last_name), email]);
       break;
+    }
     case "course":
       await client.query(`INSERT INTO cntxt.courses (course_code, internal_code, course_name, course_alias)
         VALUES ($1, $2, $3, $4)`, [requireKey(key, "course_code"), text(fields.internal_code), text(fields.course_name), text(fields.course_alias)]);
