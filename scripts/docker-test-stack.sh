@@ -3,6 +3,7 @@ set -euo pipefail
 
 root_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$root_dir"
+source "$root_dir/scripts/docker-test-stack-guards.sh"
 
 action="${1:-}"
 if [[ "$action" != "up" && "$action" != "down" && "$action" != "reset" ]]; then
@@ -65,18 +66,16 @@ check_no_active_import() {
     FROM lock_probe CROSS JOIN legacy_import CROSS JOIN parsing"
   ' | tr -d '[:space:]')"
   IFS='|' read -r lock_busy legacy_active parsing_count recent_parsing <<< "$import_state"
-  if [[ "$lock_busy" == "t" ]]; then
-    reason="advisory_lock"
-  elif [[ "$legacy_active" == "t" ]]; then
-    reason="legacy_import_transaction"
-  else
-    return
-  fi
-  if [[ -n "$reason" ]]; then
-    printf 'Refusing to recreate the test stack: active import detected by %s (parsing=%s, recent_parsing=%s).\n' \
-      "$reason" "${parsing_count:-unknown}" "${recent_parsing:-unknown}" >&2
+  if ! reason="$(active_import_reason "$lock_busy" "$legacy_active")"; then
+    printf 'Could not determine whether an import is active.\n' >&2
     return 1
   fi
+  if [[ -z "$reason" ]]; then
+    return 0
+  fi
+  printf 'Refusing to recreate the test stack: active import detected by %s (parsing=%s, recent_parsing=%s).\n' \
+    "$reason" "${parsing_count:-unknown}" "${recent_parsing:-unknown}" >&2
+  return 1
 }
 
 quiesce_stack() {
@@ -156,8 +155,8 @@ verify_database_initialization() {
           OR has_schema_privilege(\$\$${CNTXT_APP_USER}\$\$, \$\$cntxt\$\$, \$\$CREATE\$\$) THEN
           RAISE EXCEPTION \$\$CNTXT schema/database ownership or privileges are incorrect\$\$;
         END IF;
-        IF (SELECT count(*) FROM cntxt.schema_migrations) <> 13
-          OR (SELECT max(version) FROM cntxt.schema_migrations) <> 13 THEN
+        IF (SELECT count(*) FROM cntxt.schema_migrations) <> 12
+          OR (SELECT max(version) FROM cntxt.schema_migrations) <> 12 THEN
           RAISE EXCEPTION \$\$CNTXT migrations are incomplete\$\$;
         END IF;
         IF to_regclass(\$\$cntxt.academic_imports\$\$) IS NULL
@@ -187,12 +186,11 @@ verify_database_initialization() {
 start_stack() {
   "${compose[@]}" config --quiet
   "${compose[@]}" build
-  "${compose[@]}" up --detach --force-recreate --wait db
-  "${compose[@]}" run --rm migrate
+  "${compose[@]}" up --detach --force-recreate --wait db api
   verify_database_initialization
   mark_interrupted_imports
   ensure_test_admin
-  "${compose[@]}" up --detach --force-recreate --wait --no-deps api web
+  "${compose[@]}" up --detach --force-recreate --wait web
   printf 'Disposable CSV test is ready at http://localhost:18081\n'
 }
 

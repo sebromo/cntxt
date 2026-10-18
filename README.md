@@ -11,7 +11,7 @@ CNTXT is built as a TypeScript monorepo:
 
 - **Web:** React, TypeScript, and Vite.
 - **API:** Node.js 22 LTS and Express with TypeScript, backed by `packages/backend`.
-- **Database:** PostgreSQL with distinct runtime and migration URLs. The API uses `DATABASE_URL`; schema commands use `MIGRATION_DATABASE_URL`.
+- **Database:** PostgreSQL with distinct runtime and migration URLs. The API runtime uses `DATABASE_URL`; startup migrations use `MIGRATION_DATABASE_URL`, which is removed before `server.js` starts.
 - **Authentication:** Better Auth supports institutional email/password, Google OAuth, or both on one account.
 - **Institutional data:** PostgreSQL is the operational source. Administrators stage and confirm institutional CSV imports.
 - **Shared package:** Common contracts and validation rules.
@@ -48,11 +48,11 @@ Build and start the application:
 ```bash
 docker compose up --build -d
 docker compose ps --all
-docker compose logs --tail=50 db migrate api
+docker compose logs --tail=50 db api
 curl --fail http://localhost:3000/health
 ```
 
-Open <http://localhost:8080>. Compose applies the application and Better Auth schema migrations before starting the API. The PostgreSQL volume persists across restarts and normal upgrades; `docker compose down` does not remove it. Do not use `docker compose down -v` unless you intend to delete the local database.
+Open <http://localhost:8080>. The API applies the application and Better Auth schema migrations sequentially before starting `server.js`; a failed migration prevents the API from starting. `DATABASE_URL` retains the restricted runtime role while `MIGRATION_DATABASE_URL` is unset in the server process after migrations. The PostgreSQL volume persists across restarts and normal upgrades; `docker compose down` does not remove it. Do not use `docker compose down -v` unless you intend to delete the local database.
 
 This starts an empty database schema; it does not load institutional records or create an administrator. Academic use requires approved CNTXT data, an active teacher identity, and an explicitly authorized administrator. Coordinate initial data and account provisioning with the CNTXT database operator before treating a fresh installation as ready for users.
 
@@ -70,7 +70,7 @@ cp apps/web/.env.example apps/web/.env
 npm ci
 ```
 
-Set `DATABASE_URL` and `MIGRATION_DATABASE_URL` in `.env`, keep `AUTH_MODE=password` for the initial setup, and set `GOOGLE_ALLOWED_DOMAINS` for the first administrator. The web app discovers enabled login methods from the API at runtime; `VITE_AUTH_MODE` is no longer used. Apply the schemas and run both development servers:
+Set `DATABASE_URL` and `MIGRATION_DATABASE_URL` in `.env`, keep `AUTH_MODE=password` for the initial setup, and set `GOOGLE_ALLOWED_DOMAINS` for the first administrator. The web app discovers enabled login methods from the API at runtime; `VITE_AUTH_MODE` is no longer used. For source development, apply the schemas explicitly and run both development servers:
 
 ```bash
 npm run db:migrate -w @cntxt/api

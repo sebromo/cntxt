@@ -11,5 +11,5 @@ export default defineConfig({
   clean: true,
   loader: { ".sql": "text" },
   noExternal: ["@cntxt/shared", "@cntxt/backend"],
-  external: ["express", "pg", "pino", "pino-http", "better-auth", "kysely"]
+  external: ["dotenv", "express", "pg", "pg-copy-streams", "pino", "pino-http", "better-auth", "kysely"]
 });

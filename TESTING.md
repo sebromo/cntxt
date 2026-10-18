@@ -5,13 +5,13 @@
 Run the following commands from the repository root:
 
 ```bash
-npm run db:migrate-auth -w @cntxt/api
+npm run test:all
 npm run typecheck
 npm test
 npm run build
 ```
 
-These commands check TypeScript correctness, execute the automated test suite, and build the application.
+`npm run test:all` aggregates typechecking, the unit and opt-in integration test suites, and production builds. It does not create or start test infrastructure. PostgreSQL integration tests remain opt-in and must use the isolated `cntxt_test` database with distinct migration and runtime roles.
 
 ## Disposable Docker CSV Test
 
@@ -21,7 +21,7 @@ All CSV acceptance checks run against the graphical browser UI backed by the iso
 
 CSV acceptance is the agent's responsibility; do not ask the user to run commands, open URLs, inspect logs, provision users, or verify results. Do not substitute a direct API call, another port, another Compose project, or another database for the browser acceptance test.
 
-1. Start every run with `bash scripts/docker-test-stack.sh up`. This checks for active API database work, closes the prior idle test stack without deleting its volume, rebuilds the latest workspace changes, force-recreates the same project, applies migrations, and bootstraps the fixture admin if missing.
+1. Start every run with `bash scripts/docker-test-stack.sh up`. This checks for active API database work, closes the prior idle test stack without deleting its volume, rebuilds the latest workspace changes, force-recreates the same project, applies migrations through the API startup command, and bootstraps the fixture admin if missing.
 2. Confirm the web UI and API health are available, then use the integrated browser to sign in as `test-admin@example.test`. The password comes from `.env.docker-test`; never print it or ask the user to sign in.
 3. Upload `EstudiantesMatriculados-Hoja1.csv` and `EstudiantesMatriculados.csv` from the repository root through the admin UI, one at a time. Inspect the preview and never click **Confirmar aplicación**.
 4. Allow at most 60 seconds per file. If it is still `parsing`, record a timeout and the visible progress, do not start the next upload, and stop the test stack. Do not wait indefinitely or report the import as passed.
@@ -31,7 +31,7 @@ CSV acceptance is the agent's responsibility; do not ask the user to run command
    bash scripts/docker-test-stack.sh down
    ```
 
-`down` removes only containers and networks; it preserves the `cntxt-csv-test` database volume. On the next `up`, any `parsing` imports left by the previous shutdown are marked failed as interrupted. PostgreSQL roles are initialized automatically, migrations run on startup, and the admin is bootstrapped automatically if absent. No manual database/admin setup is part of a test run.
+`down` removes only containers and networks; it preserves the `cntxt-csv-test` database volume. On the next `up`, any `parsing` imports left by the previous shutdown are marked failed as interrupted. PostgreSQL roles are initialized automatically, migrations run before the API server starts, and the admin is bootstrapped automatically if absent. No manual database/admin setup is part of a test run.
 
 The stack script uses direct Docker access or authorized `sudo -n`; it never opens an interactive privilege prompt. The host must grant the agent Docker access once through rootless Docker, docker-group membership, or authorized non-interactive sudo. Do not ask the user to run repeated sudo commands or provide a password. If neither access path is available, state the exact host permission blocker and stop; do not silently substitute another test route.
 

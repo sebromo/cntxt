@@ -44,7 +44,7 @@ The following remain important verification points:
 
 - For an empty installation, set `GOOGLE_ALLOWED_DOMAINS` to the initial admin domain and temporarily set `AUTH_BOOTSTRAP_PASSWORD` in the private `.env`; run `npm run admin:bootstrap -w @cntxt/api -- <email> <name>`. The CLI is one-time and has no public HTTP equivalent.
 - Configure Google Client ID/Secret, URL, exact origins, and one or more allowed domains from **Administration → Autenticación**. Register the calculated callback URI in Google Cloud Console; changes apply to new requests without an API restart.
-- Keep `DATABASE_URL` pointed at the intended application database for both methods. Use `MIGRATION_DATABASE_URL` only for explicit schema commands. Integration setup uses `AUTH_TEST_MIGRATION_DATABASE_URL` and runs API tests with `AUTH_TEST_DATABASE_URL`, on the same isolated database but with different roles.
+- Keep `DATABASE_URL` pointed at the intended application database for both methods. Docker Compose uses `MIGRATION_DATABASE_URL` for the two startup migrations, then removes it from the `server.js` process; source deployments use it only for explicit schema commands. Integration setup uses `AUTH_TEST_MIGRATION_DATABASE_URL` and runs API tests with `AUTH_TEST_DATABASE_URL`, on the same isolated `cntxt_test` database but with different roles.
 - Grant or revoke academic-admin access only with verified Better Auth user IDs. The explicit CLI requires `MIGRATION_DATABASE_URL` and does not load `.env` or infer authority from email:
 
 ```bash

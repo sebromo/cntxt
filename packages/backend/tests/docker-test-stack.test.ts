@@ -1,0 +1,77 @@
+import { spawnSync } from "node:child_process";
+import { readFile } from "node:fs/promises";
+import { describe, expect, it } from "vitest";
+
+const rolesSql = readFile(
+  new URL("../../../docker/postgres/init/10-cntxt-roles.sql", import.meta.url),
+  "utf8"
+);
+const stackScript = readFile(
+  new URL("../../../scripts/docker-test-stack.sh", import.meta.url),
+  "utf8"
+);
+const guardLibrary = new URL(
+  "../../../scripts/docker-test-stack-guards.sh",
+  import.meta.url
+).pathname;
+
+const importReason = (lockBusy: string, legacyActive: string) => spawnSync(
+  "bash",
+  [
+    "-c",
+    'source "$1"; active_import_reason "$2" "$3"',
+    "test",
+    guardLibrary,
+    lockBusy,
+    legacyActive
+  ],
+  { encoding: "utf8" }
+);
+
+describe("Docker test PostgreSQL permissions", () => {
+  it("grants CONNECT and TEMPORARY to the app role without granting CREATE", async () => {
+    const sql = await rolesSql;
+
+    expect(sql).toContain(
+      'GRANT CONNECT ON DATABASE :"cntxt_database" TO :"cntxt_migrator_user", :"cntxt_app_user";'
+    );
+    expect(sql).toContain(
+      'GRANT TEMPORARY ON DATABASE :"cntxt_database" TO :"cntxt_app_user";'
+    );
+    expect(sql).not.toMatch(/GRANT\s+CREATE\b[^;]*cntxt_app_user/i);
+  });
+
+  it("keeps the runtime permission check for TEMPORARY and rejects CREATE", async () => {
+    const script = await stackScript;
+
+    expect(script).toContain(
+      'has_database_privilege(\\$\\$${CNTXT_APP_USER}\\$\\$, current_database(), \\$\\$TEMPORARY\\$\\$)'
+    );
+    expect(script).toContain(
+      'has_database_privilege(\\$\\$${CNTXT_APP_USER}\\$\\$, current_database(), \\$\\$CREATE\\$\\$)'
+    );
+  });
+});
+
+describe("Docker test active-import detection", () => {
+  it.each([
+    ["t", "false", "advisory_lock"],
+    ["true", "f", "advisory_lock"],
+    ["false", "t", "legacy_import_transaction"],
+    ["f", "true", "legacy_import_transaction"],
+    ["f", "false", ""],
+    ["false", "f", ""]
+  ])("handles PostgreSQL booleans %s and %s", (lockBusy, legacyActive, reason) => {
+    const result = importReason(lockBusy, legacyActive);
+
+    expect(result.status).toBe(0);
+    expect(result.stdout.trim()).toBe(reason);
+  });
+
+  it("fails closed if the query result is not a PostgreSQL boolean", () => {
+    const result = importReason("unknown", "false");
+
+    expect(result.status).toBe(2);
+    expect(result.stderr).toContain("Unexpected PostgreSQL boolean value");
+  });
+});

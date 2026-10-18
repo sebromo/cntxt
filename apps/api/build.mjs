@@ -19,7 +19,7 @@ const options = {
   platform: "node",
   target: "node22",
   loader: { ".sql": "text" },
-  external: ["express", "pg", "pino", "pino-http", "better-auth", "kysely"]
+  external: ["dotenv", "express", "pg", "pg-copy-streams", "pino", "pino-http", "better-auth", "kysely"]
 };
 
 await rm("dist", { recursive: true, force: true });
