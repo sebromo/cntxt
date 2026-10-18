@@ -78,8 +78,7 @@ export const createAuth = (
           hd: allowedDomains.length === 1 ? allowedDomains[0] : undefined,
           prompt: "select_account",
           requireEmailVerification: true,
-          disableIdTokenSignIn: true,
-          disableImplicitSignUp: true
+          disableIdTokenSignIn: true
         }
       },
     } : {}),

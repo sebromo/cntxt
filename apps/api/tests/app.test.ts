@@ -124,9 +124,10 @@ describe.skipIf(!databaseUrl)("Better Auth Express sessions", () => {
     const activeHeaders = new Headers(validLogin.headers);
     activeHeaders.set("origin", allowedOrigin);
     const activeResponse = await fetch(`${baseUrl}/api/contexto`, { headers: activeHeaders });
-    expect(activeResponse.status).toBe(404);
+    expect(activeResponse.status).toBe(200);
     await expect(activeResponse.json()).resolves.toMatchObject({
-      error: { code: "NO_GROUPS" }
+      docente: { idDocente: "", emailDocenteInstitucional: expect.stringMatching(/@example\.test$/) },
+      grupos: []
     });
 
     await fetch(`${baseUrl}/api/auth/sign-out`, {

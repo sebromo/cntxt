@@ -127,7 +127,7 @@ export function App() {
   return <Shell>
     <header className="topbar"><div><span className="eyebrow">CNTXT / REGISTRO ACADÉMICO</span><h1>Proyectos de aula</h1></div><div className="topbar-actions">{isAdmin && <button className="button subtle" onClick={() => setAdminOpen(!adminOpen)}>{adminOpen ? "Volver a proyectos" : "Administración"}</button>}<button className="button subtle" onClick={logout}>Cerrar sesión</button></div></header>
     {adminOpen ? <AdminPanel onClose={() => setAdminOpen(false)} /> : <>
-    <section className="identity"><div><span className="label">Docente</span><strong>{context.docente.nombreDocente} {context.docente.apellidoDocente}</strong></div><div><span className="label">Cuenta</span><strong>{context.docente.emailDocenteInstitucional}</strong></div></section>
+    <section className="identity"><div><span className="label">Nombre</span><strong>{`${context.docente.nombreDocente} ${context.docente.apellidoDocente}`.trim() || "Usuario institucional"}</strong></div><div><span className="label">Cuenta</span><strong>{context.docente.emailDocenteInstitucional}</strong></div></section>
     <main className="workspace">
       <aside className="group-list"><div className="section-heading"><span className="eyebrow">MIS GRUPOS</span><span className="count">{context.grupos.length}</span></div>{context.grupos.map((item) => <button key={item.idGrupo} className={`group-card ${group?.idGrupo === item.idGrupo ? "selected" : ""}`} onClick={() => void chooseGroup(item)}><span>{item.codigoCurso}</span><strong>{item.nombreCurso || "Curso sin nombre"}</strong><small>Grupo {item.numeroGrupo}</small>{drafts.some((draft) => draft.idGrupo === item.idGrupo) && <small className="draft-badge">Borrador guardado</small>}</button>)}</aside>
       <section className="editor">{!group
@@ -200,7 +200,9 @@ function Shell({ children }: { children: ReactNode }) {
 }
 function Loading({ text, error, onLogout }: { text: string; error: string; onLogout: () => void }) { return <div className="loading"><span className="eyebrow">CNTXT</span><h2>{text}</h2>{error && <div className="alert error">{error}</div>}<button className="button subtle" onClick={onLogout}>Volver al acceso</button></div>; }
 function EmptyState({ drafts, groups, loading, message, error, onOpenDraft }: { drafts: ProyectoBorradorResumen[]; groups: Grupo[]; loading: boolean; message: string; error: string; onOpenDraft: (group: Grupo) => void }) {
-  return <div className="empty"><span className="eyebrow">INICIO</span><h2>Elige un grupo para abrir su proyecto de aula.</h2><p>La matrícula, el currículo y los catálogos se cargarán al seleccionar un grupo.</p>
+  return <div className="empty"><span className="eyebrow">INICIO</span>{groups.length === 0
+    ? <><h2>No se identificaron cursos para esta cuenta.</h2><p>Si debería aparecer un curso para tu nombre y correo institucional, contacta al administrador académico.</p></>
+    : <><h2>Elige un grupo para abrir su proyecto de aula.</h2><p>La matrícula, el currículo y los catálogos se cargarán al seleccionar un grupo.</p></>}
     {message && <div className="alert success" role="status">{message}</div>}
     {error && <div className="alert error" role="alert">{error}</div>}
     {loading && <p>Buscando borradores...</p>}

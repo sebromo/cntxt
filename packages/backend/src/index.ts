@@ -182,10 +182,13 @@ const handleApi = async (request: Request, env: BackendEnv, trustedUser?: AuthUs
   }
   if (url.pathname === "/api/contexto" && request.method === "GET") {
     const groups = await repository.groupsForUser(user);
-    if (groups.length === 0) throw new HttpError(404, "NO_GROUPS", "No se encontraron grupos asignados para el usuario.");
     const first = groups[0];
-    if (!first) throw new HttpError(404, "NO_GROUPS", "No se encontraron grupos asignados para el usuario.");
-    return json({ docente: { idDocente: first.idDocente, nombreDocente: first.nombreDocente, apellidoDocente: first.apellidoDocente, emailDocenteInstitucional: user.email }, grupos: groups }, 200, origin);
+    return json({ docente: {
+      idDocente: first?.idDocente ?? "",
+      nombreDocente: first?.nombreDocente ?? user.name ?? "",
+      apellidoDocente: first?.apellidoDocente ?? "",
+      emailDocenteInstitucional: user.email
+    }, grupos: groups }, 200, origin);
   }
   if (url.pathname === "/api/catalogos" && request.method === "GET") {
     return json(await repository.catalogs(), 200, origin);
