@@ -13,6 +13,7 @@ const installationAuthSettingsSql = readFile(new URL("../src/db/migrations/009_i
 const institutionalStudentEmailSql = readFile(new URL("../src/db/migrations/010_institutional_student_email.sql", import.meta.url), "utf8");
 const institutionalStudentEmailStagingSql = readFile(new URL("../src/db/migrations/011_institutional_student_email_staging.sql", import.meta.url), "utf8");
 const academicImportProgressSql = readFile(new URL("../src/db/migrations/012_academic_import_progress.sql", import.meta.url), "utf8");
+const academicLoadPipelineSql = readFile(new URL("../src/db/migrations/013_academic_load_pipeline.sql", import.meta.url), "utf8");
 
 describe("initial CNTXT PostgreSQL migration", () => {
   it("creates the relational entities in the isolated schema", async () => {
@@ -152,5 +153,22 @@ describe("initial CNTXT PostgreSQL migration", () => {
     expect(sql).toContain("REFERENCES cntxt.academic_imports(import_id) ON DELETE CASCADE");
     expect(sql).toContain("processed_rows integer NOT NULL DEFAULT 0 CHECK (processed_rows >= 0)");
     expect(sql).not.toMatch(/\b(DROP|TRUNCATE)\b/i);
+  });
+
+  it("adds normalized academic-load staging and preserves legacy history without personal data", async () => {
+    const sql = await academicLoadPipelineSql;
+    for (const table of [
+      "academic_loads", "academic_load_students", "academic_load_teachers",
+      "academic_load_courses", "academic_load_groups", "academic_load_enrollments",
+      "academic_load_issues"
+    ]) {
+      expect(sql).toContain(`CREATE TABLE cntxt.${table}`);
+    }
+    expect(sql).toContain("ADD COLUMN IF NOT EXISTS student_code text NOT NULL DEFAULT ''");
+    expect(sql).toContain("FROM cntxt.academic_imports");
+    expect(sql).toContain("ON CONFLICT (load_id) DO NOTHING");
+    expect(sql).toContain("PRIMARY KEY (load_id, period_id, group_id, student_id)");
+    expect(sql).not.toMatch(/\b(DROP|TRUNCATE)\b/i);
+    expect(sql).not.toMatch(/personal_email|phone|address|telefono|celular|direccion/i);
   });
 });

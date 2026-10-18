@@ -44,7 +44,7 @@ export const api = {
     body.set("file", file);
     return request<{ importId: string; status: "parsing" }>("/api/admin/imports", { method: "POST", body });
   },
-  adminImportRows: (id: string, kind: "errors" | "discrepancies", offset = 0) =>
+  adminImportRows: (id: string, kind: "errors" | "warnings" | "discrepancies", offset = 0) =>
     request<{ total: number; rows: Array<Record<string, unknown>> }>(`/api/admin/imports/${encodeURIComponent(id)}/rows?kind=${kind}&offset=${offset}`),
   refreshAcademicPreview: (id: string) => request<AdminImport>(`/api/admin/imports/${encodeURIComponent(id)}/preview`, { method: "POST" }),
   applyAcademicImport: (id: string) => request<{ import: AdminImport; written: Record<string, number> }>(`/api/admin/imports/${encodeURIComponent(id)}/apply`, { method: "POST" }),
@@ -95,7 +95,7 @@ export type AdminEntity = "teacher" | "student" | "course" | "group" | "enrollme
 export interface AdminImport {
   importId: string;
   period: string | null;
-  status: "parsing" | "ready" | "invalid" | "applied" | "failed";
+  status: "parsing" | "ready" | "invalid" | "applied" | "failed" | "legacy";
   uploadedAt: string;
   appliedAt: string | null;
   sourceRows: number;

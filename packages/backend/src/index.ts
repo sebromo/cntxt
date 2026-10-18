@@ -24,7 +24,7 @@ import {
   listAcademicImports,
   prepareAcademicImport,
   refreshAcademicImportPreview
-} from "./academic-imports";
+} from "./academic-loads/service";
 
 const route = (request: Request): URL => new URL(request.url);
 
@@ -165,7 +165,7 @@ const handleApi = async (request: Request, env: BackendEnv, trustedUser?: AuthUs
       if (!action && request.method === "GET") return json(await getAcademicImport(env, importId), 200, origin);
       if (action === "rows" && request.method === "GET") {
         const kind = url.searchParams.get("kind");
-        if (kind !== "errors" && kind !== "discrepancies") {
+        if (kind !== "errors" && kind !== "warnings" && kind !== "discrepancies") {
           throw new HttpError(422, "INVALID_IMPORT_ROW_KIND", "El tipo de filas solicitado no es válido.");
         }
         return json(await listAcademicImportRows(

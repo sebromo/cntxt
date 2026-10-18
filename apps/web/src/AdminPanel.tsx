@@ -40,14 +40,37 @@ const labels: Record<string, string> = {
 const summaryLabels: Record<string, string> = {
   period: "Período",
   sourceRows: "Filas del archivo",
+  acceptedRows: "Filas aceptadas",
+  rejectedRows: "Filas rechazadas",
+  duplicateRows: "Filas duplicadas consolidadas",
+  warningCount: "Advertencias",
   validRows: "Filas válidas",
   errorRows: "Filas con errores",
-  students: "Estudiantes",
-  groups: "Grupos",
-  enrollments: "Matrículas informadas",
+  studentsSeen: "Estudiantes procesados",
+  studentsCreated: "Estudiantes creados",
+  studentsUpdated: "Estudiantes modificados",
+  studentsUnchanged: "Estudiantes sin cambios",
+  studentsRejected: "Estudiantes rechazados",
+  teachersSeen: "Docentes procesados",
+  teachersCreated: "Docentes creados",
+  teachersUpdated: "Docentes modificados",
+  teachersUnchanged: "Docentes sin cambios",
+  teachersRejected: "Docentes rechazados",
+  coursesSeen: "Asignaturas procesadas",
+  coursesCreated: "Asignaturas creadas",
+  coursesUpdated: "Asignaturas modificadas",
+  coursesUnchanged: "Asignaturas sin cambios",
+  coursesRejected: "Asignaturas rechazadas",
+  groupsSeen: "Grupos procesados",
+  groupsCreated: "Grupos creados",
+  groupsUpdated: "Grupos modificados",
+  groupsUnchanged: "Grupos sin cambios",
+  groupsRejected: "Grupos rechazados",
+  enrollmentsSeen: "Matrículas procesadas",
   newEnrollments: "Matrículas nuevas",
   changedEnrollments: "Matrículas modificadas",
   unchangedEnrollments: "Matrículas sin cambios",
+  enrollmentsRejected: "Matrículas rechazadas",
   cancelledEnrollments: "Cancelaciones explícitas",
   newGroups: "Grupos nuevos",
   changedGroups: "Grupos modificados",
@@ -170,7 +193,7 @@ function ImportWorkspace({ setError, setNotice }: { setError: (value: string) =>
   const [selected, setSelected] = useState<AdminImport | null>(null);
   const [file, setFile] = useState<File | null>(null);
   const [rows, setRows] = useState<Row[]>([]);
-  const [rowKind, setRowKind] = useState<"errors" | "discrepancies">("errors");
+  const [rowKind, setRowKind] = useState<"errors" | "warnings" | "discrepancies">("errors");
   const [rowOffset, setRowOffset] = useState(0);
   const [rowTotal, setRowTotal] = useState(0);
   const [busy, setBusy] = useState(false);
@@ -196,7 +219,9 @@ function ImportWorkspace({ setError, setNotice }: { setError: (value: string) =>
         setSelected(batch);
         if (batch.status !== "parsing") {
           await loadHistory();
-          await loadRows(batch, batch.errorRows > 0 ? "errors" : "discrepancies");
+          await loadRows(batch, batch.errorRows > 0
+            ? "errors"
+            : Number(batch.summary.warningCount ?? 0) > 0 ? "warnings" : "discrepancies");
           setNotice(batch.status === "ready"
             ? "Archivo validado. Revisa la vista previa antes de confirmar."
             : "El procesamiento terminó con errores; consulta las filas señaladas.");
@@ -235,7 +260,11 @@ function ImportWorkspace({ setError, setNotice }: { setError: (value: string) =>
     setRows([]);
     setRowOffset(0);
     setRowTotal(0);
-    if (batch.errorRows > 0) void loadRows(batch, "errors").catch((reason: unknown) => setError(errorMessage(reason)));
+    if (batch.errorRows > 0) {
+      void loadRows(batch, "errors").catch((reason: unknown) => setError(errorMessage(reason)));
+    } else if (Number(batch.summary.warningCount ?? 0) > 0) {
+      void loadRows(batch, "warnings").catch((reason: unknown) => setError(errorMessage(reason)));
+    }
   };
 
   const upload = () => run(async () => {
@@ -281,7 +310,7 @@ function ImportWorkspace({ setError, setNotice }: { setError: (value: string) =>
         <div className="admin-section-title"><h3>Historial de importaciones</h3><button className="button subtle" onClick={() => void loadHistory().catch((reason: unknown) => setError(errorMessage(reason)))}>Actualizar</button></div>
         <div className="admin-list">{history.map((batch) => <div className="admin-import-row" key={batch.importId}>
           <button className={`admin-list-row ${selected?.importId === batch.importId ? "selected" : ""}`} onClick={() => selectBatch(batch)}>
-            <strong>{batch.period ?? "Sin período"}</strong><span>{batch.status === "parsing" ? `Procesando · ${batch.progressRows} filas` : `${batch.status} · ${batch.sourceRows} filas · ${batch.errorRows} errores`}</span><small>{new Date(batch.uploadedAt).toLocaleString()}</small>
+            <strong>{batch.period ?? "Sin período"}</strong><span>{batch.status === "parsing" ? `Procesando · ${batch.progressRows} filas` : `${batch.status} · ${batch.sourceRows} filas · ${batch.errorRows} rechazadas`}</span><small>{new Date(batch.uploadedAt).toLocaleString()}</small>
           </button>
           <button className="button subtle admin-import-delete" aria-label={`Eliminar importación ${batch.period ?? "sin período"}`} title="Eliminar importación del historial" disabled={busy} onClick={() => deleteBatch(batch)}>Eliminar</button>
         </div>)}</div>
@@ -290,6 +319,7 @@ function ImportWorkspace({ setError, setNotice }: { setError: (value: string) =>
         <div className="admin-section-title"><h3>Vista previa</h3>{selected && <span className={`admin-status ${selected.status}`}>{selected.status}</span>}</div>
         {!selected ? <p className="admin-muted">Selecciona una importación para revisar sus resultados.</p> : <>
           <p className="admin-id">{selected.importId}</p>
+          {selected.status === "legacy" && <div className="alert">{String(selected.summary.legacyNotice ?? "Carga histórica conservada; vuelve a cargar el CSV para generar una vista previa con el proceso actual.")}</div>}
           {selected.status === "parsing" && <p className="admin-muted" role="status">
             Procesando en el servidor · {selected.progressRows} filas · fase: {selected.progressPhase ?? "staging"}
           </p>}
@@ -300,12 +330,13 @@ function ImportWorkspace({ setError, setNotice }: { setError: (value: string) =>
               <button className="button subtle" disabled={busy} onClick={() => void refreshPreview()}>Actualizar vista previa</button>
               <button className="button primary" disabled={busy} onClick={() => void apply()}>Confirmar aplicación</button>
             </>}
-            <button className="button subtle" disabled={busy} onClick={() => void run(async () => loadRows(selected, "errors"))}>Ver errores ({selected.errorRows})</button>
+            <button className="button subtle" disabled={busy} onClick={() => void run(async () => loadRows(selected, "errors"))}>Ver incidencias ({selected.errorRows} filas rechazadas)</button>
+            <button className="button subtle" disabled={busy || Number(selected.summary.warningCount ?? 0) === 0} onClick={() => void run(async () => loadRows(selected, "warnings"))}>Ver advertencias ({Number(selected.summary.warningCount ?? 0)})</button>
             <button className="button subtle" disabled={busy} onClick={() => void run(async () => loadRows(selected, "discrepancies"))}>Ver diferencias locales</button>
           </div>
           {rows.length > 0 && <>
-            <div className="admin-row-heading"><h4>{rowKind === "errors" ? "Filas con errores" : "Diferencias de correcciones locales"}</h4><span>{rowTotal} filas</span></div>
-            <div className="admin-table-wrap"><table className="admin-table"><thead><tr><th>Fila</th><th>Detalle</th></tr></thead><tbody>{rows.map((row, index) => <tr key={`${String(row.rowNumber)}-${index}`}><td>{String(row.rowNumber ?? "")}</td><td>{rowKind === "errors" ? JSON.stringify(row.errors) : `${String(row.entityType)} / ${String(row.entityId)} / ${String(row.field)}: ${String(row.sourceValue)} → ${String(row.effectiveValue)}`}</td></tr>)}</tbody></table></div>
+            <div className="admin-row-heading"><h4>{rowKind === "errors" ? "Incidencias agrupadas" : rowKind === "warnings" ? "Advertencias" : "Diferencias de correcciones locales"}</h4><span>{rowTotal} {rowKind === "discrepancies" ? "diferencias" : "incidencias"}</span></div>
+            <div className="admin-table-wrap"><table className="admin-table"><thead><tr><th>Fila / alcance</th><th>Detalle</th></tr></thead><tbody>{rows.map((row, index) => <tr key={`${String(row.rowNumber)}-${index}`}><td>{row.rowNumber === null ? `${String(row.scope)} / ${String(row.entityType)}` : `Fila ${String(row.rowNumber)} / ${String(row.entityType)}`}{rowKind !== "discrepancies" && Number(row.affectedRows) > 1 ? ` · ${String(row.affectedRows)} filas` : ""}</td><td>{rowKind !== "discrepancies" ? String((row.issues as Array<{ message?: string }> | undefined)?.[0]?.message ?? row.code ?? "") : `${String(row.entityType)} / ${String(row.entityId)} / ${String(row.field)}: ${String(row.sourceValue)} → ${String(row.effectiveValue)}`}</td></tr>)}</tbody></table></div>
             <div className="admin-pagination"><button className="button subtle" disabled={rowOffset === 0} onClick={() => void run(async () => loadRows(selected, rowKind, Math.max(0, rowOffset - 50)))}>Anterior</button><span>{rowOffset + 1}–{Math.min(rowOffset + rows.length, rowTotal)} de {rowTotal}</span><button className="button subtle" disabled={rowOffset + 50 >= rowTotal} onClick={() => void run(async () => loadRows(selected, rowKind, rowOffset + 50))}>Siguiente</button></div>
           </>}
         </>}

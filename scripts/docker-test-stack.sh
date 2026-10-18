@@ -24,49 +24,62 @@ fi
 compose=("${docker_command[@]}" compose --env-file .env.docker-test --project-name cntxt-csv-test)
 
 check_no_active_import() {
-  local database_container imports_table import_state lock_busy legacy_active parsing_count recent_parsing reason
+  local database_container loads_table load_state lock_busy active_transaction parsing_count recent_parsing reason
   database_container="$("${compose[@]}" ps --status running --services db)"
   if [[ -z "$database_container" ]]; then
     return
   fi
 
-  imports_table="$("${compose[@]}" exec -T db sh -ec '
-    psql -U "$POSTGRES_USER" -d "$CNTXT_DB_NAME" -tA -c "SELECT to_regclass(\$\$cntxt.academic_imports\$\$) IS NOT NULL"
+  loads_table="$("${compose[@]}" exec -T db sh -ec '
+    psql -U "$POSTGRES_USER" -d "$CNTXT_DB_NAME" -tA -c "SELECT to_regclass(\$\$cntxt.academic_loads\$\$) IS NOT NULL"
   ' | tr -d '[:space:]')"
-  if [[ "$imports_table" != "t" ]]; then
+  if [[ "$loads_table" != "t" ]]; then
     return
   fi
 
-  import_state="$("${compose[@]}" exec -T db sh -ec '
+  load_state="$("${compose[@]}" exec -T db sh -ec '
     psql -U "$POSTGRES_USER" -d "$CNTXT_DB_NAME" -tA -F "|" -c "WITH lock_probe AS (
       SELECT pg_try_advisory_lock(hashtext(\$\$cntxt-academic-import-operation\$\$)) AS acquired
     ), parsing AS (
       SELECT count(*) AS total,
         count(*) FILTER (WHERE uploaded_at > now() - interval \$\$60 seconds\$\$) AS recent
-      FROM cntxt.academic_imports
+      FROM cntxt.academic_loads
       WHERE status = \$\$parsing\$\$
-    ), legacy_import AS (
+    ), active_load AS (
       SELECT EXISTS (
         SELECT 1
-        FROM cntxt.academic_imports imports
+        FROM cntxt.academic_loads loads
         JOIN pg_stat_activity activity
           ON activity.application_name = \$\$cntxt-api\$\$
           AND activity.datname = current_database()
-          AND activity.xact_start >= imports.uploaded_at
+          AND activity.xact_start >= loads.uploaded_at
           AND activity.state IN (\$\$active\$\$, \$\$idle in transaction\$\$)
           AND (
             activity.query ILIKE \$\$%academic_import_rows%\$\$
             OR activity.query ILIKE \$\$BEGIN ISOLATION LEVEL REPEATABLE READ%\$\$
           )
-        WHERE imports.status = \$\$parsing\$\$
+        WHERE loads.status = \$\$parsing\$\$
       ) AS present
     )
-    SELECT (NOT lock_probe.acquired)::text, legacy_import.present::text,
+    ), active_current AS (
+      SELECT EXISTS (
+        SELECT 1
+        FROM cntxt.academic_loads loads
+        JOIN pg_stat_activity activity
+          ON activity.application_name = 'cntxt-api'
+          AND activity.datname = current_database()
+          AND activity.xact_start >= loads.uploaded_at
+          AND activity.state IN ('active', 'idle in transaction')
+          AND activity.query ~ 'academic_load_'
+        WHERE loads.status = 'parsing'
+      ) AS present
+    )
+    SELECT ((NOT lock_probe.acquired) OR active_current.present)::text, active_load.present::text,
       parsing.total::text, parsing.recent::text
-    FROM lock_probe CROSS JOIN legacy_import CROSS JOIN parsing"
+    FROM lock_probe CROSS JOIN active_load CROSS JOIN active_current CROSS JOIN parsing"
   ' | tr -d '[:space:]')"
-  IFS='|' read -r lock_busy legacy_active parsing_count recent_parsing <<< "$import_state"
-  if ! reason="$(active_import_reason "$lock_busy" "$legacy_active")"; then
+  IFS='|' read -r lock_busy active_transaction parsing_count recent_parsing <<< "$load_state"
+  if ! reason="$(active_import_reason "$lock_busy" "$active_transaction")"; then
     printf 'Could not determine whether an import is active.\n' >&2
     return 1
   fi
@@ -100,13 +113,14 @@ quiesce_stack() {
 mark_interrupted_imports() {
   "${compose[@]}" exec -T db sh -ec '
     psql -U "$POSTGRES_USER" -d "$CNTXT_DB_NAME" -v ON_ERROR_STOP=1 -c "WITH interrupted AS (
-      UPDATE cntxt.academic_imports
+      UPDATE cntxt.academic_loads
       SET status = \$\$failed\$\$,
-        error_rows = 1,
+        rejected_rows = greatest(rejected_rows, 1),
+        progress_phase = \$\$failed\$\$,
         failure_reason = \$\$Test environment stopped before import processing completed.\$\$,
         summary = jsonb_build_object(\$\$errors\$\$, jsonb_build_array(jsonb_build_object(\$\$message\$\$, \$\$Test environment stopped before import processing completed.\$\$)))
       WHERE status = \$\$parsing\$\$
-      RETURNING import_id
+      RETURNING load_id AS import_id
     )
     UPDATE cntxt.academic_import_progress progress
     SET phase = \$\$failed\$\$, updated_at = now()
@@ -155,9 +169,14 @@ verify_database_initialization() {
           OR has_schema_privilege(\$\$${CNTXT_APP_USER}\$\$, \$\$cntxt\$\$, \$\$CREATE\$\$) THEN
           RAISE EXCEPTION \$\$CNTXT schema/database ownership or privileges are incorrect\$\$;
         END IF;
-        IF (SELECT count(*) FROM cntxt.schema_migrations) <> 12
-          OR (SELECT max(version) FROM cntxt.schema_migrations) <> 12 THEN
+        IF (SELECT count(*) FROM cntxt.schema_migrations) <> 13
+          OR (SELECT max(version) FROM cntxt.schema_migrations) <> 13 THEN
           RAISE EXCEPTION \$\$CNTXT migrations are incomplete\$\$;
+        END IF;
+        IF to_regclass(\$\$cntxt.academic_loads\$\$) IS NULL
+          OR to_regclass(\$\$cntxt.academic_load_students\$\$) IS NULL
+          OR to_regclass(\$\$cntxt.academic_load_issues\$\$) IS NULL THEN
+          RAISE EXCEPTION \$\$CNTXT academic load schema is missing\$\$;
         END IF;
         IF to_regclass(\$\$cntxt.academic_imports\$\$) IS NULL
           OR to_regclass(\$\$cntxt.academic_import_rows\$\$) IS NULL THEN
@@ -176,7 +195,7 @@ verify_database_initialization() {
       BEGIN;
       CREATE TEMP TABLE cntxt_runtime_permission_probe (value integer);
       INSERT INTO cntxt_runtime_permission_probe VALUES (1);
-      SELECT count(*) FROM cntxt.academic_imports;
+      SELECT count(*) FROM cntxt.academic_loads;
       SELECT count(*) FROM cntxt_runtime_permission_probe;
       ROLLBACK;"
     echo "Database initialization verified for the application role."

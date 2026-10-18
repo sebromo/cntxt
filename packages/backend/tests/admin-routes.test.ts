@@ -25,7 +25,7 @@ vi.mock("../src/academic-admin", () => ({
   ...adminMocks,
   isAcademicEntity: (value: string) => ["teacher", "student", "course", "group", "enrollment"].includes(value)
 }));
-vi.mock("../src/academic-imports", () => ({
+vi.mock("../src/academic-loads/service", () => ({
   prepareAcademicImport: adminMocks.prepareAcademicImport,
   listAcademicImports: adminMocks.listAcademicImports,
   deleteAcademicImport: adminMocks.deleteAcademicImport,
@@ -66,6 +66,18 @@ describe("academic admin route authorization", () => {
     expect(response.status).toBe(200);
     await expect(response.json()).resolves.toEqual([{ importId: "batch-1", status: "ready" }]);
     expect(adminMocks.listAcademicImports).toHaveBeenCalledWith(env, 50, 0);
+  });
+
+  it("allows admins to request grouped warnings from an import preview", async () => {
+    adminMocks.isAcademicAdmin.mockResolvedValue(true);
+    adminMocks.listAcademicImportRows.mockResolvedValue({ total: 1, rows: [{ code: "GROUP_SCHEDULE_VARIATION" }] });
+    const response = await fetchApi(request(
+      "/api/admin/imports/123e4567-e89b-12d3-a456-426614174000/rows?kind=warnings"
+    ), env, user);
+    expect(response.status).toBe(200);
+    expect(adminMocks.listAcademicImportRows).toHaveBeenCalledWith(
+      env, "123e4567-e89b-12d3-a456-426614174000", "warnings", 50, 0
+    );
   });
 
   it("rejects import deletion for users without admin access", async () => {

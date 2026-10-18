@@ -57,8 +57,8 @@ describe("Docker test active-import detection", () => {
   it.each([
     ["t", "false", "advisory_lock"],
     ["true", "f", "advisory_lock"],
-    ["false", "t", "legacy_import_transaction"],
-    ["f", "true", "legacy_import_transaction"],
+    ["false", "t", "active_import_transaction"],
+    ["f", "true", "active_import_transaction"],
     ["f", "false", ""],
     ["false", "f", ""]
   ])("handles PostgreSQL booleans %s and %s", (lockBusy, legacyActive, reason) => {

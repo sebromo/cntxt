@@ -54,14 +54,13 @@ The Node API uses PostgreSQL through `DATABASE_URL` with the restricted runtime 
 
 The development database contains imported institutional data, including catalogs, groups, students, enrollments, and curricula. These records are not substitutes for isolated test fixtures.
 
-The opt-in academic import integration suite uses `CNTXT_IMPORT_TEST_DATABASE_URL`. It requires a dedicated PostgreSQL database with `test` in its name and rejects URLs matching `DATABASE_URL` or `AUTH_TEST_DATABASE_URL`. It applies migrations and uses only synthetic, test-prefixed identifiers. Example:
+The opt-in academic-load integration suite uses `CNTXT_IMPORT_TEST_DATABASE_URL` for the runtime role and `CNTXT_IMPORT_TEST_MIGRATION_DATABASE_URL` for a distinct migration role. Both must target the same dedicated PostgreSQL database with `test` in its name; the suite rejects URLs matching `DATABASE_URL` or `AUTH_TEST_DATABASE_URL`. It applies schema migrations only in that isolated database and uses synthetic, test-prefixed identifiers. Once both URLs are configured, run:
 
 ```bash
-export CNTXT_IMPORT_TEST_DATABASE_URL=postgres://localhost:5432/cntxt_import_test
-npx vitest run packages/backend/tests/academic-imports.test.ts
+npm run test --workspace @cntxt/backend -- tests/academic-loads.test.ts
 ```
 
-For explicitly authorized local development validation, the academic import suite also has a guarded mode for the existing `cntxt` database. It requires `NODE_ENV=development`, `CNTXT_LOCAL_DATABASE_TESTS=1`, `CNTXT_IMPORT_TEST_DATABASE_URL` identical to `DATABASE_URL`, a loopback PostgreSQL host, database path `/cntxt`, and role `cntxt`. The schema must already exist; this mode does not create databases, roles, or schemas. It uses synthetic identifiers and cleanup hooks. Never enable this mode against a remote host or production data.
+Do not point import integration tests at the development, staging, or production database. The suite never runs as part of a normal installation or `npm run test:all`; it is opt-in only.
 
 The following integration tests should use an isolated PostgreSQL test environment:
 
@@ -70,25 +69,27 @@ The following integration tests should use an isolated PostgreSQL test environme
 - **Project persistence:** verify transactional saves, rollback on failure, and concurrent-update detection using project versions.
 - **Domain validation:** test enrollments, teams, catalogs, IRAs, and integrations.
 - **Authorization:** verify that a teacher can access permitted groups but cannot access groups assigned to other teachers.
-- **Academic import:** the opt-in suite verifies transactional application, repeated-import idempotence, explicit cancellation, absent-enrollment retention, local corrections, stale-preview rejection, and teacher-assignment conflicts.
+- **Academic loads:** the opt-in suite verifies staged application, repeated-import idempotence, explicit cancellation, absent-enrollment retention, local corrections, and result summaries.
 
 Database integration tests should use a dedicated test database or isolated schema with synthetic fixtures. They must not modify institutional records or production data.
 
 ## Institutional CSV Testing
 
-The admin CSV workflow imports only the exact 27-column institutional academic contract.
+The admin CSV workflow validates the exact 27-column institutional file contract. The parser exposes only the academic allowlist: student identification, internal code, names, institutional email, and the required academic fields. Personal email, telephone, cellphone, residential address, and personal teacher email are excluded before records reach the import pipeline.
 
 A successful `/health` response confirms database connectivity but does not establish that synchronization works.
 
 Import tests should verify:
 
 1. CSV headers and required columns are validated.
-2. `Identificacion`/`IdentificacionDocente` remain text; course code uses the alias prefix only when ` - ` is present and otherwise falls back to `CodigoInterno`.
-3. Only `matriculada` and `cancelada` are accepted; absence from a later file does not cancel or delete an enrollment.
-4. Contradictory enrollment, group, course, or teacher rows are invalidated and cannot be applied.
-5. Staging and preview do not write academic entities; confirmation is transactional and rejects stale fingerprints.
-6. Repeated imports are idempotent, and local corrections remain effective while incoming differences appear in preview.
-7. Synthetic performance coverage can be enabled with `CNTXT_IMPORT_BENCHMARK=1`; use an isolated `CNTXT_IMPORT_TEST_DATABASE_URL` by default. The guarded local-development mode above is permitted only for explicit validation against the existing loopback `cntxt` database, uses synthetic rows, and may need extended Vitest timeouts.
+2. `Identificacion`/`IdentificacionDocente` remain text; student code and institutional email are persisted; personal contact columns never enter staging.
+3. Students and teachers are normalized first, followed by courses, groups, and enrollments. Each entity is staged once and indexed by its natural identity; duplicate enrollment rows with the same state are consolidated.
+4. A row-level error rejects its row. Contradictory values reject the affected student, teacher, course, group, or enrollment and dependent records; entity issues are grouped rather than repeated for every source row. Conflicting group schedules are warnings and use the first non-empty value.
+5. Only `matriculada` and `cancelada` are accepted. An explicit cancellation marks that enrollment inactive; omission from a later file does not delete or cancel it. Groups omitted by the file are not deactivated.
+6. Staging and preview do not write academic entities. A file with errors cannot be applied; a valid file is applied transactionally and stale previews are rejected.
+7. Incoming non-empty source values update canonical source columns. Existing local overrides remain the effective value and are listed as preview discrepancies. Blank optional values preserve existing data. Project- or draft-referenced group identities cannot be changed by an import.
+8. The summary distinguishes created, updated, unchanged, and rejected entities, explicit cancellations, warnings, override discrepancies, and active enrollments absent from the source file.
+9. Synthetic performance coverage normalizes 54,969 representative rows in under two minutes. This measures the in-memory planning stage, not database staging, end-to-end import latency, or actual institutional data. Use an isolated `CNTXT_IMPORT_TEST_DATABASE_URL` for PostgreSQL performance measurements.
 
 ## Authentication and Authorization Testing
 

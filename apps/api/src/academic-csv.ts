@@ -12,11 +12,19 @@ export const ACADEMIC_CSV_HEADERS = [
   "EmailInstitucionalDocente"
 ] as const;
 
-export type AcademicCsvRow = Record<(typeof ACADEMIC_CSV_HEADERS)[number], string>;
+export const ACADEMIC_CSV_IMPORT_HEADERS = [
+  "Periodo", "CodigoEstudiante", "Identificacion", "ApellidosDeEstudiante", "NombresDeEstudiante",
+  "EmailInstitucional", "CodigoInterno", "Asignatura", "AsignaturaSinonimo", "Grupo", "Jornada",
+  "EstadoDeAsignatura", "Horario", "IdentificacionDocente", "ApellidosDeDocente",
+  "NombresDeDocente", "EmailInstitucionalDocente"
+] as const;
+
+export type AcademicCsvRow = Record<string, string>;
 
 const HEADER_SAMPLE_BYTES = 64 * 1024;
 const MAX_RECORD_BYTES = 16 * 1024;
 const delimiters = [",", ";"] as const;
+const importHeaders = new Set<string>(ACADEMIC_CSV_IMPORT_HEADERS);
 
 const readHeaderSample = async (path: string): Promise<string> => {
   const chunks: Buffer[] = [];
@@ -68,7 +76,10 @@ export async function* readAcademicCsv(path: string): AsyncGenerator<AcademicCsv
           headers.some((value, index) => value.trim() !== ACADEMIC_CSV_HEADERS[index])) {
         throw new Error("El archivo cambió mientras se procesaba o sus encabezados no coinciden.");
       }
-      return [...ACADEMIC_CSV_HEADERS];
+      return headers.map((header) => {
+        const name = header.trim();
+        return importHeaders.has(name) ? name : false;
+      });
     },
     delimiter,
     max_record_size: MAX_RECORD_BYTES,

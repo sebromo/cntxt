@@ -32,6 +32,11 @@ describe("institutional CSV parser", () => {
       Identificacion: "001024",
       ApellidosDeEstudiante: "Muñoz, O'Neil",
       NombresDeEstudiante: "Ana María",
+      Email: "personal@example.test",
+      TelefonoEstudiante: "555-0101",
+      CelularEstudiante: "555-0102",
+      DireccionEstudiante: "Calle 1",
+      EmailDocente: "personal-teacher@example.test",
       Asignatura: "Diseño; análisis avanzado",
       Grupo: "001"
     });
@@ -48,6 +53,11 @@ describe("institutional CSV parser", () => {
       Asignatura: "Diseño; análisis avanzado",
       Grupo: "001"
     });
+    expect(records[0]).not.toHaveProperty("Email");
+    expect(records[0]).not.toHaveProperty("TelefonoEstudiante");
+    expect(records[0]).not.toHaveProperty("CelularEstudiante");
+    expect(records[0]).not.toHaveProperty("DireccionEstudiante");
+    expect(records[0]).not.toHaveProperty("EmailDocente");
   });
 
   it("rejects missing and reordered institutional headers", async () => {

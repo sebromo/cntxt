@@ -98,7 +98,7 @@ In the panel, enter the canonical API URL, exact frontend origins, one or more e
 
 Keep `BETTER_AUTH_SECRET` and `AUTH_SETTINGS_ENCRYPTION_KEY` server-side. Generate the encryption key with `openssl rand -hex 32`, back it up securely, and preserve it across restarts; losing it makes the stored Google secret unreadable. Never put any of these secrets in `apps/web/.env`, a `VITE_*` variable, or a frontend build argument. Never share the Google Client Secret in an issue or chat.
 
-Academic administrators use the admin workspace to upload CSVs, inspect validation errors and local-correction differences, refresh previews, and explicitly apply imports. Staged data does not modify academic records until confirmation. To bootstrap or revoke the admin allowlist, use verified Better Auth user IDs with `MIGRATION_DATABASE_URL`:
+Academic administrators use the admin workspace to upload CSVs, inspect grouped validation issues, reconciliation counts, warnings, and local-correction differences, then explicitly apply a valid preview. CSV staging keeps institutional identifiers, names, institutional email, and required academic fields; personal email, phone, cellphone, and residential address are excluded. Importing does not cancel enrollments absent from the file or deactivate omitted groups. Explicit `cancelada` records deactivate only their matching enrollment, and local overrides remain effective while incoming source differences are reported. Staged data does not modify academic records until confirmation. To bootstrap or revoke the admin allowlist, use verified Better Auth user IDs with `MIGRATION_DATABASE_URL`:
 
 ```bash
 MIGRATION_DATABASE_URL="$MIGRATION_DATABASE_URL" npm run admin:access -w @cntxt/api -- grant <target-user-id> <operator-user-id>
