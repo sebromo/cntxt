@@ -1,12 +1,10 @@
 /// <reference path="./db/sql.d.ts" />
 
 import { normalizeProjectDraftPayload, type AuthUser, type ProyectoPayload } from "@cntxt/shared";
-import { authenticateRequest } from "./auth/google";
 import type { BackendEnv } from "./env";
 import { errorResponse, HttpError, json } from "./errors";
 import { CntxtRepository } from "./repositories/cntxt";
-import { inspectSheetsSeed, syncSheetsToPostgres } from "./sync/sheets";
-import { applyMigrations, inspectDatabase } from "./db/migrations";
+import { applyMigrations } from "./db/migrations";
 import {
   academicIdentityOptions,
   adminAuditHistory,
@@ -86,33 +84,14 @@ const handleApi = async (request: Request, env: BackendEnv, trustedUser?: AuthUs
   if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: { "access-control-allow-origin": origin, "access-control-allow-headers": "Authorization, Content-Type", "access-control-allow-methods": "GET, POST, PUT, OPTIONS" } });
 
   const url = route(request);
-  if (url.pathname === "/__ops/migrations" && request.method === "POST") {
-    const suppliedToken = request.headers.get("x-database-migration-token") ?? "";
-    if (env.ENVIRONMENT !== "migration" || !env.DATABASE_MIGRATION_TOKEN || suppliedToken !== env.DATABASE_MIGRATION_TOKEN) {
-      throw new HttpError(404, "NOT_FOUND", "La ruta no existe.");
-    }
-    const action = request.headers.get("x-database-migration-action") ?? "inspect";
-    if (action === "inspect") {
-      return json(await inspectDatabase(env), 200, origin);
-    }
-    if (action === "seed-inspect") {
-      return json(await inspectSheetsSeed(env), 200, origin);
-    }
-    if (action === "seed-sheets") {
-      return json(await syncSheetsToPostgres(env), 200, origin);
-    }
-    if (action !== "apply") throw new HttpError(400, "INVALID_MIGRATION_ACTION", "La acción de migración no es válida.");
-    const applied = await applyMigrations(env);
-    return json({ applied }, 200, origin);
-  }
   if (url.pathname === "/health" && request.method === "GET") {
     await new CntxtRepository(env).ping();
     return json({ status: "ok", service: "cntxt-api", database: "postgres" }, 200, origin);
   }
   if (!url.pathname.startsWith("/api/")) throw new HttpError(404, "NOT_FOUND", "La ruta no existe.");
 
-  if (trustedUser === null) throw new HttpError(401, "AUTH_REQUIRED", "Se requiere autenticación.");
-  const user = trustedUser ?? await authenticateRequest(request, env);
+  if (!trustedUser) throw new HttpError(401, "AUTH_REQUIRED", "Se requiere autenticación.");
+  const user = trustedUser;
   const repository = new CntxtRepository(env);
 
   if (url.pathname === "/api/admin/access" && request.method === "GET") {
@@ -201,9 +180,6 @@ const handleApi = async (request: Request, env: BackendEnv, trustedUser?: AuthUs
   if (url.pathname === "/api/proyectos/borradores" && request.method === "GET") {
     return json(await repository.projectDraftsForUser(user), 200, origin);
   }
-  if (url.pathname === "/api/auth/me" && request.method === "GET") {
-    return json({ user }, 200, origin);
-  }
   if (url.pathname === "/api/contexto" && request.method === "GET") {
     const groups = await repository.groupsForUser(user);
     if (groups.length === 0) throw new HttpError(404, "NO_GROUPS", "No se encontraron grupos asignados para el usuario.");
@@ -274,23 +250,15 @@ const handleApi = async (request: Request, env: BackendEnv, trustedUser?: AuthUs
 };
 
 export async function fetchApi(request: Request, env: BackendEnv, trustedUser?: AuthUser | null): Promise<Response> {
-    try {
-  return await handleApi(request, env, trustedUser);
-    } catch (error) {
-      const requestedOrigin = request.headers.get("origin");
-      const allowedOrigins = env.ALLOWED_ORIGIN.split(",").map((value) => value.trim()).filter(Boolean);
-      const origin = requestedOrigin && allowedOrigins.includes(requestedOrigin) ? requestedOrigin : allowedOrigins[0] ?? "*";
-      if (
-        env.ENVIRONMENT === "migration" &&
-        new URL(request.url).pathname === "/__ops/migrations" &&
-        request.headers.get("x-database-migration-token") === env.DATABASE_MIGRATION_TOKEN
-      ) {
-        const message = error instanceof Error ? error.message : "Unknown migration error.";
-        return errorResponse(new HttpError(500, "MIGRATION_FAILED", message), origin);
-      }
-      return errorResponse(error, origin);
-    }
+  try {
+    return await handleApi(request, env, trustedUser);
+  } catch (error) {
+    const requestedOrigin = request.headers.get("origin");
+    const allowedOrigins = env.ALLOWED_ORIGIN.split(",").map((value) => value.trim()).filter(Boolean);
+    const origin = requestedOrigin && allowedOrigins.includes(requestedOrigin) ? requestedOrigin : allowedOrigins[0] ?? "*";
+    return errorResponse(error, origin);
+  }
 }
 
 export type { BackendEnv } from "./env";
-export { applyMigrations, inspectDatabase, inspectSheetsSeed, syncSheetsToPostgres, isAcademicAdmin, prepareAcademicImport };
+export { applyMigrations, isAcademicAdmin, prepareAcademicImport };

@@ -91,9 +91,6 @@ const inspectWithClient = async (client: import("pg").Client): Promise<DatabaseI
   };
 };
 
-export const inspectDatabase = async (env: BackendEnv): Promise<DatabaseInspection> =>
-  withClient(env, inspectWithClient);
-
 export const applyMigrations = async (env: BackendEnv): Promise<number[]> =>
   withClient(env, async (client) => {
     await client.query("SELECT pg_advisory_lock(hashtext('cntxt-schema-migrations'))");

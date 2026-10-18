@@ -10,22 +10,19 @@ student teams, and their associated learning outcomes.
 CNTXT is built as a TypeScript monorepo:
 
 - **Web:** React, TypeScript, and Vite.
-- **API:** Node.js 22 LTS and Express with TypeScript, backed by the platform-neutral `packages/backend`. The Cloudflare Worker remains an optional compatibility adapter during transition.
+- **API:** Node.js 22 LTS and Express with TypeScript, backed by `packages/backend`.
 - **Database:** PostgreSQL with distinct runtime and migration URLs. The API uses `DATABASE_URL`; schema commands use `MIGRATION_DATABASE_URL`.
-- **Authentication:** Better Auth supports institutional email/password, Google OAuth, or both on one account. The retained Worker still accepts Google ID tokens during transition.
-- **Institutional data:** PostgreSQL is the operational source. Administrators stage and confirm institutional CSV imports; the protected legacy Sheets reader remains available only for explicit migration work.
+- **Authentication:** Better Auth supports institutional email/password, Google OAuth, or both on one account.
+- **Institutional data:** PostgreSQL is the operational source. Administrators stage and confirm institutional CSV imports.
 - **Shared package:** Common contracts and validation rules.
 
 The migrator owns PostgreSQL schema changes; the API runtime role has DML-only access. PostgreSQL stores application data in the `cntxt` schema.
-Institutional Sheets provide source data for catalogs,
-curricula, groups, and enrollments.
 
 ## Repository structure
 
 - `apps/web` — Web application.
 - `apps/api` — Express process, configuration, logging, and migration commands.
-- `apps/worker` — optional Cloudflare adapter for the shared backend; it has no scheduled Sheets job.
-- `packages/backend` — HTTP handler, PostgreSQL repository/migrations, Google Sheets integration, and backend tests used directly by Node.
+- `packages/backend` — HTTP handler, PostgreSQL repository/migrations, CSV import workflow, and backend tests used by Node.
 - `packages/shared` — Shared contracts and validation.
 
 ## Quick Start: Clone and Run
@@ -59,7 +56,7 @@ Open <http://localhost:8080>. Compose applies the application and Better Auth sc
 
 This starts an empty database schema; it does not load institutional records or create an administrator. Academic use requires approved CNTXT data, an active teacher identity, and an explicitly authorized administrator. Coordinate initial data and account provisioning with the CNTXT database operator before treating a fresh installation as ready for users.
 
-The Compose ports bind to the local machine. For access from other computers, use a TLS reverse proxy and configure the public origin as described in [DEPLOYMENT.md](DEPLOYMENT.md). To use an externally managed PostgreSQL database, follow its `docker-compose.external.yml` instructions there.
+The Compose ports bind to the local machine. For remote access, point the Cloudflare Tunnel public hostname at `http://localhost:8080`; do not expose the VM ports publicly. To use an externally managed PostgreSQL database, follow the `docker-compose.external.yml` instructions in [DEPLOYMENT.md](DEPLOYMENT.md).
 
 ### Development from Source
 
@@ -114,12 +111,11 @@ For password-only local use, Google credentials are not required. To test real G
 
 ## Data and security
 
-- Institutional CSV data is staged and applied to PostgreSQL through an audited admin workflow. Scheduled Sheets synchronization is retired.
+- Institutional CSV data is staged and applied to PostgreSQL through an audited admin workflow.
 - Database changes are managed through versioned SQL migrations.
 - Records absent from the source are deactivated rather than
   deleted, preserving historical references.
 - Node API routes use Better Auth's HttpOnly session cookie. A verified identity must be explicitly linked to a teacher ID; matching institutional email does not grant group access.
-- The Worker retains Google ID-token validation as an optional adapter, but has no Sheets cron.
 - Project updates use transactions and version checks to detect
   concurrent modifications.
 
@@ -138,4 +134,4 @@ For password-only local use, Google credentials are not required. To test real G
 
 ## Further documentation
 
-See [`DEPLOYMENT.md`](DEPLOYMENT.md) for environment configuration, database migrations, academic imports, and deployment procedures; see [`TESTING.md`](TESTING.md) for automated and integration test guidance. The production frontend should use same-origin API paths or configure `VITE_API_BASE_URL` explicitly. Historical data provisioning remains operator-managed; legacy administrative exports are retired.
+See [`DEPLOYMENT.md`](DEPLOYMENT.md) for environment configuration, database migrations, academic imports, and deployment procedures; see [`TESTING.md`](TESTING.md) for automated and integration test guidance. The frontend uses same-origin API paths by default. Historical data provisioning remains operator-managed; legacy administrative exports are retired.

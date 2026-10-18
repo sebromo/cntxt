@@ -1,10 +1,10 @@
 # CNTXT — Business Rules
 
-This document describes the business rules implemented by the platform-neutral backend and intended behavior of the application. The optional Cloudflare Worker delegates to the same backend; deployed behavior must still be verified before treating these rules as confirmed production behavior.
+This document describes business rules implemented by the backend and intended behavior of the application. Deployed behavior must still be verified before treating these rules as confirmed production behavior.
 
 ## 1. Identity and Group Access
 
-- Node authenticates users through Better Auth sessions and enforces the institutional domain. When Google OAuth is enabled, the provider must return a verified institutional email. The optional Worker adapter accepts verified Google ID tokens during transition.
+- Node authenticates users through Better Auth sessions and enforces configured institutional email domains. When Google OAuth is enabled, the provider must return a verified institutional email.
 - A teacher account must be explicitly linked by an administrator to an academic teacher ID. The link uses a Better Auth user ID and verified provider identity; email equality alone never grants group access.
 - Groups and enrollments are retrieved for the configured academic period.
 - Every student or project read/write operation must verify that the linked teacher is assigned to the relevant group. Local teacher/group corrections affect effective authorization while persisted foreign keys retain imported identifiers.
@@ -44,7 +44,6 @@ This document describes the business rules implemented by the platform-neutral b
 
 ### Course and group identification
 
-- If a course code appears more than once across curriculum sheets, only its first occurrence in the configured processing order is imported. Later occurrences are ignored in full, even if their data differs. They are neither merged nor used to overwrite the first occurrence.
 - The functional course code is derived from the portion of `AsignaturaSinonimo` before ` - `, when that separator is present. Otherwise, `CodigoInterno` is used.
 - A group is identified using the functional course code and group number.
 - Group numbers remain text to preserve leading zeros.
@@ -58,14 +57,13 @@ This document describes the business rules implemented by the platform-neutral b
 
 ## 4. Migration and Data Handling
 
-- Google Sheets synchronization is no longer scheduled by the Node API or Worker. A token-protected manual seed action remains only for explicit migration/transition work.
 - Administrative record creation, local overrides, teacher identity links, import confirmation, and allowlist changes are auditable. Admin access is granted by verified Better Auth user ID, not email.
 - Historical data provisioning is managed separately from this application's runtime and source-data flow.
 - The pre-import inspection reports counts and conflicts only. It must not expose personal data or write database records.
 
 ## 5. Verification Notes
 
-These rules describe the intended application behavior; this document alone does not prove that every rule is enforced by a deployed Node API or optional Worker adapter.
+These rules describe the intended application behavior; this document alone does not prove that every rule is enforced by a deployed Node API.
 
 In particular, verify the following before relying on these guarantees:
 
@@ -73,8 +71,8 @@ In particular, verify the following before relying on these guarantees:
 - **Project validation:** required fields, catalog membership, curriculum hierarchy, student enrollment, team assignment, project numbering, and PIA integrations are validated server-side.
 - **Transactions and concurrency:** related project records are saved atomically, and stale updates return HTTP `409`.
 - **CSV import:** headers, row validation, preview, transactional apply, idempotence, stale-preview rejection, overrides, and absent-enrollment retention are covered by the isolated PostgreSQL integration suite.
-- **Sheets transition:** no automatic scheduler should run; any manual seed action must be explicitly authorized and treated as migration work.
+- **CSV import:** source headers, row validation, preview, transactional apply, idempotence, stale-preview rejection, overrides, and absent-enrollment retention are covered by the isolated PostgreSQL integration suite.
 - **Teacher assignment recovery:** synchronization correctly resolves institutional teacher identities and repopulates the corresponding teacher and group records.
 - **Migration state:** project-draft functionality and any associated schema changes are verified separately; the presence of rules here does not establish that those features are deployed.
 
-See [DEPLOYMENT.md](DEPLOYMENT.md) for the known deployment and database concerns, and [TESTING.md](TESTING.md) for the required automated, integration, and manual tests.
+See [DEPLOYMENT.md](DEPLOYMENT.md) for deployment and database operations, and [TESTING.md](TESTING.md) for automated, integration, and manual tests.

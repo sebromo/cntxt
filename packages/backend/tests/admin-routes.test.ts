@@ -19,8 +19,7 @@ const adminMocks = vi.hoisted(() => ({
   applyAcademicImport: vi.fn()
 }));
 
-vi.mock("../src/db/migrations", () => ({ applyMigrations: vi.fn(), inspectDatabase: vi.fn() }));
-vi.mock("../src/sync/sheets", () => ({ inspectSheetsSeed: vi.fn(), syncSheetsToPostgres: vi.fn() }));
+vi.mock("../src/db/migrations", () => ({ applyMigrations: vi.fn() }));
 vi.mock("../src/academic-admin", () => ({
   ...adminMocks,
   isAcademicEntity: (value: string) => ["teacher", "student", "course", "group", "enrollment"].includes(value)

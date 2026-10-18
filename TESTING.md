@@ -9,26 +9,24 @@ npm run db:migrate-auth -w @cntxt/api
 npm run typecheck
 npm test
 npm run build
-npm run deploy:dry-run -w @cntxt/worker
 ```
 
-These commands check TypeScript correctness, execute the automated test suite, build the application, and perform a Worker deployment dry run.
+These commands check TypeScript correctness, execute the automated test suite, and build the application.
 
 Current automated tests use synthetic data. Coverage includes:
 
 - Shared validation rules and contracts.
-- Conversion of Google Sheets rows into academic groups and curricula.
 - Repeated IRA labels under different ERA parents.
 - Rejection of contradictory source records.
 - Expected constraints in versioned database migrations.
 - Identity-link authorization and denial of email-only access.
 - CSV header/delimiter parsing, staged import validation, transactional application, idempotence, preview fingerprints, local overrides, and explicit enrollment cancellation.
 
-Passing these tests does not establish that a deployed Node API, PostgreSQL schema, institutional data synchronization, or authentication flow is working correctly. The optional Worker adapter requires separate compatibility validation if it remains deployed.
+Passing these tests does not establish that a deployed Node API, PostgreSQL schema, institutional data import, or authentication flow is working correctly.
 
 ## PostgreSQL Integration Testing
 
-The Node API uses PostgreSQL through `DATABASE_URL` with the restricted runtime role. Migration setup uses `MIGRATION_DATABASE_URL` with the dedicated schema owner. The optional Worker adapter maps Hyperdrive to the same backend contract. CNTXT stores its data in the `cntxt` schema.
+The Node API uses PostgreSQL through `DATABASE_URL` with the restricted runtime role. Migration setup uses `MIGRATION_DATABASE_URL` with the dedicated schema owner. CNTXT stores its data in the `cntxt` schema.
 
 The development database contains imported institutional data, including catalogs, groups, students, enrollments, and curricula. These records are not substitutes for isolated test fixtures.
 
@@ -54,13 +52,13 @@ Database integration tests should use a dedicated test database or isolated sche
 
 ## Institutional CSV Testing
 
-The admin CSV workflow imports only the exact 27-column institutional academic contract. Sheets synchronization is not scheduled; its protected manual seed action is migration-only.
+The admin CSV workflow imports only the exact 27-column institutional academic contract.
 
 A successful `/health` response confirms database connectivity but does not establish that synchronization works.
 
 Import tests should verify:
 
-1. Source spreadsheet headers and required columns are validated.
+1. CSV headers and required columns are validated.
 2. `Identificacion`/`IdentificacionDocente` remain text; course code uses the alias prefix only when ` - ` is present and otherwise falls back to `CodigoInterno`.
 3. Only `matriculada` and `cancelada` are accepted; absence from a later file does not cancel or delete an enrollment.
 4. Contradictory enrollment, group, course, or teacher rows are invalidated and cannot be applied.
@@ -68,18 +66,16 @@ Import tests should verify:
 6. Repeated imports are idempotent, and local corrections remain effective while incoming differences appear in preview.
 7. Synthetic performance coverage can be enabled with `CNTXT_IMPORT_BENCHMARK=1`; use an isolated `CNTXT_IMPORT_TEST_DATABASE_URL` by default. The guarded local-development mode above is permitted only for explicit validation against the existing loopback `cntxt` database, uses synthetic rows, and may need extended Vitest timeouts.
 
-The application does not run an automatic Sheets writer. Do not use the manual migration seed route as a recurring production synchronization job.
 
 ## Authentication and Authorization Testing
 
-The Node API uses Better Auth Google redirect OAuth and PostgreSQL-backed sessions. The retained Worker continues to accept Google identity tokens during transition.
+The Node API uses Better Auth Google redirect OAuth and PostgreSQL-backed sessions.
 
 Tests should cover:
 
 - Verified institutional identities and rejection of unverified addresses or domain lookalikes.
 - Session persistence, expiry, and sign-out revocation.
 - Better Auth cookie requests with credentials and requests without a valid session.
-- Invalid, expired, or incorrectly signed Bearer tokens on the retained Worker.
 - Access to groups only after an explicit Better Auth user/provider identity link exists.
 - An institutional email match with no identity link is denied.
 - Attempts to access another teacher's groups or projects.
@@ -104,7 +100,7 @@ For an empty test installation, use the one-time `admin:bootstrap` CLI with a te
 
 ## Manual Testing: Project Drafts
 
-Project drafts are deployed to [the staging site](https://cntxt-web-staging.pages.dev). Migration 007 is applied, and the compatible Worker and frontend versions are live. Automated tests pass; the following manual acceptance checks are still pending.
+Project drafts are part of the Node application. Automated tests cover their persistence; the following manual acceptance checks can be run in a non-production installation.
 
 Once available in an isolated test environment, verify the following workflow:
 
@@ -147,8 +143,8 @@ A complete test report should distinguish among:
 - **Automated tests:** results from `npm test`.
 - **Static validation:** TypeScript checks and build results.
 - **Database integration tests:** actual PostgreSQL behavior.
-- **External integration tests:** Google OAuth and Sheets access.
-- **Deployment checks:** Node API, PostgreSQL, web proxy, and optional Worker adapter runtime behavior.
+- **External integration tests:** Google OAuth.
+- **Deployment checks:** Node API, PostgreSQL, web proxy, and tunnel routing.
 - **Manual acceptance tests:** user workflows, including drafts and project submission.
 
 Passing local tests alone does not establish that a deployed environment is healthy. Deployment verification must also confirm database schema compatibility, required academic imports or migration-only seed data, correct institutional email data, and the expected authentication and authorization behavior.

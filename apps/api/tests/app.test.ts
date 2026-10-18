@@ -10,8 +10,7 @@ import { fixturePassword, fixtureTeachers } from "../src/test-database";
 import type { BackendEnv } from "@cntxt/backend";
 
 vi.mock("@cntxt/backend/db/migrations", () => ({
-  applyMigrations: vi.fn(),
-  inspectDatabase: vi.fn()
+  applyMigrations: vi.fn()
 }));
 
 const databaseUrl = process.env.AUTH_TEST_DATABASE_URL;
@@ -201,11 +200,6 @@ describe.skipIf(!databaseUrl)("Better Auth Express sessions", () => {
     expect(signUpResponse.status).not.toBe(200);
   });
 });
-vi.mock("@cntxt/backend/sync/sheets", () => ({
-  inspectSheetsSeed: vi.fn(),
-  syncSheetsToPostgres: vi.fn()
-}));
-
 const env = { ALLOWED_ORIGIN: "https://cntxt.example" } as BackendEnv;
 const servers: Array<ReturnType<ReturnType<typeof createApp>["listen"]>> = [];
 

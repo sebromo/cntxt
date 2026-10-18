@@ -12,13 +12,11 @@ if (!applicationRole) throw new Error("CNTXT_APP_USER is required to restrict mi
 const pool = new Pool({ connectionString, application_name: "cntxt-auth-migrations" });
 const baseURL = process.env.BETTER_AUTH_URL ?? "http://localhost:3000";
 const auth = createAuth(pool, {
-  mode: "google",
+  mode: "password",
   baseURL,
   secret: process.env.BETTER_AUTH_SECRET ?? "cntxt-auth-schema-migration-only-secret",
-  googleClientId: process.env.GOOGLE_CLIENT_ID ?? "migration-only-client-id",
-  googleClientSecret: process.env.GOOGLE_CLIENT_SECRET ?? "migration-only-client-secret",
   allowedOrigins: (process.env.ALLOWED_ORIGIN ?? "http://localhost:5173").split(",").map((value) => value.trim()),
-  allowedDomain: process.env.GOOGLE_ALLOWED_DOMAINS ?? process.env.GOOGLE_ALLOWED_DOMAIN ?? "example.invalid"
+  allowedDomain: "example.invalid"
 });
 
 let lockClient: import("pg").PoolClient | undefined;

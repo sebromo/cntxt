@@ -46,15 +46,8 @@ describeWithDatabase("academic import PostgreSQL integration", () => {
     PG_POOL: pool,
     ALLOWED_ORIGIN: "http://localhost",
     GOOGLE_ALLOWED_DOMAIN: "example.test",
-    GOOGLE_CLIENT_ID: "",
-    GOOGLE_SERVICE_ACCOUNT_JSON: "",
     PERIODO_MATRICULAS: "",
-    PERIODO_OPERATIVO: "",
-    ENVIRONMENT: "test",
-    GOOGLE_SHEETS_INFO_ID: "",
-    GOOGLE_SHEETS_ENROLLMENTS_ID: "",
-    GOOGLE_SHEETS_ENROLLMENTS_TAB: "",
-    GOOGLE_SHEETS_CURRICULUM_IDS: ""
+    PERIODO_OPERATIVO: ""
   } as BackendEnv;
   let periodId = "";
   let actorId = "";

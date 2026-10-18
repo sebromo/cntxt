@@ -54,15 +54,8 @@ export const setupTestDatabase = async (options: SetupTestDatabaseOptions): Prom
       PG_POOL: pool,
       ALLOWED_ORIGIN: options.allowedOrigins.join(","),
       GOOGLE_ALLOWED_DOMAIN: options.allowedDomain,
-      GOOGLE_CLIENT_ID: "",
-      GOOGLE_SERVICE_ACCOUNT_JSON: "",
       PERIODO_MATRICULAS: options.periodId,
-      PERIODO_OPERATIVO: options.operationalPeriodId,
-      ENVIRONMENT: options.purpose,
-      GOOGLE_SHEETS_INFO_ID: "",
-      GOOGLE_SHEETS_ENROLLMENTS_ID: "",
-      GOOGLE_SHEETS_ENROLLMENTS_TAB: "Hoja1",
-      GOOGLE_SHEETS_CURRICULUM_IDS: ""
+      PERIODO_OPERATIVO: options.operationalPeriodId
     };
     await applyMigrations(env);
 

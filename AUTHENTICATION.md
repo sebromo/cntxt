@@ -1,6 +1,6 @@
 # CNTXT — Authentication and Authorization
 
-This document describes the authentication and authorization mechanisms for the Node API and the retained Worker, and identifies the validation required before production use.
+This document describes authentication and authorization for the Node API and identifies validation required before production use.
 
 ## 1. Authentication
 
@@ -12,9 +12,6 @@ This document describes the authentication and authorization mechanisms for the 
 - The frontend reads enabled login methods from `/api/auth/options`; `VITE_AUTH_MODE` is no longer the source of truth. The Google Client Secret is encrypted in PostgreSQL with `AUTH_SETTINGS_ENCRYPTION_KEY`, never returned by the settings API, and never included in the frontend bundle.
 - The API accepts Better Auth's HttpOnly, SameSite=Lax session cookie; cookies are Secure when `BETTER_AUTH_URL` uses HTTPS. The API rechecks the persisted user's verified email and domain before creating the trusted identity passed to the shared route handler.
 - The Node browser client does not store or send identity tokens. It uses the Better Auth session and sends cookies with API requests.
-- The retained Worker continues to validate Google ID tokens from Bearer headers using Google's JWKS, issuer, audience, expiration, `email_verified` claim, and configured institutional domain. Do not remove this path until Worker cutover is complete.
-- The Worker `GET /api/auth/me` endpoint remains available during transition; Node exposes Better Auth session endpoints under `/api/auth/*`.
-- The legacy Sheets migration reader uses server-side service-account credentials only when an operator invokes its protected migration action. Those credentials must never be exposed to the browser.
 
 ## 2. Resource-Level Authorization
 
@@ -28,7 +25,7 @@ Authorization must be enforced server-side for every relevant endpoint. Hiding d
 
 ## 3. Validation Status
 
-Automated tests cover exact multi-domain matching, settings validation/encryption, versioned auth replacement, runtime login-option discovery, migration schema, and the Node/Worker auth boundary. An opt-in PostgreSQL integration test exercises Better Auth sign-in, session persistence/expiry/revocation, and cross-teacher resource access on `AUTH_TEST_DATABASE_URL`. A real Google redirect/callback remains a manual local integration check requiring a test OAuth client and registered callback. The retained Worker path still requires validation with its configured OAuth audience.
+Automated tests cover exact multi-domain matching, settings validation/encryption, versioned auth replacement, runtime login-option discovery, and migration schema. An opt-in PostgreSQL integration test exercises Better Auth sign-in, session persistence/expiry/revocation, and cross-teacher resource access on `AUTH_TEST_DATABASE_URL`. A real Google redirect/callback remains a manual local integration check requiring a test OAuth client and registered callback.
 
 Local session checks do not establish that production database permissions, OAuth settings, resource authorization, or application workflows are correctly configured.
 
@@ -42,7 +39,6 @@ The following remain important verification points:
 - Accounts outside all configured domains, including lookalikes and subdomains, are rejected.
 - Teachers cannot read or modify groups or projects assigned to another teacher, and a verified email match alone does not establish teacher access.
 - Database permissions support the required application operations without granting unnecessary privileges.
-- The deployed Worker and frontend use compatible configurations.
 
 ## 4. Secure Configuration and Operations
 
@@ -57,11 +53,10 @@ MIGRATION_DATABASE_URL="$MIGRATION_DATABASE_URL" npm run admin:access -w @cntxt/
 ```
 
 - Link a teacher to an already verified Better Auth account in the admin workspace. Review the teacher and account IDs before confirming; links are unique and audited.
-- For the retained Worker, configure `GOOGLE_CLIENT_ID`, authorized origins, and required secrets in the appropriate Cloudflare environment.
 - Never commit private keys, service-account credentials, or access tokens to the repository.
 - Never include server-side secrets in the frontend bundle.
 - `AUTH_SETTINGS_ENCRYPTION_KEY` must be a stable 32-byte hex key. Preserve a protected backup; losing it makes the saved Google Client Secret unreadable.
-- Apply least privilege to any migration-only Google Sheets service account and PostgreSQL runtime role. Only the separate migrator role receives schema DDL permissions.
+- Apply least privilege to PostgreSQL roles. Only the separate migrator role receives schema DDL permissions.
 - Database migration operations require the additional `ENVIRONMENT=migration` setting and a short-lived secret, as specified by the migration mechanism.
 
 Environment-specific settings must be configured and verified independently. A successful staging login does not, by itself, establish that production authentication or authorization is correctly configured.

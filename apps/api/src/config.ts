@@ -52,16 +52,8 @@ export const loadConfig = (): ApiConfig => {
     ALLOWED_ORIGIN: process.env.ALLOWED_ORIGIN ?? "http://localhost:5173",
     GOOGLE_ALLOWED_DOMAIN: allowedDomains.join(","),
     GOOGLE_ALLOWED_DOMAINS: allowedDomains,
-    GOOGLE_CLIENT_ID: process.env.GOOGLE_CLIENT_ID ?? "",
-    GOOGLE_SERVICE_ACCOUNT_JSON: process.env.GOOGLE_SERVICE_ACCOUNT_JSON ?? "",
     PERIODO_MATRICULAS: process.env.PERIODO_MATRICULAS ?? "20262",
     PERIODO_OPERATIVO: process.env.PERIODO_OPERATIVO ?? "20262",
-    ENVIRONMENT: process.env.ENVIRONMENT ?? "development",
-    GOOGLE_SHEETS_INFO_ID: process.env.GOOGLE_SHEETS_INFO_ID ?? "",
-    GOOGLE_SHEETS_ENROLLMENTS_ID: process.env.GOOGLE_SHEETS_ENROLLMENTS_ID ?? "",
-    GOOGLE_SHEETS_ENROLLMENTS_TAB: process.env.GOOGLE_SHEETS_ENROLLMENTS_TAB ?? "Hoja1",
-    GOOGLE_SHEETS_CURRICULUM_IDS: process.env.GOOGLE_SHEETS_CURRICULUM_IDS ?? "",
-    DATABASE_MIGRATION_TOKEN: process.env.DATABASE_MIGRATION_TOKEN
   };
   const allowedOrigins = (process.env.ALLOWED_ORIGIN ?? "http://localhost:5173")
     .split(",").map((value) => value.trim()).filter(Boolean);
