@@ -11,6 +11,7 @@ import type { BackendEnv } from "../src/env";
 import type { AcademicImportPhase, InstitutionalCsvRecord } from "../src/academic-imports";
 import {
   applyAcademicImport,
+  deleteAcademicImport,
   getAcademicImport,
   listAcademicImports,
   listAcademicImportRows,
@@ -81,7 +82,8 @@ describeWithDatabase("academic import PostgreSQL integration", () => {
     for (const version of ["001_initial", "002_teacher_email_default", "003_unassigned_teacher_groups",
       "004_curriculum_hierarchy", "005_explicit_entity_column_names", "006_institutional_teacher_email",
       "007_project_drafts", "008_academic_imports", "009_installation_auth_settings",
-      "010_institutional_student_email", "011_institutional_student_email_staging"]) {
+      "010_institutional_student_email", "011_institutional_student_email_staging",
+      "012_academic_import_progress"]) {
       const sql = await readFile(new URL(`../src/db/migrations/${version}.sql`, import.meta.url), "utf8");
       await pool.query(sql);
     }
@@ -170,6 +172,32 @@ describeWithDatabase("academic import PostgreSQL integration", () => {
     actorId,
     "a".repeat(64)
   );
+
+  it("deletes one import and its staging without undoing applied academic data", async () => {
+    const studentId = `STUDENT-${crypto.randomUUID()}`;
+    studentIds = [studentId];
+    const batch = await prepare([record(studentId)]);
+    await applyAcademicImport(env, batch.importId, actorId);
+
+    await deleteAcademicImport(env, batch.importId, actorId);
+
+    await expect(getAcademicImport(env, batch.importId)).rejects.toMatchObject({ status: 404 });
+    const staged = await pool.query<{ count: string }>(
+      "SELECT count(*)::text AS count FROM cntxt.academic_import_rows WHERE import_id = $1",
+      [batch.importId]
+    );
+    expect(staged.rows[0]?.count).toBe("0");
+    const enrollment = await pool.query<{ count: string }>(
+      "SELECT count(*)::text AS count FROM cntxt.enrollments WHERE period_id = $1 AND group_id = $2 AND student_id = $3",
+      [periodId, `${courseCode}-01`, studentId]
+    );
+    expect(enrollment.rows[0]?.count).toBe("1");
+    const audit = await pool.query<{ action: string; entity_type: string }>(
+      "SELECT action, entity_type FROM cntxt.academic_admin_audit WHERE actor_user_id = $1 AND entity_key->>'importId' = $2",
+      [actorId, batch.importId]
+    );
+    expect(audit.rows[0]).toEqual({ action: "delete", entity_type: "academic_import" });
+  });
 
   it("hides expired previews and purges their staged rows", async () => {
     const expiredStudentId = `STUDENT-${crypto.randomUUID()}`;

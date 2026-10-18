@@ -12,6 +12,7 @@ const academicImportsSql = readFile(new URL("../src/db/migrations/008_academic_i
 const installationAuthSettingsSql = readFile(new URL("../src/db/migrations/009_installation_auth_settings.sql", import.meta.url), "utf8");
 const institutionalStudentEmailSql = readFile(new URL("../src/db/migrations/010_institutional_student_email.sql", import.meta.url), "utf8");
 const institutionalStudentEmailStagingSql = readFile(new URL("../src/db/migrations/011_institutional_student_email_staging.sql", import.meta.url), "utf8");
+const academicImportProgressSql = readFile(new URL("../src/db/migrations/012_academic_import_progress.sql", import.meta.url), "utf8");
 
 describe("initial CNTXT PostgreSQL migration", () => {
   it("creates the relational entities in the isolated schema", async () => {
@@ -142,6 +143,14 @@ describe("initial CNTXT PostgreSQL migration", () => {
     const sql = await institutionalStudentEmailStagingSql;
     expect(sql).toContain("ALTER TABLE cntxt.academic_import_rows");
     expect(sql).toContain("ADD COLUMN IF NOT EXISTS student_email_institutional text");
+    expect(sql).not.toMatch(/\b(DROP|TRUNCATE)\b/i);
+  });
+
+  it("tracks import processing progress independently from staged rows", async () => {
+    const sql = await academicImportProgressSql;
+    expect(sql).toContain("CREATE TABLE cntxt.academic_import_progress");
+    expect(sql).toContain("REFERENCES cntxt.academic_imports(import_id) ON DELETE CASCADE");
+    expect(sql).toContain("processed_rows integer NOT NULL DEFAULT 0 CHECK (processed_rows >= 0)");
     expect(sql).not.toMatch(/\b(DROP|TRUNCATE)\b/i);
   });
 });

@@ -78,7 +78,7 @@ export const createApp = (env: BackendEnv, logger: Logger, auth?: AuthSource, oa
     }
     if (request.method === "OPTIONS") {
       if (origin && allowedOrigins.includes(origin)) {
-        response.setHeader("access-control-allow-methods", "GET, POST, PUT, OPTIONS");
+        response.setHeader("access-control-allow-methods", "GET, POST, PUT, DELETE, OPTIONS");
         response.setHeader("access-control-allow-headers", "Authorization, Content-Type, X-Requested-With");
         response.setHeader("access-control-max-age", "600");
       }
@@ -210,11 +210,30 @@ export const createApp = (env: BackendEnv, logger: Logger, auth?: AuthSource, oa
         void (async () => {
           const hash = createHash("sha256");
           for await (const chunk of createReadStream(file.path)) hash.update(chunk);
+          const phaseDurationsMs: Record<string, number> = {};
           const result = await prepareAcademicImport(
-            env, readAcademicCsv(file.path), user.id, hash.digest("hex")
+            env, readAcademicCsv(file.path), user.id, hash.digest("hex"),
+            (phase, durationMs) => {
+              phaseDurationsMs[phase] = (phaseDurationsMs[phase] ?? 0) + Math.round(durationMs);
+            },
+            {
+              onCreated: (importId) => response.status(202).json({ importId, status: "parsing" }),
+              onProgress: (phase, processedRows) => logger.info(
+                { phase, processedRows }, "Academic CSV import progress"
+              )
+            }
           );
-          response.status(201).json(result);
-        })().catch(next).finally(cleanup);
+          logger.info({
+            importId: result.importId,
+            status: result.status,
+            sourceRows: result.sourceRows,
+            phaseDurationsMs
+          }, "Academic CSV import phases");
+          if (!response.headersSent) response.status(201).json(result);
+        })().catch((error: unknown) => {
+          if (response.headersSent) logger.error({ err: error }, "Academic CSV import failed after acceptance");
+          else next(error);
+        }).finally(cleanup);
       });
     } catch (error) {
       next(error);

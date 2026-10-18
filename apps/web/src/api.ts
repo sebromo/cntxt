@@ -37,10 +37,12 @@ export const api = {
   updateAdminAuthSettings: (settings: AuthSettingsUpdate) =>
     request<AdminAuthSettings>("/api/admin/auth-settings", { method: "PUT", body: JSON.stringify(settings) }),
   adminImports: () => request<AdminImport[]> ("/api/admin/imports"),
+  adminImport: (id: string) => request<AdminImport>(`/api/admin/imports/${encodeURIComponent(id)}`),
+  deleteAcademicImport: (id: string) => request<{ deleted: boolean }>(`/api/admin/imports/${encodeURIComponent(id)}`, { method: "DELETE" }),
   uploadAcademicImport: (file: File) => {
     const body = new FormData();
     body.set("file", file);
-    return request<AdminImport>("/api/admin/imports", { method: "POST", body });
+    return request<{ importId: string; status: "parsing" }>("/api/admin/imports", { method: "POST", body });
   },
   adminImportRows: (id: string, kind: "errors" | "discrepancies", offset = 0) =>
     request<{ total: number; rows: Array<Record<string, unknown>> }>(`/api/admin/imports/${encodeURIComponent(id)}/rows?kind=${kind}&offset=${offset}`),
@@ -98,6 +100,8 @@ export interface AdminImport {
   appliedAt: string | null;
   sourceRows: number;
   errorRows: number;
+  progressRows: number;
+  progressPhase: string | null;
   summary: Record<string, unknown>;
   failureReason: string | null;
 }

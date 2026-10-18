@@ -184,12 +184,51 @@ function ImportWorkspace({ setError, setNotice }: { setError: (value: string) =>
     setRowOffset(offset);
   };
   useEffect(() => { void loadHistory().catch((reason: unknown) => setError(errorMessage(reason))); }, []);
+  useEffect(() => {
+    const importId = selected?.importId;
+    if (!importId || selected.status !== "parsing") return;
+    let active = true;
+    let timer: ReturnType<typeof setTimeout>;
+    const poll = async (): Promise<void> => {
+      try {
+        const batch = await api.adminImport(importId);
+        if (!active) return;
+        setSelected(batch);
+        if (batch.status !== "parsing") {
+          await loadHistory();
+          await loadRows(batch, batch.errorRows > 0 ? "errors" : "discrepancies");
+          setNotice(batch.status === "ready"
+            ? "Archivo validado. Revisa la vista previa antes de confirmar."
+            : "El procesamiento terminó con errores; consulta las filas señaladas.");
+          return;
+        }
+      } catch (reason) {
+        if (active) setError(errorMessage(reason));
+      }
+      if (active) timer = setTimeout(() => void poll(), 1000);
+    };
+    void poll();
+    return () => { active = false; clearTimeout(timer); };
+  }, [selected?.importId, selected?.status]);
 
   const run = async (operation: () => Promise<void>) => {
     setBusy(true); setError(""); setNotice("");
     try { await operation(); } catch (reason) { setError(errorMessage(reason)); }
     finally { setBusy(false); }
   };
+
+  const deleteBatch = (batch: AdminImport) => run(async () => {
+    if (!window.confirm("¿Eliminar esta importación del historial? Se borrarán su vista previa y filas temporales. Los datos académicos ya aplicados no cambiarán.")) return;
+    await api.deleteAcademicImport(batch.importId);
+    setHistory((current) => current.filter((item) => item.importId !== batch.importId));
+    if (selected?.importId === batch.importId) {
+      setSelected(null);
+      setRows([]);
+      setRowOffset(0);
+      setRowTotal(0);
+    }
+    setNotice("Importación eliminada del historial. Los datos académicos aplicados no se modificaron.");
+  });
 
   const selectBatch = (batch: AdminImport) => {
     setSelected(batch);
@@ -202,12 +241,12 @@ function ImportWorkspace({ setError, setNotice }: { setError: (value: string) =>
   const upload = () => run(async () => {
     if (!file) throw new Error("Selecciona un archivo CSV.");
     if (file.size > 25 * 1024 * 1024) throw new Error("El archivo supera el límite de 25 MiB. Selecciona un CSV más pequeño.");
-    const batch = await api.uploadAcademicImport(file);
+    const accepted = await api.uploadAcademicImport(file);
+    const batch = await api.adminImport(accepted.importId);
     setSelected(batch);
     setFile(null);
-    setNotice(batch.status === "ready" ? "Archivo validado. Revisa la vista previa antes de confirmar." : "Archivo recibido con errores; consulta las filas señaladas.");
+    setNotice("Archivo recibido; el servidor lo está procesando.");
     await loadHistory();
-    await loadRows(batch, batch.errorRows > 0 ? "errors" : "discrepancies");
   });
 
   const refreshPreview = () => selected && run(async () => {
@@ -240,14 +279,20 @@ function ImportWorkspace({ setError, setNotice }: { setError: (value: string) =>
     <div className="admin-two-column">
       <section className="admin-section">
         <div className="admin-section-title"><h3>Historial de importaciones</h3><button className="button subtle" onClick={() => void loadHistory().catch((reason: unknown) => setError(errorMessage(reason)))}>Actualizar</button></div>
-        <div className="admin-list">{history.map((batch) => <button key={batch.importId} className={`admin-list-row ${selected?.importId === batch.importId ? "selected" : ""}`} onClick={() => selectBatch(batch)}>
-          <strong>{batch.period ?? "Sin período"}</strong><span>{batch.status} · {batch.sourceRows} filas · {batch.errorRows} errores</span><small>{new Date(batch.uploadedAt).toLocaleString()}</small>
-        </button>)}</div>
+        <div className="admin-list">{history.map((batch) => <div className="admin-import-row" key={batch.importId}>
+          <button className={`admin-list-row ${selected?.importId === batch.importId ? "selected" : ""}`} onClick={() => selectBatch(batch)}>
+            <strong>{batch.period ?? "Sin período"}</strong><span>{batch.status === "parsing" ? `Procesando · ${batch.progressRows} filas` : `${batch.status} · ${batch.sourceRows} filas · ${batch.errorRows} errores`}</span><small>{new Date(batch.uploadedAt).toLocaleString()}</small>
+          </button>
+          <button className="button subtle admin-import-delete" aria-label={`Eliminar importación ${batch.period ?? "sin período"}`} title="Eliminar importación del historial" disabled={busy} onClick={() => deleteBatch(batch)}>Eliminar</button>
+        </div>)}</div>
       </section>
       <section className="admin-section">
         <div className="admin-section-title"><h3>Vista previa</h3>{selected && <span className={`admin-status ${selected.status}`}>{selected.status}</span>}</div>
         {!selected ? <p className="admin-muted">Selecciona una importación para revisar sus resultados.</p> : <>
           <p className="admin-id">{selected.importId}</p>
+          {selected.status === "parsing" && <p className="admin-muted" role="status">
+            Procesando en el servidor · {selected.progressRows} filas · fase: {selected.progressPhase ?? "staging"}
+          </p>}
           {selected.failureReason && <div className="alert error">{selected.failureReason}</div>}
           <dl className="summary-grid">{Object.entries(selected.summary).map(([key, value]) => <div key={key}><dt>{summaryLabels[key] ?? key}</dt><dd>{String(value ?? "")}</dd></div>)}</dl>
           <div className="admin-actions">

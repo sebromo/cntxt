@@ -5,6 +5,7 @@ import type { AuthUser } from "@cntxt/shared";
 const adminMocks = vi.hoisted(() => ({
   isAcademicAdmin: vi.fn(),
   listAcademicImports: vi.fn(),
+  deleteAcademicImport: vi.fn(),
   adminAuditHistory: vi.fn(),
   academicIdentityOptions: vi.fn(),
   linkTeacherAuthIdentity: vi.fn(),
@@ -27,6 +28,7 @@ vi.mock("../src/academic-admin", () => ({
 vi.mock("../src/academic-imports", () => ({
   prepareAcademicImport: adminMocks.prepareAcademicImport,
   listAcademicImports: adminMocks.listAcademicImports,
+  deleteAcademicImport: adminMocks.deleteAcademicImport,
   getAcademicImport: adminMocks.getAcademicImport,
   listAcademicImportRows: adminMocks.listAcademicImportRows,
   refreshAcademicImportPreview: adminMocks.refreshAcademicImportPreview,
@@ -64,6 +66,23 @@ describe("academic admin route authorization", () => {
     expect(response.status).toBe(200);
     await expect(response.json()).resolves.toEqual([{ importId: "batch-1", status: "ready" }]);
     expect(adminMocks.listAcademicImports).toHaveBeenCalledWith(env, 50, 0);
+  });
+
+  it("rejects import deletion for users without admin access", async () => {
+    adminMocks.isAcademicAdmin.mockResolvedValue(false);
+    const response = await fetchApi(request("/api/admin/imports/123e4567-e89b-12d3-a456-426614174000", "DELETE"), env, user);
+    expect(response.status).toBe(403);
+    await expect(response.json()).resolves.toMatchObject({ error: { code: "ADMIN_REQUIRED" } });
+    expect(adminMocks.deleteAcademicImport).not.toHaveBeenCalled();
+  });
+
+  it("allows admins to delete one import and its staged history", async () => {
+    adminMocks.isAcademicAdmin.mockResolvedValue(true);
+    adminMocks.deleteAcademicImport.mockResolvedValue(undefined);
+    const response = await fetchApi(request("/api/admin/imports/123e4567-e89b-12d3-a456-426614174000", "DELETE"), env, user);
+    expect(response.status).toBe(200);
+    await expect(response.json()).resolves.toEqual({ deleted: true });
+    expect(adminMocks.deleteAcademicImport).toHaveBeenCalledWith(env, "123e4567-e89b-12d3-a456-426614174000", user.subject);
   });
 
   it("reports allowlist access without exposing other admin operations", async () => {

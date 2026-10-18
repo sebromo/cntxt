@@ -1,4 +1,7 @@
 import type { Client, QueryResultRow } from "pg";
+import { Readable } from "node:stream";
+import { pipeline } from "node:stream/promises";
+import { from as copyFrom } from "pg-copy-streams";
 import { performance } from "node:perf_hooks";
 import type { BackendEnv } from "./env";
 import { HttpError } from "./errors";
@@ -10,6 +13,7 @@ export type AcademicImportPhase =
   | "staging_insert"
   | "cross_row_validation"
   | "summary_counts"
+  | "preview_snapshot"
   | "preview_counts"
   | "difference_calculation"
   | "preview_assembly"
@@ -45,8 +49,23 @@ export interface AcademicImportView {
   appliedAt: string | null;
   sourceRows: number;
   errorRows: number;
+  progressRows: number;
+  progressPhase: string | null;
   summary: AcademicImportSummary | Record<string, unknown>;
   failureReason: string | null;
+}
+
+export type AcademicImportProgressPhase =
+  | "staging"
+  | "cross_row_validation"
+  | "summary_counts"
+  | "preview"
+  | "complete"
+  | "failed";
+
+export interface AcademicImportCallbacks {
+  onCreated?: (importId: string) => void;
+  onProgress?: (phase: AcademicImportProgressPhase, processedRows: number) => void;
 }
 
 interface StagedRow {
@@ -73,7 +92,7 @@ interface StagedRow {
 }
 
 const MAX_IMPORT_ROWS = 250_000;
-const INSERT_BATCH_SIZE = 500;
+const INSERT_BATCH_SIZE = 2_500;
 const sourceHeaders = {
   period: "Periodo",
   studentId: "Identificacion",
@@ -156,23 +175,20 @@ const insertStagedRows = async (client: Client, importId: string, rows: StagedRo
     "schedule", "course_status", "teacher_id", "teacher_first_name", "teacher_last_name",
     "teacher_email_institutional", "row_errors"
   ];
-  const values: unknown[] = [];
-  const tuples = rows.map((row) => {
-    const valuesInRow: unknown[] = [
-      importId, row.rowNumber, row.periodId || null, row.studentId || null,
-      row.studentFirstName, row.studentLastName, row.studentEmail, row.internalCode || null, row.courseCode || null,
-      row.courseName || null, row.courseAlias, row.groupId || null, row.groupNumber || null,
-      row.shift, row.schedule, row.courseStatus || null, row.teacherId || null,
-      row.teacherFirstName, row.teacherLastName, row.teacherEmail, JSON.stringify(row.errors)
-    ];
-    return `(${valuesInRow.map((value) => {
-      values.push(value);
-      return `$${values.length}`;
-    }).join(", ")})`;
-  });
-  await client.query(
-    `INSERT INTO cntxt.academic_import_rows (${columns.join(", ")}) VALUES ${tuples.join(", ")}`,
-    values
+  const csvField = (value: string | number | null): string => value === null
+    ? "\\N"
+    : `"${String(value).replaceAll('"', '""')}"`;
+  const csvRows = rows.map((row) => [
+    importId, row.rowNumber, row.periodId || null, row.studentId || null,
+    row.studentFirstName, row.studentLastName, row.studentEmail, row.internalCode || null,
+    row.courseCode || null, row.courseName || null, row.courseAlias, row.groupId || null,
+    row.groupNumber || null, row.shift, row.schedule, row.courseStatus || null,
+    row.teacherId || null, row.teacherFirstName, row.teacherLastName, row.teacherEmail,
+    JSON.stringify(row.errors)
+  ].map(csvField).join(",") + "\n");
+  await pipeline(
+    Readable.from(csvRows),
+    client.query(copyFrom(`COPY cntxt.academic_import_rows (${columns.join(", ")}) FROM STDIN WITH (FORMAT csv, NULL '\\N')`))
   );
 };
 
@@ -331,6 +347,41 @@ const previewQueries = async (
   periodId: string | null,
   observePhase?: AcademicImportPhaseObserver
 ): Promise<{ summary: AcademicImportSummary; fingerprint: string }> => {
+  const snapshotStartedAt = observePhase ? performance.now() : 0;
+  await client.query(`
+    CREATE TEMP TABLE cntxt_import_source_enrollments ON COMMIT DROP AS
+    SELECT DISTINCT ON (period_id, group_id, student_id)
+      row_number, period_id, group_id, student_id, student_first_name, student_last_name,
+      student_email_institutional, course_status, course_code, course_name, course_alias,
+      group_number, shift, schedule, teacher_id, teacher_first_name, teacher_last_name,
+      teacher_email_institutional
+    FROM cntxt.academic_import_rows
+    WHERE import_id = $1 AND row_errors = '[]'::jsonb
+    ORDER BY period_id, group_id, student_id, row_number
+  `, [importId]);
+  await client.query(`
+    CREATE UNIQUE INDEX ON cntxt_import_source_enrollments (period_id, group_id, student_id)
+  `);
+  await client.query("CREATE INDEX ON cntxt_import_source_enrollments (row_number)");
+  await client.query(`
+    CREATE TEMP TABLE cntxt_import_source_groups ON COMMIT DROP AS
+    SELECT period_id, group_id, min(course_code) AS course_code, min(group_number) AS group_number,
+      min(course_name) AS course_name, min(course_alias) AS course_alias,
+      min(internal_code) AS internal_code, min(shift) AS shift,
+      (array_agg(NULLIF(schedule, '') ORDER BY row_number)
+        FILTER (WHERE NULLIF(schedule, '') IS NOT NULL))[1] AS schedule,
+      CASE WHEN count(DISTINCT NULLIF(teacher_id, '')) > 1 THEN NULL ELSE max(NULLIF(teacher_id, '')) END AS teacher_id
+    FROM cntxt.academic_import_rows
+    WHERE import_id = $1 AND row_errors = '[]'::jsonb
+    GROUP BY period_id, group_id
+  `, [importId]);
+  await client.query(`
+    CREATE UNIQUE INDEX ON cntxt_import_source_groups (period_id, group_id)
+  `);
+  await client.query("ANALYZE cntxt_import_source_enrollments");
+  await client.query("ANALYZE cntxt_import_source_groups");
+  if (observePhase) observePhase("preview_snapshot", performance.now() - snapshotStartedAt);
+
   const statsStartedAt = observePhase ? performance.now() : 0;
   const stats = await client.query<{
     source_rows: string;
@@ -342,24 +393,20 @@ const previewQueries = async (
     duplicate_enrollments: string;
     teacher_assignment_conflicts: string;
   }>(`
-    WITH valid AS (
-      SELECT * FROM cntxt.academic_import_rows
-      WHERE import_id = $1 AND row_errors = '[]'::jsonb
-    ), teacher_conflicts AS (
-      SELECT DISTINCT period_id, group_id
-      FROM cntxt.academic_import_rows
-      WHERE import_id = $1
-        AND row_errors @> '[{"code":"TEACHER_ASSIGNMENT_CONFLICT"}]'::jsonb
-    )
     SELECT
-      (SELECT count(*) FROM cntxt.academic_import_rows WHERE import_id = $1)::text AS source_rows,
-      (SELECT count(*) FROM valid)::text AS valid_rows,
-      (SELECT count(*) FROM cntxt.academic_import_rows WHERE import_id = $1 AND row_errors <> '[]'::jsonb)::text AS error_rows,
-      (SELECT count(DISTINCT student_id) FROM valid)::text AS students,
-      (SELECT count(DISTINCT (period_id, group_id)) FROM valid)::text AS groups,
-      (SELECT count(DISTINCT (period_id, group_id, student_id)) FROM valid)::text AS enrollments,
-      (SELECT count(*) - count(DISTINCT (period_id, group_id, student_id)) FROM valid)::text AS duplicate_enrollments,
-      (SELECT count(*) FROM teacher_conflicts)::text AS teacher_assignment_conflicts
+      count(*)::text AS source_rows,
+      count(*) FILTER (WHERE row_errors = '[]'::jsonb)::text AS valid_rows,
+      count(*) FILTER (WHERE row_errors <> '[]'::jsonb)::text AS error_rows,
+      count(DISTINCT student_id) FILTER (WHERE row_errors = '[]'::jsonb)::text AS students,
+      count(DISTINCT (period_id, group_id)) FILTER (WHERE row_errors = '[]'::jsonb)::text AS groups,
+      count(DISTINCT (period_id, group_id, student_id)) FILTER (WHERE row_errors = '[]'::jsonb)::text AS enrollments,
+      (count(*) FILTER (WHERE row_errors = '[]'::jsonb) -
+        count(DISTINCT (period_id, group_id, student_id)) FILTER (WHERE row_errors = '[]'::jsonb))::text AS duplicate_enrollments,
+      count(DISTINCT (period_id, group_id)) FILTER (
+        WHERE row_errors @> '[{"code":"TEACHER_ASSIGNMENT_CONFLICT"}]'::jsonb
+      )::text AS teacher_assignment_conflicts
+    FROM cntxt.academic_import_rows
+    WHERE import_id = $1
   `, [importId]);
   if (observePhase) observePhase("preview_counts", performance.now() - statsStartedAt);
   const stat = stats.rows[0];
@@ -377,31 +424,13 @@ const previewQueries = async (
     unreported_active_enrollments: string;
     fingerprint: string;
   }>(`
-    WITH source_enrollments AS (
-      SELECT DISTINCT ON (period_id, group_id, student_id)
-        row_number, period_id, group_id, student_id, student_first_name, student_last_name,
-        student_email_institutional, course_status, course_code, course_name, course_alias,
-        group_number, shift, schedule, teacher_id
-      FROM cntxt.academic_import_rows
-      WHERE import_id = $1 AND row_errors = '[]'::jsonb
-      ORDER BY period_id, group_id, student_id, row_number
-    ), source_groups AS (
-      SELECT period_id, group_id, min(course_code) AS course_code, min(group_number) AS group_number,
-        min(course_name) AS course_name, min(course_alias) AS course_alias,
-        min(internal_code) AS internal_code, min(shift) AS shift,
-        (array_agg(NULLIF(schedule, '') ORDER BY row_number)
-          FILTER (WHERE NULLIF(schedule, '') IS NOT NULL))[1] AS schedule,
-        CASE WHEN count(DISTINCT NULLIF(teacher_id, '')) > 1 THEN NULL ELSE max(NULLIF(teacher_id, '')) END AS teacher_id
-      FROM cntxt.academic_import_rows
-      WHERE import_id = $1 AND row_errors = '[]'::jsonb
-      GROUP BY period_id, group_id
-    ), compared AS (
+    WITH compared AS (
       SELECT r.*, e.student_id AS existing_student_id, e.course_status AS existing_course_status,
         eo.override_value AS enrollment_override,
         s.student_first_name AS existing_first_name, s.student_last_name AS existing_last_name,
         s.student_email_institutional AS existing_student_email,
         so_first.override_value AS student_first_override, so_last.override_value AS student_last_override
-      FROM source_enrollments r
+      FROM cntxt_import_source_enrollments r
       LEFT JOIN cntxt.enrollments e ON e.period_id = r.period_id AND e.group_id = r.group_id AND e.student_id = r.student_id
       LEFT JOIN cntxt.students s ON s.student_id = r.student_id
       LEFT JOIN cntxt.academic_overrides eo ON eo.entity_type = 'enrollment' AND eo.period_id = r.period_id
@@ -417,7 +446,7 @@ const previewQueries = async (
         g.group_number AS existing_group_number, g.schedule AS existing_schedule, g.shift AS existing_shift,
         go_schedule.override_value AS schedule_override, go_shift.override_value AS shift_override,
         g.teacher_id AS existing_teacher_id, go_teacher.override_value AS teacher_override
-      FROM source_groups source
+      FROM cntxt_import_source_groups source
       LEFT JOIN cntxt.academic_groups g ON g.period_id = source.period_id AND g.group_id = source.group_id
       LEFT JOIN cntxt.courses c ON c.course_code = source.course_code
       LEFT JOIN cntxt.academic_overrides co_name ON co_name.entity_type = 'course' AND co_name.entity_id = source.course_code
@@ -521,7 +550,7 @@ const previewQueries = async (
         AND coalesce(nullif(eo.override_value, ''), nullif(e.course_status, ''),
           CASE WHEN e.active THEN 'matriculada' ELSE 'cancelada' END) = 'matriculada'
         AND NOT EXISTS (
-          SELECT 1 FROM source_enrollments r
+          SELECT 1 FROM cntxt_import_source_enrollments r
           WHERE r.period_id = e.period_id AND r.group_id = e.group_id AND r.student_id = e.student_id
         )
     ), current_fingerprint AS (
@@ -535,7 +564,7 @@ const previewQueries = async (
           go_schedule.override_value, go_shift.override_value
         )::text), '' ORDER BY r.row_number), '') || ':' || (SELECT total FROM unreported)
       ) AS value
-      FROM source_enrollments r
+      FROM cntxt_import_source_enrollments r
       LEFT JOIN cntxt.enrollments e ON e.period_id = r.period_id AND e.group_id = r.group_id AND e.student_id = r.student_id
       LEFT JOIN cntxt.students s ON s.student_id = r.student_id
       LEFT JOIN cntxt.academic_groups g ON g.period_id = r.period_id AND g.group_id = r.group_id
@@ -597,16 +626,37 @@ const importView = (row: QueryResultRow): AcademicImportView => ({
   appliedAt: row.applied_at?.toISOString() ?? null,
   sourceRows: row.source_rows,
   errorRows: row.error_rows,
+  progressRows: row.progress_rows ?? row.source_rows,
+  progressPhase: row.progress_phase ?? null,
   summary: row.summary,
   failureReason: row.failure_reason
 });
+
+const updateImportProgress = async (
+  env: BackendEnv,
+  importId: string,
+  phase: AcademicImportProgressPhase,
+  processedRows: number,
+  callbacks?: AcademicImportCallbacks
+): Promise<void> => {
+  await withClient(env, async (client) => {
+    await client.query(`
+      INSERT INTO cntxt.academic_import_progress (import_id, phase, processed_rows)
+      VALUES ($1, $2, $3)
+      ON CONFLICT (import_id) DO UPDATE
+      SET phase = EXCLUDED.phase, processed_rows = EXCLUDED.processed_rows, updated_at = now()
+    `, [importId, phase, processedRows]);
+  });
+  callbacks?.onProgress?.(phase, processedRows);
+};
 
 export const prepareAcademicImport = async (
   env: BackendEnv,
   rows: AsyncIterable<InstitutionalCsvRecord>,
   uploadedBy: string,
   fileSha256: string,
-  observePhase?: AcademicImportPhaseObserver
+  observePhase?: AcademicImportPhaseObserver,
+  callbacks?: AcademicImportCallbacks
 ): Promise<AcademicImportView> => {
   const importId = crypto.randomUUID();
   await withClient(env, async (client) => {
@@ -618,7 +668,12 @@ export const prepareAcademicImport = async (
       INSERT INTO cntxt.academic_imports (import_id, file_sha256, status, uploaded_by)
       VALUES ($1, $2, 'parsing', $3)
     `, [importId, fileSha256, uploadedBy]);
+    await client.query(`
+      INSERT INTO cntxt.academic_import_progress (import_id, phase, processed_rows)
+      VALUES ($1, 'staging', 0)
+    `, [importId]);
   });
+  callbacks?.onCreated?.(importId);
 
   let stagedCount = 0;
   let validationDurationMs = 0;
@@ -647,20 +702,24 @@ export const prepareAcademicImport = async (
             await insertStagedRows(client, importId, batch);
             if (observePhase) stagingInsertDurationMs += performance.now() - insertStartedAt;
             batch = [];
+            await updateImportProgress(env, importId, "staging", stagedCount, callbacks);
           }
         }
         if (batch.length > 0) {
           const insertStartedAt = observePhase ? performance.now() : 0;
           await insertStagedRows(client, importId, batch);
           if (observePhase) stagingInsertDurationMs += performance.now() - insertStartedAt;
+          await updateImportProgress(env, importId, "staging", stagedCount, callbacks);
         }
         observePhase?.("validation", validationDurationMs);
         observePhase?.("staging_insert", stagingInsertDurationMs);
         if (stagedCount === 0) throw new Error("El archivo no contiene filas académicas.");
         await client.query("ANALYZE cntxt.academic_import_rows");
+        await updateImportProgress(env, importId, "cross_row_validation", stagedCount, callbacks);
         const crossRowStartedAt = observePhase ? performance.now() : 0;
         await markCrossRowErrors(client, importId);
         if (observePhase) observePhase("cross_row_validation", performance.now() - crossRowStartedAt);
+        await updateImportProgress(env, importId, "summary_counts", stagedCount, callbacks);
         const summaryStartedAt = observePhase ? performance.now() : 0;
         const totals = await client.query<{ source_rows: string; valid_rows: string; error_rows: string }>(`
           SELECT count(*)::text AS source_rows,
@@ -676,6 +735,7 @@ export const prepareAcademicImport = async (
         `, [importId]);
         const periodId = periodResult.rows[0]?.period_id ?? null;
         if (observePhase) observePhase("summary_counts", performance.now() - summaryStartedAt);
+        await updateImportProgress(env, importId, "preview", stagedCount, callbacks);
         const previewStartedAt = observePhase ? performance.now() : 0;
         const { summary, fingerprint } = await previewQueries(client, importId, periodId, observePhase);
         if (observePhase) observePhase("preview_total", performance.now() - previewStartedAt);
@@ -691,6 +751,7 @@ export const prepareAcademicImport = async (
           status, fingerprint, JSON.stringify(summary)]);
         await client.query("COMMIT");
         if (observePhase) observePhase("preview_persist", performance.now() - persistStartedAt);
+        await updateImportProgress(env, importId, "complete", stagedCount, callbacks);
       } catch (error) {
         await client.query("ROLLBACK");
         throw error;
@@ -707,11 +768,16 @@ export const prepareAcademicImport = async (
         WHERE import_id = $1
       `, [importId, stagedCount, reason.slice(0, 500)]);
     });
+    await updateImportProgress(env, importId, "failed", stagedCount, callbacks);
   }
 
   return withClient(env, async (client) => {
-    const result = await client.query(
-      "SELECT * FROM cntxt.academic_imports WHERE import_id = $1",
+    const result = await client.query(`
+      SELECT imports.*, progress.phase AS progress_phase, progress.processed_rows AS progress_rows
+      FROM cntxt.academic_imports imports
+      LEFT JOIN cntxt.academic_import_progress progress USING (import_id)
+      WHERE imports.import_id = $1
+    `,
       [importId]
     );
     const row = result.rows[0];
@@ -749,8 +815,12 @@ export const refreshAcademicImportPreview = async (env: BackendEnv, importId: st
 
 export const getAcademicImport = async (env: BackendEnv, importId: string): Promise<AcademicImportView> =>
   withClient(env, async (client) => {
-    const result = await client.query(
-      "SELECT * FROM cntxt.academic_imports WHERE import_id = $1 AND expires_at > now()",
+    const result = await client.query(`
+      SELECT imports.*, progress.phase AS progress_phase, progress.processed_rows AS progress_rows
+      FROM cntxt.academic_imports imports
+      LEFT JOIN cntxt.academic_import_progress progress USING (import_id)
+      WHERE imports.import_id = $1 AND imports.expires_at > now()
+    `,
       [importId]
     );
     if (!result.rows[0]) throw new HttpError(404, "IMPORT_NOT_FOUND", "La importación no existe o ya expiró.");
@@ -760,12 +830,51 @@ export const getAcademicImport = async (env: BackendEnv, importId: string): Prom
 export const listAcademicImports = async (env: BackendEnv, limit = 50, offset = 0): Promise<AcademicImportView[]> =>
   withClient(env, async (client) => {
     const result = await client.query(`
-      SELECT * FROM cntxt.academic_imports
-      WHERE expires_at > now()
-      ORDER BY uploaded_at DESC, import_id DESC
+      SELECT imports.*, progress.phase AS progress_phase, progress.processed_rows AS progress_rows
+      FROM cntxt.academic_imports imports
+      LEFT JOIN cntxt.academic_import_progress progress USING (import_id)
+      WHERE imports.expires_at > now()
+      ORDER BY imports.uploaded_at DESC, imports.import_id DESC
       LIMIT $1 OFFSET $2
     `, [Math.min(Math.max(limit, 1), 100), Math.max(offset, 0)]);
     return result.rows.map(importView);
+  });
+
+export const deleteAcademicImport = async (env: BackendEnv, importId: string, actorUserId: string): Promise<void> =>
+  withClient(env, async (client) => {
+    await client.query("BEGIN");
+    try {
+      const result = await client.query<{
+        status: string;
+        period_id: string | null;
+        source_rows: number;
+        uploaded_at: Date;
+      }>(`
+        SELECT status, period_id, source_rows, uploaded_at
+        FROM cntxt.academic_imports
+        WHERE import_id = $1
+        FOR UPDATE
+      `, [importId]);
+      const batch = result.rows[0];
+      if (!batch) throw new HttpError(404, "IMPORT_NOT_FOUND", "La importación no existe o ya expiró.");
+      if (batch.status === "parsing" && Date.now() - batch.uploaded_at.getTime() < 5 * 60 * 1000) {
+        throw new HttpError(409, "IMPORT_IN_PROGRESS", "No se puede eliminar una importación que aún se está procesando.");
+      }
+
+      await client.query("DELETE FROM cntxt.academic_imports WHERE import_id = $1", [importId]);
+      await client.query(`
+        INSERT INTO cntxt.academic_admin_audit (actor_user_id, action, entity_type, entity_key, old_value)
+        VALUES ($1, 'delete', 'academic_import', $2::jsonb, $3)
+      `, [actorUserId, JSON.stringify({ importId }), JSON.stringify({
+        status: batch.status,
+        period: batch.period_id,
+        sourceRows: batch.source_rows
+      })]);
+      await client.query("COMMIT");
+    } catch (error) {
+      await client.query("ROLLBACK");
+      throw error;
+    }
   });
 
 export const listAcademicImportRows = async (

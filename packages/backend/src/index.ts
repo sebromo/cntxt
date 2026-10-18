@@ -18,6 +18,7 @@ import {
 } from "./academic-admin";
 import {
   applyAcademicImport,
+  deleteAcademicImport,
   getAcademicImport,
   listAcademicImportRows,
   listAcademicImports,
@@ -157,6 +158,10 @@ const handleApi = async (request: Request, env: BackendEnv, trustedUser?: AuthUs
     if (importRoute?.[1]) {
       const importId = requireImportId(importRoute[1]);
       const action = importRoute[2];
+      if (!action && request.method === "DELETE") {
+        await deleteAcademicImport(env, importId, user.subject);
+        return json({ deleted: true }, 200, origin);
+      }
       if (!action && request.method === "GET") return json(await getAcademicImport(env, importId), 200, origin);
       if (action === "rows" && request.method === "GET") {
         const kind = url.searchParams.get("kind");

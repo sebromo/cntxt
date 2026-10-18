@@ -1,0 +1,214 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+root_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+cd "$root_dir"
+
+action="${1:-}"
+if [[ "$action" != "up" && "$action" != "down" && "$action" != "reset" ]]; then
+  printf 'Usage: bash scripts/docker-test-stack.sh {up|down|reset}\n' >&2
+  exit 2
+fi
+
+docker_command=(docker)
+if ! docker info >/dev/null 2>&1; then
+  if sudo -n docker info >/dev/null 2>&1; then
+    docker_command=(sudo -n docker)
+  else
+    printf 'No non-interactive Docker daemon access. Configure rootless Docker, docker-group access, or authorized sudo -n once; tests will not prompt the user.\n' >&2
+    exit 1
+  fi
+fi
+
+compose=("${docker_command[@]}" compose --env-file .env.docker-test --project-name cntxt-csv-test)
+
+check_no_active_import() {
+  local database_container imports_table import_state lock_busy legacy_active parsing_count recent_parsing reason
+  database_container="$("${compose[@]}" ps --status running --services db)"
+  if [[ -z "$database_container" ]]; then
+    return
+  fi
+
+  imports_table="$("${compose[@]}" exec -T db sh -ec '
+    psql -U "$POSTGRES_USER" -d "$CNTXT_DB_NAME" -tA -c "SELECT to_regclass(\$\$cntxt.academic_imports\$\$) IS NOT NULL"
+  ' | tr -d '[:space:]')"
+  if [[ "$imports_table" != "t" ]]; then
+    return
+  fi
+
+  import_state="$("${compose[@]}" exec -T db sh -ec '
+    psql -U "$POSTGRES_USER" -d "$CNTXT_DB_NAME" -tA -F "|" -c "WITH lock_probe AS (
+      SELECT pg_try_advisory_lock(hashtext(\$\$cntxt-academic-import-operation\$\$)) AS acquired
+    ), parsing AS (
+      SELECT count(*) AS total,
+        count(*) FILTER (WHERE uploaded_at > now() - interval \$\$60 seconds\$\$) AS recent
+      FROM cntxt.academic_imports
+      WHERE status = \$\$parsing\$\$
+    ), legacy_import AS (
+      SELECT EXISTS (
+        SELECT 1
+        FROM cntxt.academic_imports imports
+        JOIN pg_stat_activity activity
+          ON activity.application_name = \$\$cntxt-api\$\$
+          AND activity.datname = current_database()
+          AND activity.xact_start >= imports.uploaded_at
+          AND activity.state IN (\$\$active\$\$, \$\$idle in transaction\$\$)
+          AND (
+            activity.query ILIKE \$\$%academic_import_rows%\$\$
+            OR activity.query ILIKE \$\$BEGIN ISOLATION LEVEL REPEATABLE READ%\$\$
+          )
+        WHERE imports.status = \$\$parsing\$\$
+      ) AS present
+    )
+    SELECT (NOT lock_probe.acquired)::text, legacy_import.present::text,
+      parsing.total::text, parsing.recent::text
+    FROM lock_probe CROSS JOIN legacy_import CROSS JOIN parsing"
+  ' | tr -d '[:space:]')"
+  IFS='|' read -r lock_busy legacy_active parsing_count recent_parsing <<< "$import_state"
+  if [[ "$lock_busy" == "t" ]]; then
+    reason="advisory_lock"
+  elif [[ "$legacy_active" == "t" ]]; then
+    reason="legacy_import_transaction"
+  else
+    return
+  fi
+  if [[ -n "$reason" ]]; then
+    printf 'Refusing to recreate the test stack: active import detected by %s (parsing=%s, recent_parsing=%s).\n' \
+      "$reason" "${parsing_count:-unknown}" "${recent_parsing:-unknown}" >&2
+    return 1
+  fi
+}
+
+quiesce_stack() {
+  local web_container api_container
+  web_container="$("${compose[@]}" ps --status running --services web)"
+  api_container="$("${compose[@]}" ps --status running --services api)"
+
+  if [[ -n "$web_container" ]]; then
+    "${compose[@]}" stop --timeout 30 web
+  fi
+  if ! check_no_active_import; then
+    if [[ -n "$web_container" ]]; then
+      "${compose[@]}" start web
+    fi
+    return 1
+  fi
+  if [[ -n "$api_container" ]]; then
+    "${compose[@]}" stop --timeout 60 api
+  fi
+}
+
+mark_interrupted_imports() {
+  "${compose[@]}" exec -T db sh -ec '
+    psql -U "$POSTGRES_USER" -d "$CNTXT_DB_NAME" -v ON_ERROR_STOP=1 -c "WITH interrupted AS (
+      UPDATE cntxt.academic_imports
+      SET status = \$\$failed\$\$,
+        error_rows = 1,
+        failure_reason = \$\$Test environment stopped before import processing completed.\$\$,
+        summary = jsonb_build_object(\$\$errors\$\$, jsonb_build_array(jsonb_build_object(\$\$message\$\$, \$\$Test environment stopped before import processing completed.\$\$)))
+      WHERE status = \$\$parsing\$\$
+      RETURNING import_id
+    )
+    UPDATE cntxt.academic_import_progress progress
+    SET phase = \$\$failed\$\$, updated_at = now()
+    FROM interrupted
+    WHERE progress.import_id = interrupted.import_id"
+  ' >/dev/null
+}
+
+ensure_test_admin() {
+  local has_admin
+  has_admin="$("${compose[@]}" exec -T db sh -ec '
+    psql -U "$POSTGRES_USER" -d "$CNTXT_DB_NAME" -tA -c "SELECT EXISTS (SELECT 1 FROM cntxt.admin_users)"
+  ' | tr -d '[:space:]')"
+  if [[ "$has_admin" != "t" ]]; then
+    "${compose[@]}" --profile admin-bootstrap run --no-deps --rm admin-bootstrap \
+      test-admin@example.test "CNTXT Docker Test Admin"
+  fi
+}
+
+verify_database_initialization() {
+  "${compose[@]}" exec -T db sh -ec '
+    case "$CNTXT_APP_USER:$CNTXT_MIGRATOR_USER" in
+      (*[!a-zA-Z0-9_:]*) echo "Database role names must contain only letters, digits, and underscores." >&2; exit 1 ;;
+    esac
+
+    psql -U "$POSTGRES_USER" -d "$CNTXT_DB_NAME" -v ON_ERROR_STOP=1 -c "
+      DO \$verify\$
+      BEGIN
+        IF (SELECT count(*) FROM pg_roles WHERE rolname IN (\$\$${CNTXT_APP_USER}\$\$, \$\$${CNTXT_MIGRATOR_USER}\$\$)
+            AND rolcanlogin AND NOT rolsuper AND NOT rolcreatedb AND NOT rolcreaterole
+            AND NOT rolreplication AND NOT rolbypassrls AND NOT rolinherit) <> 2
+          OR EXISTS (
+            SELECT 1 FROM pg_auth_members membership
+            JOIN pg_roles member_role ON member_role.oid = membership.member
+            WHERE member_role.rolname IN (\$\$${CNTXT_APP_USER}\$\$, \$\$${CNTXT_MIGRATOR_USER}\$\$)
+          ) THEN
+          RAISE EXCEPTION \$\$CNTXT application/migrator roles are missing or overprivileged\$\$;
+        END IF;
+        IF NOT has_database_privilege(\$\$${CNTXT_APP_USER}\$\$, current_database(), \$\$CONNECT\$\$)
+          OR NOT has_database_privilege(\$\$${CNTXT_APP_USER}\$\$, current_database(), \$\$TEMPORARY\$\$)
+          OR has_database_privilege(\$\$${CNTXT_APP_USER}\$\$, current_database(), \$\$CREATE\$\$) THEN
+          RAISE EXCEPTION \$\$CNTXT application database privileges are incorrect\$\$;
+        END IF;
+        IF pg_get_userbyid((SELECT datdba FROM pg_database WHERE datname = current_database())) <> \$\$${CNTXT_MIGRATOR_USER}\$\$
+          OR NOT has_schema_privilege(\$\$${CNTXT_APP_USER}\$\$, \$\$cntxt\$\$, \$\$USAGE\$\$)
+          OR has_schema_privilege(\$\$${CNTXT_APP_USER}\$\$, \$\$cntxt\$\$, \$\$CREATE\$\$) THEN
+          RAISE EXCEPTION \$\$CNTXT schema/database ownership or privileges are incorrect\$\$;
+        END IF;
+        IF (SELECT count(*) FROM cntxt.schema_migrations) <> 13
+          OR (SELECT max(version) FROM cntxt.schema_migrations) <> 13 THEN
+          RAISE EXCEPTION \$\$CNTXT migrations are incomplete\$\$;
+        END IF;
+        IF to_regclass(\$\$cntxt.academic_imports\$\$) IS NULL
+          OR to_regclass(\$\$cntxt.academic_import_rows\$\$) IS NULL THEN
+          RAISE EXCEPTION \$\$CNTXT academic import schema is missing\$\$;
+        END IF;
+      END
+      \$verify\$;"
+
+    runtime_user="$(PGPASSWORD="$CNTXT_APP_PASSWORD" psql -h 127.0.0.1 -U "$CNTXT_APP_USER" -d "$CNTXT_DB_NAME" -v ON_ERROR_STOP=1 -tA -c "SELECT current_user")"
+    if [[ "$runtime_user" != "$CNTXT_APP_USER" ]]; then
+      echo "Runtime smoke test connected as an unexpected database role." >&2
+      exit 1
+    fi
+
+    PGPASSWORD="$CNTXT_APP_PASSWORD" psql -h 127.0.0.1 -U "$CNTXT_APP_USER" -d "$CNTXT_DB_NAME" -v ON_ERROR_STOP=1 -c "
+      BEGIN;
+      CREATE TEMP TABLE cntxt_runtime_permission_probe (value integer);
+      INSERT INTO cntxt_runtime_permission_probe VALUES (1);
+      SELECT count(*) FROM cntxt.academic_imports;
+      SELECT count(*) FROM cntxt_runtime_permission_probe;
+      ROLLBACK;"
+    echo "Database initialization verified for the application role."
+  '
+}
+
+start_stack() {
+  "${compose[@]}" config --quiet
+  "${compose[@]}" build
+  "${compose[@]}" up --detach --force-recreate --wait db
+  "${compose[@]}" run --rm migrate
+  verify_database_initialization
+  mark_interrupted_imports
+  ensure_test_admin
+  "${compose[@]}" up --detach --force-recreate --wait --no-deps api web
+  printf 'Disposable CSV test is ready at http://localhost:18081\n'
+}
+
+case "$action" in
+  up)
+    quiesce_stack
+    "${compose[@]}" down --timeout 60 --remove-orphans
+    start_stack
+    ;;
+  down)
+    quiesce_stack
+    "${compose[@]}" down --timeout 60 --remove-orphans
+    ;;
+  reset)
+    quiesce_stack
+    "${compose[@]}" down --timeout 60 --volumes --remove-orphans
+    start_stack
+    ;;
+esac

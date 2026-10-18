@@ -13,6 +13,30 @@ npm run build
 
 These commands check TypeScript correctness, execute the automated test suite, and build the application.
 
+## Disposable Docker CSV Test
+
+All CSV acceptance checks run against the graphical browser UI backed by the isolated Compose project `cntxt-csv-test`, configured by `.env.docker-test`. Its web URL is `http://localhost:18081`; its API health URL is `http://localhost:13001/health`. Never use the normal Compose stack or an institutional database for these tests.
+
+### Agent-Owned CSV Acceptance Workflow
+
+CSV acceptance is the agent's responsibility; do not ask the user to run commands, open URLs, inspect logs, provision users, or verify results. Do not substitute a direct API call, another port, another Compose project, or another database for the browser acceptance test.
+
+1. Start every run with `bash scripts/docker-test-stack.sh up`. This checks for active API database work, closes the prior idle test stack without deleting its volume, rebuilds the latest workspace changes, force-recreates the same project, applies migrations, and bootstraps the fixture admin if missing.
+2. Confirm the web UI and API health are available, then use the integrated browser to sign in as `test-admin@example.test`. The password comes from `.env.docker-test`; never print it or ask the user to sign in.
+3. Upload `EstudiantesMatriculados-Hoja1.csv` and `EstudiantesMatriculados.csv` from the repository root through the admin UI, one at a time. Inspect the preview and never click **Confirmar aplicación**.
+4. Allow at most 60 seconds per file. If it is still `parsing`, record a timeout and the visible progress, do not start the next upload, and stop the test stack. Do not wait indefinitely or report the import as passed.
+5. Always close the stack after each test, including failure or timeout:
+
+   ```bash
+   bash scripts/docker-test-stack.sh down
+   ```
+
+`down` removes only containers and networks; it preserves the `cntxt-csv-test` database volume. On the next `up`, any `parsing` imports left by the previous shutdown are marked failed as interrupted. PostgreSQL roles are initialized automatically, migrations run on startup, and the admin is bootstrapped automatically if absent. No manual database/admin setup is part of a test run.
+
+The stack script uses direct Docker access or authorized `sudo -n`; it never opens an interactive privilege prompt. The host must grant the agent Docker access once through rootless Docker, docker-group membership, or authorized non-interactive sudo. Do not ask the user to run repeated sudo commands or provide a password. If neither access path is available, state the exact host permission blocker and stop; do not silently substitute another test route.
+
+Use `bash scripts/docker-test-stack.sh reset` only when a clean test database is required. This explicitly deletes the isolated project's volume and recreates it. It does not touch `cntxt-first-install-test` or the normal Compose project. Do not use this environment for operational data. The legacy `npm run docker:test:reset` delegates to this same guarded reset workflow.
+
 Current automated tests use synthetic data. Coverage includes:
 
 - Shared validation rules and contracts.
@@ -65,7 +89,6 @@ Import tests should verify:
 5. Staging and preview do not write academic entities; confirmation is transactional and rejects stale fingerprints.
 6. Repeated imports are idempotent, and local corrections remain effective while incoming differences appear in preview.
 7. Synthetic performance coverage can be enabled with `CNTXT_IMPORT_BENCHMARK=1`; use an isolated `CNTXT_IMPORT_TEST_DATABASE_URL` by default. The guarded local-development mode above is permitted only for explicit validation against the existing loopback `cntxt` database, uses synthetic rows, and may need extended Vitest timeouts.
-
 
 ## Authentication and Authorization Testing
 

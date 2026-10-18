@@ -21,7 +21,7 @@ export const json = (body: unknown, status = 200, origin = "*"): Response =>
       "cache-control": "no-store",
       "access-control-allow-origin": origin,
       "access-control-allow-headers": "Authorization, Content-Type",
-      "access-control-allow-methods": "GET, POST, PUT, OPTIONS",
+      "access-control-allow-methods": "GET, POST, PUT, DELETE, OPTIONS",
       vary: "Origin"
     }
   });

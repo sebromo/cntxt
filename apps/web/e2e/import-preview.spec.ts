@@ -1,0 +1,45 @@
+import { expect, test } from "@playwright/test";
+import { join } from "node:path";
+
+const adminEmail = process.env.CNTXT_TEST_ADMIN_EMAIL;
+const adminPassword = process.env.CNTXT_TEST_ADMIN_PASSWORD;
+
+test("validates both institutional CSV files and inspects previews without applying", async ({ page }) => {
+  if (!adminEmail || !adminPassword) {
+    throw new Error("The integrated test stack must provide its disposable admin credentials.");
+  }
+
+  await page.goto("/");
+  await page.getByLabel("Correo institucional").fill(adminEmail);
+  await page.getByLabel("Contraseña", { exact: true }).fill(adminPassword);
+  await page.getByRole("button", { name: "Ingresar con correo y contraseña" }).click();
+  await expect(page.getByRole("heading", { name: "Datos académicos" })).toBeVisible();
+
+  for (const fileName of ["EstudiantesMatriculados-Hoja1.csv", "EstudiantesMatriculados.csv"]) {
+    const startedAt = Date.now();
+    await page.locator('input[type="file"]').setInputFiles(join(process.cwd(), fileName));
+    await page.getByRole("button", { name: "Validar archivo" }).click();
+
+    const status = page.locator(".admin-status");
+    await expect.poll(async () => (await status.textContent())?.trim(), {
+      timeout: 60_000,
+      intervals: [500, 1_000, 2_000]
+    }).toMatch(/^(ready|invalid|failed)$/);
+
+    const previewStatus = (await status.textContent())?.trim();
+    expect(previewStatus, `${fileName} preview status`).toMatch(/^(ready|invalid)$/);
+    const sourceRowsText = await page.locator(".summary-grid > div")
+      .filter({ hasText: "Filas del archivo" })
+      .locator("dd")
+      .textContent();
+    const sourceRows = Number.parseInt(sourceRowsText ?? "", 10);
+    expect(sourceRows, `${fileName} source-row count`).toBeGreaterThan(0);
+
+    console.info(JSON.stringify({
+      fileName,
+      sourceRows,
+      previewStatus,
+      durationMs: Date.now() - startedAt
+    }));
+  }
+});

@@ -233,6 +233,7 @@ describe("Express API adapter", () => {
     expect(response.status).toBe(204);
     expect(response.headers.get("access-control-allow-origin")).toBe("https://cntxt.example");
     expect(response.headers.get("access-control-allow-credentials")).toBe("true");
+    expect(response.headers.get("access-control-allow-methods")).toContain("DELETE");
   });
 
   it("preserves authentication requirements for API routes", async () => {
