@@ -37,6 +37,8 @@ describe("institutional CSV parser", () => {
       CelularEstudiante: "555-0102",
       DireccionEstudiante: "Calle 1",
       EmailDocente: "personal-teacher@example.test",
+      Programa: "Programa A",
+      Departamento: "Departamento A",
       Asignatura: "Diseño; análisis avanzado",
       Grupo: "001"
     });
@@ -50,6 +52,8 @@ describe("institutional CSV parser", () => {
       Identificacion: "001024",
       ApellidosDeEstudiante: "Muñoz, O'Neil",
       NombresDeEstudiante: "Ana María",
+      Programa: "Programa A",
+      Departamento: "Departamento A",
       Asignatura: "Diseño; análisis avanzado",
       Grupo: "001"
     });

@@ -48,6 +48,15 @@ export interface AcademicLoadCourse {
   rowNumbers: number[];
 }
 
+export interface AcademicLoadCourseAlias {
+  courseCode: string;
+  program: string;
+  department: string;
+  courseAlias: string;
+  sourceRows: number;
+  firstRowNumber: number;
+}
+
 export interface AcademicLoadGroup {
   periodId: string;
   groupId: string;
@@ -76,6 +85,7 @@ export interface AcademicLoadEnrollment {
 
 export interface AcademicLoadPlan {
   periodId: string | null;
+  periodIds: string[];
   sourceRows: number;
   acceptedRows: number;
   rejectedRows: number;
@@ -84,6 +94,7 @@ export interface AcademicLoadPlan {
   students: AcademicLoadStudent[];
   teachers: AcademicLoadTeacher[];
   courses: AcademicLoadCourse[];
+  courseAliases: AcademicLoadCourseAlias[];
   groups: AcademicLoadGroup[];
   enrollments: AcademicLoadEnrollment[];
   rejectedEntities: Record<AcademicLoadEntityType, number>;
@@ -96,6 +107,8 @@ interface NormalizedRow {
   studentFirstName: string;
   studentLastName: string;
   studentEmail: string;
+  program: string;
+  department: string;
   internalCode: string;
   courseCode: string;
   courseName: string;
@@ -132,6 +145,8 @@ const headers = {
   studentFirstName: "NombresDeEstudiante",
   studentLastName: "ApellidosDeEstudiante",
   studentEmail: "EmailInstitucional",
+  program: "Programa",
+  department: "Departamento",
   internalCode: "CodigoInterno",
   courseName: "Asignatura",
   courseAlias: "AsignaturaSinonimo",
@@ -161,13 +176,13 @@ const normalizeRow = (record: InstitutionalCsvRecord): {
   const studentId = normalized(record, headers.studentId);
   const studentCode = normalized(record, headers.studentCode);
   const studentEmail = normalized(record, headers.studentEmail).toLowerCase();
+  const program = normalized(record, headers.program);
+  const department = normalized(record, headers.department);
   const internalCode = normalized(record, headers.internalCode);
   const courseName = normalized(record, headers.courseName);
   const courseAlias = normalized(record, headers.courseAlias);
   const groupNumber = normalized(record, headers.groupNumber);
-  const aliasSeparator = courseAlias.indexOf(" - ");
-  const aliasCode = aliasSeparator < 0 ? "" : courseAlias.slice(0, aliasSeparator).trim();
-  const courseCode = aliasCode || internalCode;
+  const courseCode = internalCode;
   const teacherId = normalized(record, headers.teacherId);
   const teacherEmail = normalized(record, headers.teacherEmail).toLowerCase();
   const status = normalizedLabel(normalized(record, headers.courseStatus));
@@ -175,29 +190,12 @@ const normalizeRow = (record: InstitutionalCsvRecord): {
 
   if (!periodId) problems.push({ code: "PERIOD_REQUIRED", message: "Periodo es obligatorio." });
   if (!studentId) problems.push({ code: "STUDENT_ID_REQUIRED", message: "Identificacion es obligatoria." });
-  if (!courseCode) problems.push({ code: "COURSE_CODE_REQUIRED", message: "Se requiere AsignaturaSinonimo o CodigoInterno." });
+  if (!courseCode) problems.push({ code: "COURSE_CODE_REQUIRED", message: "CodigoInterno es obligatorio." });
   if (!courseName) problems.push({ code: "COURSE_NAME_REQUIRED", message: "Asignatura es obligatoria." });
   if (!groupNumber) problems.push({ code: "GROUP_NUMBER_REQUIRED", message: "Grupo es obligatorio." });
   if (status !== "matriculada" && status !== "cancelada") {
     problems.push({ code: "COURSE_STATUS_UNKNOWN", message: "EstadoDeAsignatura debe ser matriculada o cancelada." });
   }
-  if (studentEmail && !validEmail(studentEmail)) {
-    problems.push({ code: "STUDENT_EMAIL_INVALID", message: "EmailInstitucional no tiene un formato válido." });
-  }
-  if (teacherId && !teacherEmail) {
-    problems.push({
-      code: "TEACHER_INSTITUTIONAL_EMAIL_REQUIRED",
-      message: "EmailInstitucionalDocente es obligatorio cuando se informa una identificación docente."
-    });
-  } else if (teacherEmail && !teacherId) {
-    problems.push({
-      code: "TEACHER_ID_REQUIRED_FOR_EMAIL",
-      message: "IdentificacionDocente es obligatoria cuando se informa EmailInstitucionalDocente."
-    });
-  } else if (teacherEmail && !validEmail(teacherEmail)) {
-    problems.push({ code: "TEACHER_EMAIL_INVALID", message: "EmailInstitucionalDocente no tiene un formato válido." });
-  }
-
   return {
     row: {
       periodId,
@@ -206,6 +204,8 @@ const normalizeRow = (record: InstitutionalCsvRecord): {
       studentFirstName: normalized(record, headers.studentFirstName),
       studentLastName: normalized(record, headers.studentLastName),
       studentEmail,
+      program,
+      department,
       internalCode,
       courseCode,
       courseName,
@@ -257,23 +257,59 @@ const addToBucket = (
   }
 };
 
+const addFirstOccurrence = (
+  buckets: Map<string, EntityBucket>,
+  key: string,
+  keyValues: Record<string, string>,
+  rowNumber: number,
+  fields: Record<string, string>
+): void => {
+  let bucket = buckets.get(key);
+  if (!bucket) {
+    bucket = {
+      key,
+      entityKey: keyValues,
+      rowNumbers: [rowNumber],
+      values: new Map(Object.entries(fields)),
+      conflicts: new Set(),
+      warnings: new Set()
+    };
+    buckets.set(key, bucket);
+    return;
+  }
+  bucket.rowNumbers.push(rowNumber);
+};
+
+const addComplementaryOccurrence = (
+  buckets: Map<string, EntityBucket>,
+  key: string,
+  keyValues: Record<string, string>,
+  rowNumber: number,
+  fields: Record<string, string>
+): void => {
+  let bucket = buckets.get(key);
+  if (!bucket) {
+    bucket = {
+      key,
+      entityKey: keyValues,
+      rowNumbers: [],
+      values: new Map(),
+      conflicts: new Set(),
+      warnings: new Set()
+    };
+    buckets.set(key, bucket);
+  }
+  bucket.rowNumbers.push(rowNumber);
+  for (const [field, value] of Object.entries(fields)) {
+    if (value && !bucket.values.has(field)) bucket.values.set(field, value);
+  }
+};
+
 const fieldLabels: Record<string, string> = {
-  studentCode: "código de estudiante",
-  studentFirstName: "nombres del estudiante",
-  studentLastName: "apellidos del estudiante",
-  studentEmail: "correo institucional del estudiante",
-  firstName: "nombres del docente",
-  lastName: "apellidos del docente",
-  institutionalEmail: "correo institucional",
-  internalCode: "código interno",
-  courseName: "nombre de la asignatura",
-  courseAlias: "sinónimo de la asignatura",
-  courseCode: "código de asignatura",
-  groupNumber: "número de grupo",
-  teacherId: "identificación docente",
   schedule: "horario",
   shift: "jornada",
-  courseStatus: "estado de matrícula"
+  teacherFirstName: "nombres del docente sin identificación",
+  teacherLastName: "apellidos del docente sin identificación"
 };
 
 const describeFields = (fields: ReadonlySet<string>): string =>
@@ -284,24 +320,28 @@ export const buildAcademicLoadPlan = async (
 ): Promise<AcademicLoadPlan> => {
   const issues = new Map<string, AcademicLoadIssue>();
   const rejectedRowNumbers = new Set<number>();
-  const periods = new Map<string, number>();
+  const periods = new Set<string>();
   const students = new Map<string, EntityBucket>();
   const teachers = new Map<string, EntityBucket>();
   const courses = new Map<string, EntityBucket>();
+  const courseAliases = new Map<string, {
+    courseCode: string;
+    program: string;
+    department: string;
+    courseAlias: string;
+    sourceRows: number;
+    firstRowNumber: number;
+  }>();
   const groups = new Map<string, EntityBucket>();
   const enrollments = new Map<string, EntityBucket>();
+  const invalidTeacherIds = new Set<string>();
+  const teacherIdsByGroup = new Map<string, Map<string, number[]>>();
+  const teacherIdsByGroupPeriod = new Map<string, Set<string>>();
+  const groupRowsByIdentity = new Map<string, number[]>();
   let sourceRows = 0;
   let duplicateRows = 0;
-  const badStudents = new Set<string>();
-  const badTeachers = new Set<string>();
-  const badCourses = new Set<string>();
-  const badGroups = new Set<string>();
-  const badEnrollments = new Set<string>();
 
-  const addIssue = (
-    issue: Omit<AcademicLoadIssue, "issueKey">,
-    key: string
-  ): void => {
+  const addIssue = (issue: Omit<AcademicLoadIssue, "issueKey">, key: string): void => {
     const issueKey = `${issue.scope}:${issue.code}:${key}`;
     if (!issues.has(issueKey)) issues.set(issueKey, { ...issue, issueKey });
   };
@@ -310,7 +350,6 @@ export const buildAcademicLoadPlan = async (
     sourceRows += 1;
     const rowNumber = sourceRows + 1;
     const { row, problems } = normalizeRow(record);
-    if (row.periodId) periods.set(row.periodId, (periods.get(row.periodId) ?? 0) + 1);
     if (problems.length > 0) {
       rejectedRowNumbers.add(rowNumber);
       for (const problem of problems) {
@@ -329,35 +368,94 @@ export const buildAcademicLoadPlan = async (
       continue;
     }
 
-    addToBucket(students, entityKey(row.studentId), { studentId: row.studentId }, rowNumber, {
+    periods.add(row.periodId);
+    const studentKey = entityKey(row.studentId);
+    const firstStudentOccurrence = !students.has(studentKey);
+    if (firstStudentOccurrence && row.studentEmail && !validEmail(row.studentEmail)) {
+      addIssue({
+        severity: "warning",
+        scope: "row",
+        entityType: "student",
+        entityKey: { studentId: row.studentId },
+        rowNumber,
+        affectedRows: 1,
+        code: "STUDENT_EMAIL_INVALID",
+        message: "Se omite el correo institucional del estudiante porque no tiene un formato válido.",
+        details: {}
+      }, `${rowNumber}:student-email-invalid`);
+    }
+    addFirstOccurrence(students, studentKey, { studentId: row.studentId }, rowNumber, {
       studentCode: row.studentCode,
       studentFirstName: row.studentFirstName,
       studentLastName: row.studentLastName,
-      studentEmail: row.studentEmail
+      studentEmail: row.studentEmail && validEmail(row.studentEmail) ? row.studentEmail : ""
     });
     if (row.teacherId) {
-      addToBucket(teachers, entityKey(row.teacherId), { teacherId: row.teacherId }, rowNumber, {
+      addFirstOccurrence(teachers, entityKey(row.teacherId), { teacherId: row.teacherId }, rowNumber, {
         firstName: row.teacherFirstName,
         lastName: row.teacherLastName,
         institutionalEmail: row.teacherEmail
       });
+    } else if (row.teacherEmail) {
+      addIssue({
+        severity: "warning",
+        scope: "row",
+        entityType: "teacher",
+        entityKey: { rowNumber: String(rowNumber) },
+        rowNumber,
+        affectedRows: 1,
+        code: "TEACHER_EMAIL_WITHOUT_ID",
+        message: "Se ignora el correo docente porque no hay identificación docente.",
+        details: {}
+      }, `${rowNumber}:teacher-email-without-id`);
     }
-    addToBucket(courses, entityKey(row.courseCode), { courseCode: row.courseCode }, rowNumber, {
+
+    const courseKey = entityKey(row.internalCode);
+    addComplementaryOccurrence(courses, courseKey, { courseCode: row.internalCode }, rowNumber, {
       internalCode: row.internalCode,
       courseName: row.courseName,
       courseAlias: row.courseAlias
     });
+    if (row.program || row.department || row.courseAlias) {
+      const aliasKey = entityKey(row.internalCode, row.program, row.department, row.courseAlias);
+      const alias = courseAliases.get(aliasKey);
+      if (alias) alias.sourceRows += 1;
+      else {
+        courseAliases.set(aliasKey, {
+          courseCode: row.internalCode,
+          program: row.program,
+          department: row.department,
+          courseAlias: row.courseAlias,
+          sourceRows: 1,
+          firstRowNumber: rowNumber
+        });
+      }
+    }
+
     const groupKey = entityKey(row.periodId, row.groupId);
+    const groupIdentity = entityKey(row.internalCode, row.groupNumber);
     addToBucket(groups, groupKey, { periodId: row.periodId, groupId: row.groupId }, rowNumber, {
-      courseCode: row.courseCode,
+      courseCode: row.internalCode,
       groupNumber: row.groupNumber,
-      teacherId: row.teacherId,
-      teacherFirstName: row.teacherId ? "" : row.teacherFirstName,
-      teacherLastName: row.teacherId ? "" : row.teacherLastName,
-      teacherEmail: row.teacherId ? "" : row.teacherEmail,
       shift: row.shift,
-      schedule: row.schedule
-    }, new Set(["schedule"]));
+      schedule: row.schedule,
+      teacherFirstName: row.teacherId ? "" : row.teacherFirstName,
+      teacherLastName: row.teacherId ? "" : row.teacherLastName
+    }, new Set(["shift", "schedule", "teacherFirstName", "teacherLastName"]));
+    const rowsForGroup = groupRowsByIdentity.get(groupIdentity) ?? [];
+    rowsForGroup.push(rowNumber);
+    groupRowsByIdentity.set(groupIdentity, rowsForGroup);
+    if (row.teacherId) {
+      const teacherRows = teacherIdsByGroup.get(groupIdentity) ?? new Map<string, number[]>();
+      const assignedRows = teacherRows.get(row.teacherId) ?? [];
+      assignedRows.push(rowNumber);
+      teacherRows.set(row.teacherId, assignedRows);
+      teacherIdsByGroup.set(groupIdentity, teacherRows);
+      const periodTeacherIds = teacherIdsByGroupPeriod.get(groupKey) ?? new Set<string>();
+      periodTeacherIds.add(row.teacherId);
+      teacherIdsByGroupPeriod.set(groupKey, periodTeacherIds);
+    }
+
     const enrollmentKey = entityKey(row.periodId, row.groupId, row.studentId);
     addToBucket(enrollments, enrollmentKey, {
       periodId: row.periodId,
@@ -366,90 +464,80 @@ export const buildAcademicLoadPlan = async (
     }, rowNumber, { courseStatus: row.courseStatus });
   }
 
-  const addEntityIssue = (
-    entity: AcademicLoadEntityType,
-    bucket: EntityBucket,
-    code: string,
-    message: string,
-    fields: ReadonlySet<string> = bucket.conflicts
-  ): void => {
-    addIssue({
-      severity: "error",
-      scope: "entity",
-      entityType: entity,
-      entityKey: bucket.entityKey,
-      rowNumber: bucket.rowNumbers[0] ?? null,
-      affectedRows: bucket.rowNumbers.length,
-      code,
-      message,
-      details: {
-        fields: [...fields],
-        sampleRows: bucket.rowNumbers.slice(0, 5),
-        additionalRows: Math.max(0, bucket.rowNumbers.length - 5)
-      }
-    }, `${entity}:${bucket.key}`);
-  };
-
-  for (const bucket of students.values()) {
-    if (bucket.conflicts.size === 0) continue;
-    badStudents.add(bucket.key);
-    for (const rowNumber of bucket.rowNumbers) rejectedRowNumbers.add(rowNumber);
-    addEntityIssue("student", bucket, "STUDENT_DATA_CONFLICT",
-      `La identificación del estudiante tiene valores discrepantes en ${describeFields(bucket.conflicts)}.`);
-  }
   for (const bucket of teachers.values()) {
-    if (bucket.conflicts.size === 0) continue;
-    badTeachers.add(bucket.key);
-    for (const rowNumber of bucket.rowNumbers) rejectedRowNumbers.add(rowNumber);
-    addEntityIssue("teacher", bucket, "TEACHER_DATA_CONFLICT",
-      `La identificación docente tiene valores discrepantes en ${describeFields(bucket.conflicts)}.`);
+    const email = bucket.values.get("institutionalEmail") ?? "";
+    if (email && !validEmail(email)) {
+      const teacherId = bucket.entityKey.teacherId ?? "";
+      invalidTeacherIds.add(bucket.key);
+      addIssue({
+        severity: "warning",
+        scope: "entity",
+        entityType: "teacher",
+        entityKey: { teacherId },
+        rowNumber: bucket.rowNumbers[0] ?? null,
+        affectedRows: bucket.rowNumbers.length,
+        code: "TEACHER_EMAIL_INVALID",
+        message: "El docente no se importa ni se asigna porque su primer correo institucional no tiene un formato válido.",
+        details: { sampleRows: bucket.rowNumbers.slice(0, 5) }
+      }, `teacher-email-invalid:${bucket.key}`);
+    }
   }
 
   const teacherIdsByEmail = new Map<string, Set<string>>();
   for (const bucket of teachers.values()) {
+    if (invalidTeacherIds.has(bucket.key)) continue;
     const email = bucket.values.get("institutionalEmail");
     if (!email) continue;
     const ids = teacherIdsByEmail.get(email) ?? new Set<string>();
     ids.add(bucket.entityKey.teacherId ?? "");
     teacherIdsByEmail.set(email, ids);
   }
-  const conflictingTeacherEmails = new Set<string>();
   for (const [email, ids] of teacherIdsByEmail) {
     if (ids.size < 2) continue;
-    conflictingTeacherEmails.add(email);
     const affected = [...ids].flatMap((id) => teachers.get(entityKey(id))?.rowNumbers ?? []);
-    for (const rowNumber of affected) rejectedRowNumbers.add(rowNumber);
     addIssue({
-      severity: "error",
+      severity: "warning",
       scope: "entity",
       entityType: "teacher",
       entityKey: { institutionalEmail: email },
       rowNumber: affected[0] ?? null,
       affectedRows: affected.length,
       code: "TEACHER_EMAIL_SHARED",
-      message: "Un correo institucional docente está asociado a más de una identificación.",
+      message: "El correo institucional se repite entre identificaciones docentes; se conservan ambas identidades.",
       details: { sampleRows: affected.slice(0, 5), additionalRows: Math.max(0, affected.length - 5) }
     }, `teacher-email:${email}`);
-    for (const id of ids) badTeachers.add(entityKey(id));
   }
 
-  for (const bucket of courses.values()) {
-    if (bucket.conflicts.size === 0) continue;
-    badCourses.add(bucket.key);
-    for (const rowNumber of bucket.rowNumbers) rejectedRowNumbers.add(rowNumber);
-    addEntityIssue("course", bucket, "COURSE_DATA_CONFLICT",
-      `El código de asignatura tiene valores discrepantes en ${describeFields(bucket.conflicts)}.`);
+  const teacherByGroup = new Map<string, string>();
+  for (const [groupIdentity, teachersForGroup] of teacherIdsByGroup) {
+    const validIds = [...teachersForGroup.keys()].filter((id) => !invalidTeacherIds.has(entityKey(id)));
+    if (validIds.length === 1) {
+      teacherByGroup.set(groupIdentity, validIds[0] ?? "");
+    } else if (validIds.length > 1) {
+      const affectedRows = groupRowsByIdentity.get(groupIdentity) ?? [];
+      const firstGroup = [...groups.values()].find((bucket) =>
+        entityKey(bucket.values.get("courseCode") ?? "", bucket.values.get("groupNumber") ?? "") === groupIdentity);
+      addIssue({
+        severity: "warning",
+        scope: "entity",
+        entityType: "group",
+        entityKey: {
+          courseCode: firstGroup?.values.get("courseCode") ?? "",
+          groupNumber: firstGroup?.values.get("groupNumber") ?? ""
+        },
+        rowNumber: affectedRows[0] ?? null,
+        affectedRows: affectedRows.length,
+        code: "GROUP_TEACHER_CONFLICT",
+        message: "El grupo tiene varias identificaciones docentes válidas; se conserva sin docente asignado.",
+        details: {
+          teacherCount: validIds.length,
+          sampleRows: affectedRows.slice(0, 5),
+          additionalRows: Math.max(0, affectedRows.length - 5)
+        }
+      }, `group-teachers:${groupIdentity}`);
+    }
   }
-  for (const bucket of groups.values()) {
-    if (bucket.conflicts.size === 0) continue;
-    badGroups.add(bucket.key);
-    for (const rowNumber of bucket.rowNumbers) rejectedRowNumbers.add(rowNumber);
-    const code = bucket.conflicts.has("teacherId") ? "TEACHER_ASSIGNMENT_CONFLICT" : "GROUP_DATA_CONFLICT";
-    const message = code === "TEACHER_ASSIGNMENT_CONFLICT"
-      ? "El grupo tiene más de una identificación docente."
-      : `El grupo tiene valores discrepantes en ${describeFields(bucket.conflicts)}.`;
-    addEntityIssue("group", bucket, code, message);
-  }
+
   for (const bucket of groups.values()) {
     if (bucket.warnings.size === 0) continue;
     addIssue({
@@ -459,17 +547,30 @@ export const buildAcademicLoadPlan = async (
       entityKey: bucket.entityKey,
       rowNumber: bucket.rowNumbers[0] ?? null,
       affectedRows: bucket.rowNumbers.length,
-      code: "GROUP_SCHEDULE_VARIATION",
-      message: "Las filas informan horarios diferentes; se conserva el primer horario no vacío del CSV.",
-      details: { fields: [...bucket.warnings], sampleRows: bucket.rowNumbers.slice(0, 5) }
-    }, `group-schedule:${bucket.key}`);
+      code: "GROUP_METADATA_VARIATION",
+      message: `Las filas informan datos complementarios distintos (${describeFields(bucket.warnings)}); se conserva el primer valor no vacío.`,
+      details: {
+        fields: [...bucket.warnings],
+        sampleRows: bucket.rowNumbers.slice(0, 5),
+        additionalRows: Math.max(0, bucket.rowNumbers.length - 5)
+      }
+    }, `group-metadata:${bucket.key}`);
   }
+
   for (const bucket of enrollments.values()) {
     if (bucket.conflicts.size > 0) {
-      badEnrollments.add(bucket.key);
       for (const rowNumber of bucket.rowNumbers) rejectedRowNumbers.add(rowNumber);
-      addEntityIssue("enrollment", bucket, "ENROLLMENT_STATUS_CONFLICT",
-        "La misma matrícula tiene estados distintos en el archivo.");
+      addIssue({
+        severity: "error",
+        scope: "entity",
+        entityType: "enrollment",
+        entityKey: bucket.entityKey,
+        rowNumber: bucket.rowNumbers[0] ?? null,
+        affectedRows: bucket.rowNumbers.length,
+        code: "ENROLLMENT_STATUS_CONFLICT",
+        message: "La misma matrícula del estudiante en el mismo grupo y período tiene estados distintos.",
+        details: { sampleRows: bucket.rowNumbers.slice(0, 5) }
+      }, `enrollment-status:${bucket.key}`);
     } else if (bucket.rowNumbers.length > 1) {
       duplicateRows += bucket.rowNumbers.length - 1;
       addIssue({
@@ -486,56 +587,7 @@ export const buildAcademicLoadPlan = async (
     }
   }
 
-  const schedulesByGroup = new Map<string, string>();
-  const teacherEmailsById = new Map<string, string>();
-  for (const bucket of teachers.values()) {
-    teacherEmailsById.set(bucket.entityKey.teacherId ?? "", bucket.values.get("institutionalEmail") ?? "");
-  }
-  const periodIds = [...periods.keys()];
-  if (periodIds.length > 1) {
-    rejectedRowNumbers.clear();
-    for (let rowNumber = 2; rowNumber <= sourceRows + 1; rowNumber += 1) rejectedRowNumbers.add(rowNumber);
-    addIssue({
-      severity: "error",
-      scope: "file",
-      entityType: "file",
-      entityKey: {},
-      rowNumber: null,
-      affectedRows: sourceRows,
-      code: "MIXED_PERIODS",
-      message: "El archivo contiene más de un período académico; carga un archivo por período.",
-      details: { periodCount: periodIds.length }
-    }, "mixed-periods");
-  }
-
-  for (const [key, bucket] of groups) {
-    const schedule = bucket.values.get("schedule");
-    if (schedule) schedulesByGroup.set(key, schedule);
-  }
-
-  for (const bucket of groups.values()) {
-    const courseKey = entityKey(bucket.values.get("courseCode") ?? "");
-    const teacherId = bucket.values.get("teacherId") ?? "";
-    const teacherKey = entityKey(teacherId);
-    if (badCourses.has(courseKey) || (teacherId && badTeachers.has(teacherKey))) {
-      badGroups.add(bucket.key);
-      for (const rowNumber of bucket.rowNumbers) rejectedRowNumbers.add(rowNumber);
-      addEntityIssue("group", bucket, "GROUP_REFERENCE_CONFLICT",
-        "El grupo depende de una asignatura o docente con datos contradictorios.", new Set());
-    }
-  }
-  for (const bucket of enrollments.values()) {
-    const studentKey = entityKey(bucket.entityKey.studentId ?? "");
-    const groupKey = entityKey(bucket.entityKey.periodId ?? "", bucket.entityKey.groupId ?? "");
-    if (badStudents.has(studentKey) || badGroups.has(groupKey)) {
-      badEnrollments.add(bucket.key);
-      for (const rowNumber of bucket.rowNumbers) rejectedRowNumbers.add(rowNumber);
-      addEntityIssue("enrollment", bucket, "ENROLLMENT_REFERENCE_CONFLICT",
-        "La matrícula depende de un estudiante o grupo con datos contradictorios.", new Set());
-    }
-  }
-
-  const validStudents = [...students.values()].filter((bucket) => !badStudents.has(bucket.key)).map((bucket) => ({
+  const validStudents = [...students.values()].map((bucket) => ({
     studentId: bucket.entityKey.studentId ?? "",
     studentCode: bucket.values.get("studentCode") ?? "",
     firstName: bucket.values.get("studentFirstName") ?? "",
@@ -546,7 +598,7 @@ export const buildAcademicLoadPlan = async (
     rowNumbers: bucket.rowNumbers
   }));
   const validTeachers = [...teachers.values()]
-    .filter((bucket) => !badTeachers.has(bucket.key))
+    .filter((bucket) => !invalidTeacherIds.has(bucket.key))
     .map((bucket) => ({
       teacherId: bucket.entityKey.teacherId ?? "",
       firstName: bucket.values.get("firstName") ?? "",
@@ -556,7 +608,7 @@ export const buildAcademicLoadPlan = async (
       firstRowNumber: bucket.rowNumbers[0] ?? 0,
       rowNumbers: bucket.rowNumbers
     }));
-  const validCourses = [...courses.values()].filter((bucket) => !badCourses.has(bucket.key)).map((bucket) => ({
+  const validCourses = [...courses.values()].map((bucket) => ({
     courseCode: bucket.entityKey.courseCode ?? "",
     internalCode: bucket.values.get("internalCode") ?? "",
     courseName: bucket.values.get("courseName") ?? "",
@@ -565,34 +617,31 @@ export const buildAcademicLoadPlan = async (
     firstRowNumber: bucket.rowNumbers[0] ?? 0,
     rowNumbers: bucket.rowNumbers
   }));
-  const validGroups = [...groups.values()]
-    .filter((bucket) => !badGroups.has(bucket.key))
-    .map((bucket) => {
-      const teacherId = bucket.values.get("teacherId") ?? "";
-      const teacher = teacherId ? teachers.get(entityKey(teacherId)) : undefined;
-      return {
-        periodId: bucket.entityKey.periodId ?? "",
-        groupId: bucket.entityKey.groupId ?? "",
-        courseCode: bucket.values.get("courseCode") ?? "",
-        groupNumber: bucket.values.get("groupNumber") ?? "",
-        teacherId: teacherId || null,
-        teacherFirstName: teacher?.values.get("firstName") ?? bucket.values.get("teacherFirstName") ?? "",
-        teacherLastName: teacher?.values.get("lastName") ?? bucket.values.get("teacherLastName") ?? "",
-        teacherEmail: teacherEmailsById.get(teacherId) ?? bucket.values.get("teacherEmail") ?? "",
-        schedule: schedulesByGroup.get(bucket.key) ?? "",
-        shift: bucket.values.get("shift") ?? "",
-        sourceRows: bucket.rowNumbers.length,
-        firstRowNumber: bucket.rowNumbers[0] ?? 0,
-        rowNumbers: bucket.rowNumbers
-      };
-    });
+  const validGroups = [...groups.values()].map((bucket) => {
+    const courseCode = bucket.values.get("courseCode") ?? "";
+    const groupNumber = bucket.values.get("groupNumber") ?? "";
+    const groupIdentity = entityKey(courseCode, groupNumber);
+    const groupTeacherId = teacherByGroup.get(groupIdentity) ?? "";
+    const teacherId = teacherIdsByGroupPeriod.get(bucket.key)?.has(groupTeacherId) ? groupTeacherId : "";
+    const teacher = teacherId ? teachers.get(entityKey(teacherId)) : undefined;
+    return {
+      periodId: bucket.entityKey.periodId ?? "",
+      groupId: bucket.entityKey.groupId ?? "",
+      courseCode,
+      groupNumber,
+      teacherId: teacherId || null,
+      teacherFirstName: teacher?.values.get("firstName") ?? bucket.values.get("teacherFirstName") ?? "",
+      teacherLastName: teacher?.values.get("lastName") ?? bucket.values.get("teacherLastName") ?? "",
+      teacherEmail: teacher?.values.get("institutionalEmail") ?? "",
+      schedule: bucket.values.get("schedule") ?? "",
+      shift: bucket.values.get("shift") ?? "",
+      sourceRows: bucket.rowNumbers.length,
+      firstRowNumber: bucket.rowNumbers[0] ?? 0,
+      rowNumbers: bucket.rowNumbers
+    };
+  });
   const validEnrollments = [...enrollments.values()]
-    .filter((bucket) => !badEnrollments.has(bucket.key))
-    .filter((bucket) => {
-      const studentKey = entityKey(bucket.entityKey.studentId ?? "");
-      const groupKey = entityKey(bucket.entityKey.periodId ?? "", bucket.entityKey.groupId ?? "");
-      return !badStudents.has(studentKey) && !badGroups.has(groupKey);
-    })
+    .filter((bucket) => bucket.conflicts.size === 0)
     .map((bucket) => ({
       periodId: bucket.entityKey.periodId ?? "",
       groupId: bucket.entityKey.groupId ?? "",
@@ -603,11 +652,12 @@ export const buildAcademicLoadPlan = async (
       rowNumbers: bucket.rowNumbers
     }));
 
+  const periodIds = [...periods].sort();
   const rejectedEntities: Record<AcademicLoadEntityType, number> = {
-    student: students.size - validStudents.length,
+    student: 0,
     teacher: teachers.size - validTeachers.length,
-    course: courses.size - validCourses.length,
-    group: groups.size - validGroups.length,
+    course: 0,
+    group: 0,
     enrollment: enrollments.size - validEnrollments.length,
     file: 0
   };
@@ -628,6 +678,7 @@ export const buildAcademicLoadPlan = async (
 
   return {
     periodId: periodIds.length === 1 ? periodIds[0] ?? null : null,
+    periodIds,
     sourceRows,
     acceptedRows: Math.max(0, sourceRows - rejectedRowNumbers.size),
     rejectedRows: rejectedRowNumbers.size,
@@ -636,6 +687,7 @@ export const buildAcademicLoadPlan = async (
     students: validStudents,
     teachers: validTeachers,
     courses: validCourses,
+    courseAliases: [...courseAliases.values()],
     groups: validGroups,
     enrollments: validEnrollments,
     rejectedEntities

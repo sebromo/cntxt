@@ -39,6 +39,7 @@ const labels: Record<string, string> = {
 
 const summaryLabels: Record<string, string> = {
   period: "Período",
+  periods: "Períodos",
   sourceRows: "Filas del archivo",
   acceptedRows: "Filas aceptadas",
   rejectedRows: "Filas rechazadas",
@@ -310,7 +311,7 @@ function ImportWorkspace({ setError, setNotice }: { setError: (value: string) =>
         <div className="admin-section-title"><h3>Historial de importaciones</h3><button className="button subtle" onClick={() => void loadHistory().catch((reason: unknown) => setError(errorMessage(reason)))}>Actualizar</button></div>
         <div className="admin-list">{history.map((batch) => <div className="admin-import-row" key={batch.importId}>
           <button className={`admin-list-row ${selected?.importId === batch.importId ? "selected" : ""}`} onClick={() => selectBatch(batch)}>
-            <strong>{batch.period ?? "Sin período"}</strong><span>{batch.status === "parsing" ? `Procesando · ${batch.progressRows} filas` : `${batch.status} · ${batch.sourceRows} filas · ${batch.errorRows} rechazadas`}</span><small>{new Date(batch.uploadedAt).toLocaleString()}</small>
+            <strong>{batch.period ?? (Array.isArray(batch.summary.periods) && batch.summary.periods.length > 1 ? "Múltiples períodos" : "Sin período")}</strong><span>{batch.status === "parsing" ? `Procesando · ${batch.progressRows} filas` : `${batch.status} · ${batch.sourceRows} filas · ${batch.errorRows} rechazadas`}</span><small>{new Date(batch.uploadedAt).toLocaleString()}</small>
           </button>
           <button className="button subtle admin-import-delete" aria-label={`Eliminar importación ${batch.period ?? "sin período"}`} title="Eliminar importación del historial" disabled={busy} onClick={() => deleteBatch(batch)}>Eliminar</button>
         </div>)}</div>
@@ -324,7 +325,10 @@ function ImportWorkspace({ setError, setNotice }: { setError: (value: string) =>
             Procesando en el servidor · {selected.progressRows} filas · fase: {selected.progressPhase ?? "staging"}
           </p>}
           {selected.failureReason && <div className="alert error">{selected.failureReason}</div>}
-          <dl className="summary-grid">{Object.entries(selected.summary).map(([key, value]) => <div key={key}><dt>{summaryLabels[key] ?? key}</dt><dd>{String(value ?? "")}</dd></div>)}</dl>
+          <dl className="summary-grid">{Object.entries(selected.summary).map(([key, value]) => <div key={key}><dt>{summaryLabels[key] ?? key}</dt><dd>{Array.isArray(value) ? value.map(String).join(", ") : String(value ?? "")}</dd></div>)}</dl>
+          {selected.status === "ready" && selected.errorRows > 0 && <div className="alert">
+            Al confirmar, se aplicarán solo las filas aceptadas. Las filas rechazadas permanecerán fuera de esta aplicación.
+          </div>}
           <div className="admin-actions">
             {selected.status === "ready" && <>
               <button className="button subtle" disabled={busy} onClick={() => void refreshPreview()}>Actualizar vista previa</button>

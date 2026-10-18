@@ -14,7 +14,7 @@ export const ACADEMIC_CSV_HEADERS = [
 
 export const ACADEMIC_CSV_IMPORT_HEADERS = [
   "Periodo", "CodigoEstudiante", "Identificacion", "ApellidosDeEstudiante", "NombresDeEstudiante",
-  "EmailInstitucional", "CodigoInterno", "Asignatura", "AsignaturaSinonimo", "Grupo", "Jornada",
+  "EmailInstitucional", "Programa", "Departamento", "CodigoInterno", "Asignatura", "AsignaturaSinonimo", "Grupo", "Jornada",
   "EstadoDeAsignatura", "Horario", "IdentificacionDocente", "ApellidosDeDocente",
   "NombresDeDocente", "EmailInstitucionalDocente"
 ] as const;

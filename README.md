@@ -98,7 +98,7 @@ In the panel, enter the canonical API URL, exact frontend origins, one or more e
 
 Keep `BETTER_AUTH_SECRET` and `AUTH_SETTINGS_ENCRYPTION_KEY` server-side. Generate the encryption key with `openssl rand -hex 32`, back it up securely, and preserve it across restarts; losing it makes the stored Google secret unreadable. Never put any of these secrets in `apps/web/.env`, a `VITE_*` variable, or a frontend build argument. Never share the Google Client Secret in an issue or chat.
 
-Academic administrators use the admin workspace to upload CSVs, inspect grouped validation issues, reconciliation counts, warnings, and local-correction differences, then explicitly apply a valid preview. CSV staging keeps institutional identifiers, names, institutional email, and required academic fields; personal email, phone, cellphone, and residential address are excluded. Importing does not cancel enrollments absent from the file or deactivate omitted groups. Explicit `cancelada` records deactivate only their matching enrollment, and local overrides remain effective while incoming source differences are reported. Staged data does not modify academic records until confirmation. To bootstrap or revoke the admin allowlist, use verified Better Auth user IDs with `MIGRATION_DATABASE_URL`:
+Academic administrators use the admin workspace to upload CSVs, inspect grouped validation issues, reconciliation counts, warnings, and local-correction differences, then explicitly apply the accepted rows. Student and teacher identity is their identification number; the first valid occurrence supplies their personal fields, while later occurrences still contribute course, group, and enrollment data. Courses are keyed by `CodigoInterno`; synonyms are retained independently by program and department. A group is keyed by internal course code plus group number. If multiple valid teacher IDs are reported for that group, it remains unassigned and its enrollments are retained. Each enrollment belongs to its own period, so a file may contain multiple periods and a missing period rejects only that row. CSV staging excludes personal email, phone, cellphone, and residential address. Importing does not cancel enrollments absent from the file or deactivate omitted groups. Explicit `cancelada` records deactivate only their matching enrollment, and local overrides remain effective while incoming source differences are reported. Staged data does not modify academic records until confirmation; rows with errors are excluded while accepted rows can still be applied. To bootstrap or revoke the admin allowlist, use verified Better Auth user IDs with `MIGRATION_DATABASE_URL`:
 
 ```bash
 MIGRATION_DATABASE_URL="$MIGRATION_DATABASE_URL" npm run admin:access -w @cntxt/api -- grant <target-user-id> <operator-user-id>
@@ -113,8 +113,8 @@ For password-only local use, Google credentials are not required. To test real G
 
 - Institutional CSV data is staged and applied to PostgreSQL through an audited admin workflow.
 - Database changes are managed through versioned SQL migrations.
-- Records absent from the source are deactivated rather than
-  deleted, preserving historical references.
+- Omitted CSV rows are not interpreted as cancellations. Only explicit
+  `cancelada` enrollment rows deactivate enrollments; omitted groups remain active.
 - Node API routes use Better Auth's HttpOnly session cookie. A verified identity must be explicitly linked to a teacher ID; matching institutional email does not grant group access.
 - Project updates use transactions and version checks to detect
   concurrent modifications.

@@ -11,6 +11,7 @@ import institutionalStudentEmail from "./migrations/010_institutional_student_em
 import institutionalStudentEmailStaging from "./migrations/011_institutional_student_email_staging.sql";
 import academicImportProgress from "./migrations/012_academic_import_progress.sql";
 import academicLoadPipeline from "./migrations/013_academic_load_pipeline.sql";
+import courseProgramAliases from "./migrations/014_course_program_aliases.sql";
 import type { BackendEnv } from "../env";
 import { withClient } from "./postgres";
 
@@ -27,7 +28,8 @@ const migrations = [
   { version: 10, name: "institutional_student_email", sql: institutionalStudentEmail },
   { version: 11, name: "institutional_student_email_staging", sql: institutionalStudentEmailStaging },
   { version: 12, name: "academic_import_progress", sql: academicImportProgress },
-  { version: 13, name: "academic_load_pipeline", sql: academicLoadPipeline }
+  { version: 13, name: "academic_load_pipeline", sql: academicLoadPipeline },
+  { version: 14, name: "course_program_aliases", sql: courseProgramAliases }
 ] as const;
 
 interface DatabaseInspection {

@@ -39,10 +39,25 @@ const records = async function* (rows: InstitutionalCsvRecord[]): AsyncGenerator
 };
 
 describe("academic load normalization", () => {
-  it("deduplicates entities and identical enrollments while reporting shared schedule variation once", async () => {
+  it("keeps the first student and teacher data while retaining distinct course aliases", async () => {
     const plan = await buildAcademicLoadPlan(records([
-      record(),
-      record({ Horario: "Martes 08:00" })
+      record({
+        Programa: "Programa A",
+        Departamento: "Departamento A",
+        AsignaturaSinonimo: "ME0010 - Nombre A"
+      }),
+      record({
+        CodigoEstudiante: "A DIFFERENT STUDENT CODE",
+        NombresDeEstudiante: "A different name",
+        EmailInstitucional: "different@example.test",
+        IdentificacionDocente: "TEACHER-001",
+        NombresDeDocente: "A different teacher name",
+        EmailInstitucionalDocente: "different-teacher@example.test",
+        Asignatura: "Different course display name",
+        Programa: "Programa B",
+        Departamento: "Departamento B",
+        AsignaturaSinonimo: "ME0010 - Nombre B"
+      })
     ]));
     expect(plan.sourceRows).toBe(2);
     expect(plan.acceptedRows).toBe(2);
@@ -52,48 +67,88 @@ describe("academic load normalization", () => {
     expect(plan.groups).toHaveLength(1);
     expect(plan.enrollments).toHaveLength(1);
     expect(plan.duplicateRows).toBe(1);
-    expect(plan.groups[0]?.schedule).toBe("Lunes 08:00");
-    expect(plan.issues.filter((issue) => issue.code === "GROUP_SCHEDULE_VARIATION")).toHaveLength(1);
-    expect(plan.issues.find((issue) => issue.code === "DUPLICATE_ENROLLMENT_ROWS")?.affectedRows).toBe(2);
-    expect(plan.students[0]).not.toHaveProperty("personalEmail");
-    expect(plan.students[0]).not.toHaveProperty("phone");
     expect(plan.students[0]).toMatchObject({
       studentId: "STUDENT-001",
       studentCode: "STU-001",
+      firstName: "Ana",
       institutionalEmail: "ana@example.test"
+    });
+    expect(plan.teachers[0]).toMatchObject({
+      teacherId: "TEACHER-001",
+      firstName: "Luis",
+      institutionalEmail: "luis@example.test"
+    });
+    expect(plan.courses[0]).toMatchObject({ courseCode: "COURSE-001", courseName: "Course 001" });
+    expect(plan.courseAliases.map(({ program, department, courseAlias }) => [program, department, courseAlias])).toEqual([
+      ["Programa A", "Departamento A", "ME0010 - Nombre A"],
+      ["Programa B", "Departamento B", "ME0010 - Nombre B"]
+    ]);
+    expect(plan.issues.filter((issue) => issue.code === "STUDENT_DATA_CONFLICT")).toHaveLength(0);
+    expect(plan.issues.find((issue) => issue.code === "DUPLICATE_ENROLLMENT_ROWS")?.affectedRows).toBe(2);
+    expect(plan.students[0]).not.toHaveProperty("personalEmail");
+    expect(plan.students[0]).not.toHaveProperty("phone");
+  });
+
+  it("leaves a group unassigned when valid teacher identities conflict without rejecting enrollment", async () => {
+    const plan = await buildAcademicLoadPlan(records([
+      record({ IdentificacionDocente: "TEACHER-A", EmailInstitucionalDocente: "a@example.test" }),
+      record({
+        Periodo: "20272",
+        IdentificacionDocente: "TEACHER-B",
+        EmailInstitucionalDocente: "b@example.test"
+      })
+    ]));
+    expect(plan.acceptedRows).toBe(2);
+    expect(plan.rejectedRows).toBe(0);
+    expect(plan.groups).toHaveLength(2);
+    expect(plan.groups.every((group) => group.teacherId === null)).toBe(true);
+    expect(plan.enrollments).toHaveLength(2);
+    expect(plan.issues.find((issue) => issue.code === "GROUP_TEACHER_CONFLICT")).toMatchObject({
+      severity: "warning",
+      affectedRows: 2
     });
   });
 
-  it("groups entity conflicts and rejects dependent groups and enrollments", async () => {
+  it("rejects only rows without a period and accepts multiple periods for the same student and group", async () => {
     const plan = await buildAcademicLoadPlan(records([
-      record({ IdentificacionDocente: "TEACHER-A", EmailInstitucionalDocente: "a@example.test" }),
-      record({ IdentificacionDocente: "TEACHER-B", EmailInstitucionalDocente: "b@example.test" }),
-      record({ Identificacion: "STUDENT-002", CodigoEstudiante: "STU-002" })
+      record({ Periodo: "" }),
+      record({ Periodo: "20262" }),
+      record({ Periodo: "20272", EstadoDeAsignatura: "Cancelada" })
     ]));
-    expect(plan.acceptedRows).toBe(0);
-    expect(plan.rejectedRows).toBe(3);
-    expect(plan.rejectedEntities.group).toBe(1);
-    expect(plan.rejectedEntities.enrollment).toBe(2);
-    expect(plan.issues.filter((issue) => issue.code === "TEACHER_ASSIGNMENT_CONFLICT")).toHaveLength(1);
-    expect(plan.issues.filter((issue) => issue.code === "ENROLLMENT_REFERENCE_CONFLICT")).toHaveLength(2);
-    expect(plan.groups).toHaveLength(0);
-    expect(plan.enrollments).toHaveLength(0);
+    expect(plan.periodId).toBeNull();
+    expect(plan.periodIds).toEqual(["20262", "20272"]);
+    expect(plan.acceptedRows).toBe(2);
+    expect(plan.rejectedRows).toBe(1);
+    expect(plan.enrollments.map(({ periodId, courseStatus }) => [periodId, courseStatus])).toEqual([
+      ["20262", "matriculada"],
+      ["20272", "cancelada"]
+    ]);
+    expect(plan.issues.some((issue) => issue.code === "MIXED_PERIODS")).toBe(false);
   });
 
-  it("reports malformed rows and refuses mixed-period files", async () => {
-    const malformed = record({ Identificacion: "", EstadoDeAsignatura: "Desconocido" });
-    const rowPlan = await buildAcademicLoadPlan(records([malformed, record()]));
-    expect(rowPlan.rejectedRows).toBe(1);
-    expect(rowPlan.issues.filter((issue) => issue.scope === "row")).toHaveLength(2);
-
-    const mixedPlan = await buildAcademicLoadPlan(records([
-      record(),
-      record({ Periodo: "20271", Identificacion: "STUDENT-002" })
+  it("keeps enrollment and group when a teacher's first email is invalid", async () => {
+    const plan = await buildAcademicLoadPlan(records([
+      record({ EmailInstitucionalDocente: "not-an-email" })
     ]));
-    expect(mixedPlan.periodId).toBeNull();
-    expect(mixedPlan.acceptedRows).toBe(0);
-    expect(mixedPlan.rejectedRows).toBe(2);
-    expect(mixedPlan.issues.some((issue) => issue.code === "MIXED_PERIODS")).toBe(true);
+    expect(plan.acceptedRows).toBe(1);
+    expect(plan.rejectedRows).toBe(0);
+    expect(plan.teachers).toHaveLength(0);
+    expect(plan.groups[0]?.teacherId).toBeNull();
+    expect(plan.enrollments).toHaveLength(1);
+    expect(plan.issues.find((issue) => issue.code === "TEACHER_EMAIL_INVALID")?.severity).toBe("warning");
+  });
+
+  it("ignores invalid first-occurrence student email without rejecting later enrollment data", async () => {
+    const plan = await buildAcademicLoadPlan(records([
+      record({ EmailInstitucional: "not-an-email" }),
+      record({ EmailInstitucional: "valid@example.test", Grupo: "02", EstadoDeAsignatura: "Cancelada" })
+    ]));
+    expect(plan.acceptedRows).toBe(2);
+    expect(plan.rejectedRows).toBe(0);
+    expect(plan.students[0]?.institutionalEmail).toBe("");
+    expect(plan.enrollments).toHaveLength(2);
+    expect(plan.enrollments.some((enrollment) => enrollment.courseStatus === "cancelada")).toBe(true);
+    expect(plan.issues.find((issue) => issue.code === "STUDENT_EMAIL_INVALID")?.severity).toBe("warning");
   });
 
   it("retains unassigned teacher snapshots without inventing a teacher identity", async () => {
@@ -110,6 +165,21 @@ describe("academic load normalization", () => {
       teacherId: null,
       teacherFirstName: "Docente sin identificar"
     });
+  });
+
+  it("keeps a period-specific blank teacher assignment unassigned", async () => {
+    const plan = await buildAcademicLoadPlan(records([
+      record(),
+      record({
+        Periodo: "20272",
+        IdentificacionDocente: "",
+        EmailInstitucionalDocente: ""
+      })
+    ]));
+    expect(plan.groups.map(({ periodId, teacherId }) => [periodId, teacherId])).toEqual([
+      ["20262", "TEACHER-001"],
+      ["20272", null]
+    ]);
   });
 
   it("normalizes a representative 54,969-row file within the two-minute processing budget", async () => {
@@ -182,6 +252,7 @@ describeWithDatabase("academic load PostgreSQL integration", () => {
   } as BackendEnv;
   const actorId = `load-test-${runId}`;
   const periodId = `CNTXT-LOAD-TEST-${runId}`;
+  const secondPeriodId = `${periodId}-NEXT`;
   const courseCode = `COURSE-LOAD-${runId}`;
   const teacherId = `TEACHER-LOAD-${runId}`;
   const studentIds = [`STUDENT-LOAD-${runId}-1`, `STUDENT-LOAD-${runId}-2`];
@@ -195,15 +266,20 @@ describeWithDatabase("academic load PostgreSQL integration", () => {
     if (migrationIdentity.rows[0]?.database !== runtimeIdentity.rows[0]?.database) {
       throw new Error("Academic load migration and runtime roles must connect to the same isolated test database.");
     }
-    const schema = await migrationPool.query<{ has_students: boolean; has_loads: boolean }>(`
+    const schema = await migrationPool.query<{
+      has_students: boolean;
+      has_loads: boolean;
+      has_course_aliases: boolean;
+    }>(`
       SELECT to_regclass('cntxt.students') IS NOT NULL AS has_students,
-        to_regclass('cntxt.academic_loads') IS NOT NULL AS has_loads
+        to_regclass('cntxt.academic_loads') IS NOT NULL AS has_loads,
+        to_regclass('cntxt.course_aliases') IS NOT NULL AS has_course_aliases
     `);
-    if (!schema.rows[0]?.has_loads) {
+    if (!schema.rows[0]?.has_students || !schema.rows[0]?.has_loads || !schema.rows[0]?.has_course_aliases) {
       if (!schema.rows[0]?.has_students) await migrationPool.query("CREATE SCHEMA IF NOT EXISTS cntxt");
-      const versions = schema.rows[0]?.has_students
-        ? [13]
-        : Array.from({ length: 13 }, (_, index) => index + 1);
+      const versions = !schema.rows[0]?.has_students
+        ? Array.from({ length: 14 }, (_, index) => index + 1)
+        : !schema.rows[0]?.has_loads ? [13, 14] : [14];
       for (const version of versions) {
         const number = String(version).padStart(3, "0");
         const name = version === 1 ? "initial"
@@ -218,7 +294,8 @@ describeWithDatabase("academic load PostgreSQL integration", () => {
           : version === 10 ? "institutional_student_email"
           : version === 11 ? "institutional_student_email_staging"
           : version === 12 ? "academic_import_progress"
-          : "academic_load_pipeline";
+          : version === 13 ? "academic_load_pipeline"
+          : "course_program_aliases";
         const sql = await readFile(new URL(`../src/db/migrations/${number}_${name}.sql`, import.meta.url), "utf8");
         await migrationPool.query(sql);
       }
@@ -235,12 +312,12 @@ describeWithDatabase("academic load PostgreSQL integration", () => {
     await pool.query("DELETE FROM cntxt.academic_overrides WHERE entity_id = ANY($1::text[]) OR related_id = ANY($1::text[])", [
       [courseCode, teacherId, `${courseCode}-01`, ...studentIds]
     ]);
-    await pool.query("DELETE FROM cntxt.enrollments WHERE period_id = $1", [periodId]);
-    await pool.query("DELETE FROM cntxt.academic_groups WHERE period_id = $1", [periodId]);
+    await pool.query("DELETE FROM cntxt.enrollments WHERE period_id = ANY($1::text[])", [[periodId, secondPeriodId]]);
+    await pool.query("DELETE FROM cntxt.academic_groups WHERE period_id = ANY($1::text[])", [[periodId, secondPeriodId]]);
     await pool.query("DELETE FROM cntxt.courses WHERE course_code = $1", [courseCode]);
     await pool.query("DELETE FROM cntxt.teachers WHERE teacher_id = $1", [teacherId]);
     await pool.query("DELETE FROM cntxt.students WHERE student_id = ANY($1::text[])", [studentIds]);
-    await pool.query("DELETE FROM cntxt.periods WHERE period_id = $1", [periodId]);
+    await pool.query("DELETE FROM cntxt.periods WHERE period_id = ANY($1::text[])", [[periodId, secondPeriodId]]);
   });
 
   afterAll(async () => {
@@ -265,6 +342,48 @@ describeWithDatabase("academic load PostgreSQL integration", () => {
     loadIds.push(load.importId);
     return load;
   };
+
+  it("applies accepted rows across periods and leaves the row without a period rejected", async () => {
+    const load = await prepare([
+      fixture(studentIds[0] ?? "", {
+        Programa: "Program A",
+        Departamento: "Department A",
+        AsignaturaSinonimo: `${courseCode} - Alias A`
+      }),
+      fixture(studentIds[0] ?? "", {
+        Periodo: secondPeriodId,
+        Programa: "Program B",
+        Departamento: "Department B",
+        AsignaturaSinonimo: `${courseCode} - Alias B`
+      }),
+      fixture(studentIds[1] ?? "", { Periodo: "" })
+    ]);
+    expect(load.status).toBe("ready");
+    expect(load.errorRows).toBe(1);
+    expect(load.summary).toMatchObject({
+      acceptedRows: 2,
+      rejectedRows: 1,
+      periods: [periodId, secondPeriodId],
+      studentsCreated: 1,
+      groupsCreated: 2,
+      newEnrollments: 2
+    });
+
+    await applyAcademicImport(env, load.importId, actorId);
+    const [periods, enrollments, aliases] = await Promise.all([
+      pool.query("SELECT period_id FROM cntxt.periods WHERE period_id = ANY($1::text[])", [[periodId, secondPeriodId]]),
+      pool.query("SELECT period_id FROM cntxt.enrollments WHERE student_id = $1 AND period_id = ANY($2::text[])", [
+        studentIds[0], [periodId, secondPeriodId]
+      ]),
+      pool.query("SELECT program, department, course_alias FROM cntxt.course_aliases WHERE course_code = $1 ORDER BY program", [courseCode])
+    ]);
+    expect(periods.rowCount).toBe(2);
+    expect(enrollments.rowCount).toBe(2);
+    expect(aliases.rows).toEqual([
+      { program: "Program A", department: "Department A", course_alias: `${courseCode} - Alias A` },
+      { program: "Program B", department: "Department B", course_alias: `${courseCode} - Alias B` }
+    ]);
+  });
 
   it("applies in stages, preserves local corrections, retains omitted enrollments, and handles explicit cancellation idempotently", async () => {
     const first = await prepare([

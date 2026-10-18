@@ -41,7 +41,7 @@ Current automated tests use synthetic data. Coverage includes:
 
 - Shared validation rules and contracts.
 - Repeated IRA labels under different ERA parents.
-- Rejection of contradictory source records.
+- First-occurrence student/teacher identity, supplemental course aliases by program, and unassigned groups with ambiguous teachers.
 - Expected constraints in versioned database migrations.
 - Identity-link authorization and denial of email-only access.
 - CSV header/delimiter parsing, staged import validation, transactional application, idempotence, preview fingerprints, local overrides, and explicit enrollment cancellation.
@@ -75,19 +75,19 @@ Database integration tests should use a dedicated test database or isolated sche
 
 ## Institutional CSV Testing
 
-The admin CSV workflow validates the exact 27-column institutional file contract. The parser exposes only the academic allowlist: student identification, internal code, names, institutional email, and the required academic fields. Personal email, telephone, cellphone, residential address, and personal teacher email are excluded before records reach the import pipeline.
+The admin CSV workflow validates the exact 27-column institutional file contract. The parser exposes only the academic allowlist: student and teacher identifications, internal course code, names, institutional email, program, department, and the required academic fields. Personal email, telephone, cellphone, residential address, and personal teacher email are excluded before records reach the import pipeline.
 
 A successful `/health` response confirms database connectivity but does not establish that synchronization works.
 
 Import tests should verify:
 
 1. CSV headers and required columns are validated.
-2. `Identificacion`/`IdentificacionDocente` remain text; student code and institutional email are persisted; personal contact columns never enter staging.
-3. Students and teachers are normalized first, followed by courses, groups, and enrollments. Each entity is staged once and indexed by its natural identity; duplicate enrollment rows with the same state are consolidated.
-4. A row-level error rejects its row. Contradictory values reject the affected student, teacher, course, group, or enrollment and dependent records; entity issues are grouped rather than repeated for every source row. Conflicting group schedules are warnings and use the first non-empty value.
+2. `Identificacion`/`IdentificacionDocente` remain text; the first valid row per ID supplies that entity's personal fields, while repeated rows still contribute academic records. Personal contact columns never enter staging.
+3. Courses are keyed by `CodigoInterno`; aliases and their program/department labels are staged independently and can vary without rejecting the course. Groups use internal code plus group number as their identity, and enrollment rows include their own period.
+4. A row-level error rejects only that row. Multiple periods are allowed; a missing period rejects only the affected row. Conflicting valid teacher IDs leave the group unassigned with a warning, without rejecting its enrollments. Identical enrollment duplicates are consolidated; conflicting statuses reject only that enrollment.
 5. Only `matriculada` and `cancelada` are accepted. An explicit cancellation marks that enrollment inactive; omission from a later file does not delete or cancel it. Groups omitted by the file are not deactivated.
-6. Staging and preview do not write academic entities. A file with errors cannot be applied; a valid file is applied transactionally and stale previews are rejected.
-7. Incoming non-empty source values update canonical source columns. Existing local overrides remain the effective value and are listed as preview discrepancies. Blank optional values preserve existing data. Project- or draft-referenced group identities cannot be changed by an import.
+6. Staging and preview do not write academic entities. If at least one row is accepted, administrators may apply the accepted rows; rejected rows remain excluded and are reported. Application is transactional and stale previews are rejected.
+7. Incoming non-empty source values update canonical source columns. Existing local overrides remain the effective value and are listed as preview discrepancies. Blank optional source values do not erase existing values. Project- or draft-referenced group identities cannot be changed by an import.
 8. The summary distinguishes created, updated, unchanged, and rejected entities, explicit cancellations, warnings, override discrepancies, and active enrollments absent from the source file.
 9. Synthetic performance coverage normalizes 54,969 representative rows in under two minutes. This measures the in-memory planning stage, not database staging, end-to-end import latency, or actual institutional data. Use an isolated `CNTXT_IMPORT_TEST_DATABASE_URL` for PostgreSQL performance measurements.
 

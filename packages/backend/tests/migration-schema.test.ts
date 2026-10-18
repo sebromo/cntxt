@@ -14,6 +14,7 @@ const institutionalStudentEmailSql = readFile(new URL("../src/db/migrations/010_
 const institutionalStudentEmailStagingSql = readFile(new URL("../src/db/migrations/011_institutional_student_email_staging.sql", import.meta.url), "utf8");
 const academicImportProgressSql = readFile(new URL("../src/db/migrations/012_academic_import_progress.sql", import.meta.url), "utf8");
 const academicLoadPipelineSql = readFile(new URL("../src/db/migrations/013_academic_load_pipeline.sql", import.meta.url), "utf8");
+const courseProgramAliasesSql = readFile(new URL("../src/db/migrations/014_course_program_aliases.sql", import.meta.url), "utf8");
 
 describe("initial CNTXT PostgreSQL migration", () => {
   it("creates the relational entities in the isolated schema", async () => {
@@ -119,6 +120,15 @@ describe("initial CNTXT PostgreSQL migration", () => {
     expect(sql).toContain("REFERENCES cntxt.academic_imports(import_id) ON DELETE CASCADE");
     expect(sql).toContain("row_errors jsonb NOT NULL");
     expect(sql).toContain("CHECK (entity_type IN ('teacher', 'student', 'course', 'group', 'enrollment'))");
+    expect(sql).not.toMatch(/\b(DROP|TRUNCATE)\b/i);
+  });
+
+  it("stores multiple course aliases per program without replacing prior aliases", async () => {
+    const sql = await courseProgramAliasesSql;
+    expect(sql).toContain("CREATE TABLE cntxt.course_aliases");
+    expect(sql).toContain("PRIMARY KEY (course_code, program, department, course_alias)");
+    expect(sql).toContain("CREATE TABLE cntxt.academic_load_course_aliases");
+    expect(sql).toContain("ON CONFLICT DO NOTHING");
     expect(sql).not.toMatch(/\b(DROP|TRUNCATE)\b/i);
   });
 
