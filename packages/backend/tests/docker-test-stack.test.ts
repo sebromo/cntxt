@@ -59,6 +59,16 @@ describe("Docker test PostgreSQL permissions", () => {
     expect(script).toContain("max(version) FROM cntxt.schema_migrations) <> 14");
     expect(script).toContain("to_regclass(\\$\\$cntxt.course_aliases\\$\\$) IS NULL");
   });
+
+  it("pins reset to the repository Compose file and disposable CSV project", async () => {
+    const script = await stackScript;
+
+    expect(script).toContain(
+      'compose=("${docker_command[@]}" compose --file "$root_dir/docker-compose.yml"'
+    );
+    expect(script).toContain('--project-name cntxt-csv-test');
+    expect(script).toContain('"${compose[@]}" down --timeout 60 --volumes --remove-orphans');
+  });
 });
 
 describe("Docker test active-import detection", () => {

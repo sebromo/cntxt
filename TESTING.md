@@ -35,7 +35,7 @@ CSV acceptance is the agent's responsibility; do not ask the user to run command
 
 The stack script uses direct Docker access or authorized `sudo -n`; it never opens an interactive privilege prompt. The host must grant the agent Docker access once through rootless Docker, docker-group membership, or authorized non-interactive sudo. Do not ask the user to run repeated sudo commands or provide a password. If neither access path is available, state the exact host permission blocker and stop; do not silently substitute another test route.
 
-Use `bash scripts/docker-test-stack.sh reset` only when a clean test database is required. This explicitly deletes the isolated project's volume and recreates it. It does not touch `cntxt-first-install-test` or the normal Compose project. Do not use this environment for operational data. The legacy `npm run docker:test:reset` delegates to this same guarded reset workflow.
+Use `bash scripts/docker-test-stack.sh reset` only when a clean test database is required. This explicitly deletes the database volume for the pinned `docker-compose.yml` / `cntxt-csv-test` project and recreates it. The script pins both the Compose file and project so a host `COMPOSE_FILE` override cannot redirect the reset to another database. It does not touch `cntxt-first-install-test`, `cntxt-integrated-test-postgres-v1`, or the normal Compose project. Do not use this environment for operational data. The legacy `npm run docker:test:reset` delegates to this same guarded reset workflow.
 
 Current automated tests use synthetic data. Coverage includes:
 
