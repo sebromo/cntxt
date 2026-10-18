@@ -343,6 +343,29 @@ describeWithDatabase("academic load PostgreSQL integration", () => {
     return load;
   };
 
+  it("applies a matching preview and still detects changes before confirmation", async () => {
+    const initial = await prepare([fixture(studentIds[0] ?? "")]);
+    expect(initial.status).toBe("ready");
+
+    const initialApply = await applyAcademicImport(env, initial.importId, actorId);
+    expect(initialApply.import).toMatchObject({ status: "applied", appliedAt: expect.any(String) });
+
+    const concurrent = await prepare([
+      fixture(studentIds[0] ?? "", { NombresDeEstudiante: "Updated source name" })
+    ]);
+    expect(concurrent.status).toBe("ready");
+    await pool.query(
+      "UPDATE cntxt.students SET student_first_name = 'Concurrent change' WHERE student_id = $1",
+      [studentIds[0]]
+    );
+    await expect(applyAcademicImport(env, concurrent.importId, actorId))
+      .rejects.toMatchObject({ code: "IMPORT_PREVIEW_STALE" });
+
+    await refreshAcademicImportPreview(env, concurrent.importId);
+    const refreshedApply = await applyAcademicImport(env, concurrent.importId, actorId);
+    expect(refreshedApply.import).toMatchObject({ status: "applied", appliedAt: expect.any(String) });
+  });
+
   it("applies accepted rows across periods and leaves the row without a period rejected", async () => {
     const load = await prepare([
       fixture(studentIds[0] ?? "", {

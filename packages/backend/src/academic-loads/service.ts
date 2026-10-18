@@ -93,6 +93,7 @@ interface LoadRow extends QueryResultRow {
   source_rows: number;
   accepted_rows: number;
   rejected_rows: number;
+  preview_fingerprint: string | null;
   progress_rows: number;
   progress_phase: string;
   summary: AcademicLoadSummary | Record<string, unknown>;
@@ -136,7 +137,7 @@ const viewFromRow = (row: LoadRow): AcademicLoadView => ({
 
 const loadSelect = `
   SELECT load_id, period_id, status, uploaded_at, applied_at, source_rows,
-    accepted_rows, rejected_rows, progress_rows, progress_phase, summary, failure_reason
+    accepted_rows, rejected_rows, preview_fingerprint, progress_rows, progress_phase, summary, failure_reason
   FROM cntxt.academic_loads
 `;
 
