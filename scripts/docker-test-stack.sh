@@ -45,38 +45,23 @@ check_no_active_import() {
         count(*) FILTER (WHERE uploaded_at > now() - interval \$\$60 seconds\$\$) AS recent
       FROM cntxt.academic_loads
       WHERE status = \$\$parsing\$\$
-    ), active_load AS (
+    ), active_transaction AS (
       SELECT EXISTS (
         SELECT 1
-        FROM cntxt.academic_loads loads
-        JOIN pg_stat_activity activity
-          ON activity.application_name = \$\$cntxt-api\$\$
+        FROM pg_stat_activity activity
+        WHERE activity.application_name = \$\$cntxt-api\$\$
           AND activity.datname = current_database()
-          AND activity.xact_start >= loads.uploaded_at
+          AND activity.xact_start IS NOT NULL
           AND activity.state IN (\$\$active\$\$, \$\$idle in transaction\$\$)
           AND (
-            activity.query ILIKE \$\$%academic_import_rows%\$\$
-            OR activity.query ILIKE \$\$BEGIN ISOLATION LEVEL REPEATABLE READ%\$\$
+            activity.query ILIKE \$\$%academic_load_%\$\$
+            OR activity.query ILIKE \$\$%academic_import_%\$\$
           )
-        WHERE loads.status = \$\$parsing\$\$
       ) AS present
     )
-    ), active_current AS (
-      SELECT EXISTS (
-        SELECT 1
-        FROM cntxt.academic_loads loads
-        JOIN pg_stat_activity activity
-          ON activity.application_name = 'cntxt-api'
-          AND activity.datname = current_database()
-          AND activity.xact_start >= loads.uploaded_at
-          AND activity.state IN ('active', 'idle in transaction')
-          AND activity.query ~ 'academic_load_'
-        WHERE loads.status = 'parsing'
-      ) AS present
-    )
-    SELECT ((NOT lock_probe.acquired) OR active_current.present)::text, active_load.present::text,
+    SELECT (NOT lock_probe.acquired)::text, active_transaction.present::text,
       parsing.total::text, parsing.recent::text
-    FROM lock_probe CROSS JOIN active_load CROSS JOIN active_current CROSS JOIN parsing"
+    FROM lock_probe CROSS JOIN active_transaction CROSS JOIN parsing"
   ' | tr -d '[:space:]')"
   IFS='|' read -r lock_busy active_transaction parsing_count recent_parsing <<< "$load_state"
   if ! reason="$(active_import_reason "$lock_busy" "$active_transaction")"; then
@@ -169,14 +154,18 @@ verify_database_initialization() {
           OR has_schema_privilege(\$\$${CNTXT_APP_USER}\$\$, \$\$cntxt\$\$, \$\$CREATE\$\$) THEN
           RAISE EXCEPTION \$\$CNTXT schema/database ownership or privileges are incorrect\$\$;
         END IF;
-        IF (SELECT count(*) FROM cntxt.schema_migrations) <> 13
-          OR (SELECT max(version) FROM cntxt.schema_migrations) <> 13 THEN
+        IF (SELECT count(*) FROM cntxt.schema_migrations) <> 14
+          OR (SELECT max(version) FROM cntxt.schema_migrations) <> 14 THEN
           RAISE EXCEPTION \$\$CNTXT migrations are incomplete\$\$;
         END IF;
         IF to_regclass(\$\$cntxt.academic_loads\$\$) IS NULL
           OR to_regclass(\$\$cntxt.academic_load_students\$\$) IS NULL
           OR to_regclass(\$\$cntxt.academic_load_issues\$\$) IS NULL THEN
           RAISE EXCEPTION \$\$CNTXT academic load schema is missing\$\$;
+        END IF;
+        IF to_regclass(\$\$cntxt.course_aliases\$\$) IS NULL
+          OR to_regclass(\$\$cntxt.academic_load_course_aliases\$\$) IS NULL THEN
+          RAISE EXCEPTION \$\$CNTXT course alias schema is missing\$\$;
         END IF;
         IF to_regclass(\$\$cntxt.academic_imports\$\$) IS NULL
           OR to_regclass(\$\$cntxt.academic_import_rows\$\$) IS NULL THEN

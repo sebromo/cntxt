@@ -12,6 +12,15 @@ const entityLabels: Record<AdminEntity, string> = {
   enrollment: "Matrículas"
 };
 
+const importStatusLabels: Record<AdminImport["status"], string> = {
+  parsing: "Procesando",
+  ready: "Lista para aplicar",
+  invalid: "Con errores",
+  applied: "Aplicada",
+  failed: "Fallida",
+  legacy: "Histórica"
+};
+
 const recordFields: Record<AdminEntity, { keys: string[]; fields: string[] }> = {
   teacher: { keys: ["teacher_id"], fields: ["first_name", "last_name", "institutional_email"] },
   student: { keys: ["student_id"], fields: ["first_name", "last_name", "institutional_email"] },
@@ -207,7 +216,22 @@ function ImportWorkspace({ setError, setNotice }: { setError: (value: string) =>
     setRowKind(kind);
     setRowOffset(offset);
   };
-  useEffect(() => { void loadHistory().catch((reason: unknown) => setError(errorMessage(reason))); }, []);
+  useEffect(() => {
+    void (async () => {
+      const batches = await api.adminImports();
+      setHistory(batches);
+      const pending = batches.find((batch) => batch.status === "ready");
+      if (!pending) return;
+      setSelected(pending);
+      const kind = pending.errorRows > 0
+        ? "errors"
+        : Number(pending.summary.warningCount ?? 0) > 0 ? "warnings" : "discrepancies";
+      const result = await api.adminImportRows(pending.importId, kind);
+      setRows(result.rows);
+      setRowTotal(result.total);
+      setRowKind(kind);
+    })().catch((reason: unknown) => setError(errorMessage(reason)));
+  }, []);
   useEffect(() => {
     const importId = selected?.importId;
     if (!importId || selected.status !== "parsing") return;
@@ -311,13 +335,13 @@ function ImportWorkspace({ setError, setNotice }: { setError: (value: string) =>
         <div className="admin-section-title"><h3>Historial de importaciones</h3><button className="button subtle" onClick={() => void loadHistory().catch((reason: unknown) => setError(errorMessage(reason)))}>Actualizar</button></div>
         <div className="admin-list">{history.map((batch) => <div className="admin-import-row" key={batch.importId}>
           <button className={`admin-list-row ${selected?.importId === batch.importId ? "selected" : ""}`} onClick={() => selectBatch(batch)}>
-            <strong>{batch.period ?? (Array.isArray(batch.summary.periods) && batch.summary.periods.length > 1 ? "Múltiples períodos" : "Sin período")}</strong><span>{batch.status === "parsing" ? `Procesando · ${batch.progressRows} filas` : `${batch.status} · ${batch.sourceRows} filas · ${batch.errorRows} rechazadas`}</span><small>{new Date(batch.uploadedAt).toLocaleString()}</small>
+            <strong>{batch.period ?? (Array.isArray(batch.summary.periods) && batch.summary.periods.length > 1 ? "Múltiples períodos" : "Sin período")}</strong><span>{batch.status === "parsing" ? `${importStatusLabels[batch.status]} · ${batch.progressRows} filas` : `${importStatusLabels[batch.status]} · ${batch.sourceRows} filas · ${batch.errorRows} rechazadas`}</span><small>{new Date(batch.uploadedAt).toLocaleString()}</small>
           </button>
           <button className="button subtle admin-import-delete" aria-label={`Eliminar importación ${batch.period ?? "sin período"}`} title="Eliminar importación del historial" disabled={busy} onClick={() => deleteBatch(batch)}>Eliminar</button>
         </div>)}</div>
       </section>
       <section className="admin-section">
-        <div className="admin-section-title"><h3>Vista previa</h3>{selected && <span className={`admin-status ${selected.status}`}>{selected.status}</span>}</div>
+        <div className="admin-section-title"><h3>Vista previa</h3>{selected && <span className={`admin-status ${selected.status}`}>{importStatusLabels[selected.status]}</span>}</div>
         {!selected ? <p className="admin-muted">Selecciona una importación para revisar sus resultados.</p> : <>
           <p className="admin-id">{selected.importId}</p>
           {selected.status === "legacy" && <div className="alert">{String(selected.summary.legacyNotice ?? "Carga histórica conservada; vuelve a cargar el CSV para generar una vista previa con el proceso actual.")}</div>}
@@ -326,8 +350,9 @@ function ImportWorkspace({ setError, setNotice }: { setError: (value: string) =>
           </p>}
           {selected.failureReason && <div className="alert error">{selected.failureReason}</div>}
           <dl className="summary-grid">{Object.entries(selected.summary).map(([key, value]) => <div key={key}><dt>{summaryLabels[key] ?? key}</dt><dd>{Array.isArray(value) ? value.map(String).join(", ") : String(value ?? "")}</dd></div>)}</dl>
-          {selected.status === "ready" && selected.errorRows > 0 && <div className="alert">
-            Al confirmar, se aplicarán solo las filas aceptadas. Las filas rechazadas permanecerán fuera de esta aplicación.
+          {selected.status === "ready" && <div className="alert">
+            Esta carga todavía no modificó los registros. Confirma la aplicación para guardar los datos
+            {selected.errorRows > 0 ? "; solo se aplicarán las filas aceptadas." : "."}
           </div>}
           <div className="admin-actions">
             {selected.status === "ready" && <>

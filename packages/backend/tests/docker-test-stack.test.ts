@@ -51,6 +51,14 @@ describe("Docker test PostgreSQL permissions", () => {
       'has_database_privilege(\\$\\$${CNTXT_APP_USER}\\$\\$, current_database(), \\$\\$CREATE\\$\\$)'
     );
   });
+
+  it("requires the course-alias migration before accepting the test stack", async () => {
+    const script = await stackScript;
+
+    expect(script).toContain("count(*) FROM cntxt.schema_migrations) <> 14");
+    expect(script).toContain("max(version) FROM cntxt.schema_migrations) <> 14");
+    expect(script).toContain("to_regclass(\\$\\$cntxt.course_aliases\\$\\$) IS NULL");
+  });
 });
 
 describe("Docker test active-import detection", () => {
