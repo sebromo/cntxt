@@ -1,0 +1,103 @@
+AUDITORIA FORENSE: IMPORTACION CSV ACADEMICA DE GRAN VOLUMEN
+Fecha de registro: 2026-10-18
+Entorno: Compose aislado cntxt-csv-test
+Alcance: importacion aproximada de 50.000 registros, rechazo de recreacion del stack y estado persistido de importaciones.
+
+RESUMEN EJECUTIVO
+
+Se observaron dos problemas diferentes que no deben confundirse:
+
+1. La recreacion del stack fue rechazada por el guard antiguo del script. El mensaje capturado fue "Refusing to recreate the test stack: an API database operation is active". Ese guard contaba sesiones genericas de cntxt-api en estado active o idle in transaction. No asociaba esas sesiones con una importacion concreta, por lo que el mensaje no demuestra que hubiera una importacion activa.
+2. Una carga grande posterior si alcanzo a procesar 54.969 filas, pero termino como failed al crear tablas temporales de preview. El error persistido fue "permission denied to create temporary tables in database \"cntxt\"". Esta es la causa concreta observada para el fallo de esa carga; no es un error de encabezados ni una validacion de filas.
+
+Tambien persiste un registro parsing antiguo, con cero filas y fecha anterior a la carga fallida. Ese registro es evidencia de una ejecucion interrumpida, no evidencia suficiente de que siga habiendo trabajo activo.
+
+No se eliminaron filas, importaciones, volumenes ni otros datos durante esta inspeccion. Las consultas al historial fueron de solo lectura. No se ejecuto reset ni se aplico ninguna importacion.
+
+EVIDENCIA OBSERVADA
+
+Disponibilidad del entorno en el momento de la inspeccion:
+- GET del sitio web de pruebas: HTTP 200.
+- GET de /health de la API de pruebas: HTTP 200.
+- Inicio de sesion con el administrador fixture local: HTTP 200.
+- Lectura administrativa del historial: HTTP 200.
+- La salida disponible para la ejecucion fallida de docker-test-stack.sh up solicito autenticacion sudo y termino con codigo 1. El texto capturado contenia el rechazo por "an API database operation is active".
+
+Metadatos devueltos por GET /api/admin/imports, limitados intencionalmente a estado, cantidades, fecha y razon de fallo:
+
+| Fecha de carga UTC | Estado | Filas fuente | Errores | Fase/progreso | Razon persistida |
+|---|---|---:|---:|---|---|
+| 2026-10-18T07:16:38.383Z | failed | 54.969 | 1 | No disponible en el API servido | permission denied to create temporary tables in database "cntxt" |
+| 2026-10-18T06:52:10.177Z | parsing | 0 | 0 | No disponible en el API servido | Ninguna |
+| 2026-10-18T06:16:01.584Z | ready | 30 | 0 | No disponible en el API servido | Ninguna |
+
+El registro failed de 54.969 filas es la carga grande. El valor sourceRows se escribio al registrar el fallo usando el contador de filas que ya habia recorrido el procesador. La ejecucion del parser pequeno aparece ready con 30 filas y cero errores.
+
+CAUSA TECNICA DE LA CARGA GRANDE
+
+La importacion tiene estas etapas: recepcion multipart, hash del archivo, lectura CSV, mapeo/validacion de filas, escritura de staging, validaciones entre filas, resumen y comparacion de preview. El preview crea dos tablas temporales PostgreSQL:
+- cntxt_import_source_enrollments
+- cntxt_import_source_groups
+
+Ambas se crean con CREATE TEMP TABLE ... ON COMMIT DROP para reutilizar snapshots durante los calculos del preview. La carga grande llego hasta 54.969 filas y fallo al intentar crear una tabla temporal dentro de esa etapa.
+
+La configuracion de roles del stack confirma el desajuste de privilegios:
+- La conexion de runtime de la API usa el rol cntxt_app.
+- La inicializacion revoca CONNECT y TEMPORARY de PUBLIC.
+- Luego concede CONNECT a cntxt_migrator y cntxt_app, pero no concede TEMPORARY a cntxt_app.
+- Los privilegios por defecto de tablas y secuencias no conceden el privilegio TEMPORARY de la base de datos.
+
+Por tanto, PostgreSQL rechaza CREATE TEMP TABLE para la conexion runtime. El procesador captura el error, revierte la transaccion de staging/preview y actualiza academic_imports a failed con el contador alcanzado y el mensaje de excepcion. Esto explica por que puede existir un registro failed que informa 54.969 sourceRows aunque la escritura transaccional de las filas se haya revertido.
+
+Diagnostico: el fallo de la carga grande observado es un defecto de privilegios de base de datos introducido por el uso de tablas temporales en preview. No se puede atribuir esa carga a un CSV mal formado: el procesador recorrio las 54.969 filas antes del error de TEMP.
+
+REGISTRO PARSING ABANDONADO
+
+El registro de 2026-10-18T06:52:10.177Z permanecia parsing con sourceRows=0 cuando se leyo el historial. Es anterior en 24 minutos y 28 segundos a la carga failed de 2026-10-18T07:16:38.383Z, que ya completo el procesamiento de 54.969 filas antes de fallar.
+
+La inspeccion administrativa no expone pid, transaction start, query actual ni locks. Por eso no permite afirmar por si sola que el parsing antiguo siga ejecutandose. Su estado debe tratarse como un registro posiblemente abandonado hasta correlacionarlo con una operacion viva en PostgreSQL. No se intento borrarlo ni modificarlo durante esta inspeccion.
+
+CAUSA DEL RECHAZO DEL SCRIPT ANTIGUO
+
+La salida capturada del intento de up corresponde al mensaje antiguo "an API database operation is active". El guard de esa version consultaba pg_stat_activity por application_name=cntxt-api y state active o idle in transaction. Una sesion normal del pool podia satisfacer esa condicion sin pertenecer al import. El texto no incluyo PID ni SQL, y no se pudo consultar pg_stat_activity en vivo; por tanto, no se puede determinar retrospectivamente que sentencia concreta activo ese predicado.
+
+La presencia del registro parsing antiguo tampoco convierte el rechazo generico en una deteccion valida: el guard no correlacionaba la sesion con el import_id ni con uploaded_at. La causa demostrable del rechazo es el predicado demasiado amplio del script; afirmar que la sesion observada era una importacion real excederia la evidencia disponible.
+
+OBSERVACIONES SOBRE VERSION Y PROGRESO
+
+En una consulta anterior al endpoint de detalle, la respuesta no incluia progressRows ni progressPhase; el bundle de la interfaz tampoco contenia el texto de progreso del cambio asincrono. Esto indica que el stack servido en esa inspeccion no incluia esa version del cliente/API, aunque los endpoints web y health respondian correctamente. HTTP 200 de health no demuestra que la imagen actual este desplegada.
+
+La ruta de upload observada en la version sincrona mantenia abierta la peticion hasta completar lectura, staging, validacion y preview. Una espera prolongada terminaba con HTTP 504 del proxy y dejaba un registro parsing. Esto es distinto del fallo failed de 54.969 filas, cuyo error especifico fue la falta de privilegio TEMP.
+
+CAMBIOS DEL GUARD DE CICLO DE VIDA
+
+La version actual del script abandona el criterio de cualquier sesion active/idle y no usa locks globales de escritura sobre academic_import_rows como prueba suficiente. El mecanismo de API usa la clave exacta cntxt-academic-import-operation mediante pg_advisory_lock(hashtext($1)) durante el procesamiento; el guard intenta adquirir la misma clave mediante pg_try_advisory_lock(hashtext(...)). Si no puede adquirirla, el lock de operacion esta ocupado.
+
+Para procesos de API antiguos que no conocen el advisory lock, el guard exige conjuntamente:
+- Un registro academic_imports con status=parsing.
+- Una transaccion cntxt-api iniciada despues de uploaded_at.
+- Estado active o idle in transaction.
+- SQL actual asociado al staging del import o al BEGIN ISOLATION LEVEL REPEATABLE READ utilizado por esa ruta.
+
+La antiguedad reciente de parsing solo se informa como dato diagnostico; ya no bloquea por si misma. Un lock de escritura no correlacionado con un import_id tampoco debe bloquear.
+
+El guard actualizado imprime la razon de bloqueo advisory_lock o legacy_import_transaction, junto con los conteos parsing y parsing reciente. El mensaje antiguo capturado no incluia esa clasificacion.
+
+REPRODUCIBILIDAD Y LIMITES
+
+La evidencia del endpoint administrativo es de solo lectura y autentica contra el fixture local sin escribir ni mostrar la contraseña. No se imprimieron valores de filas CSV, datos personales, hashes completos ni secretos. Se registraron solo cantidades y metadatos necesarios.
+
+No fue posible obtener una muestra directa de pg_stat_activity/pg_locks ni consultar el estado actual del contenedor desde el agente: docker info no tenia acceso directo al socket y sudo -n devolvio "interactive authentication is required". Por eso:
+- La causa de la carga failed se considera concluyente porque esta persistida como failureReason y coincide con los grants/SQL del repositorio.
+- La causa historica del rechazo del script se identifica como falso positivo posible y no correlacionado, a partir del mensaje y del predicado antiguo.
+- No se afirma cual PID o consulta individual activo el conteo antiguo.
+- No se afirma que el guard actualizado haya sido ejecutado contra PostgreSQL en esta inspeccion.
+
+ACCIONES TECNICAS DERIVADAS
+
+1. Resolver el contrato de privilegios: conceder TEMPORARY en la base cntxt al rol cntxt_app mediante una migracion idempotente, o reescribir preview para no crear tablas temporales. La eleccion debe quedar cubierta por una prueba PostgreSQL con el rol runtime real.
+2. Confirmar que las migraciones y la imagen de API/UI mas recientes fueron desplegadas; un health HTTP 200 no basta.
+3. Tras resolver el privilegio TEMP, repetir la carga grande por la interfaz grafica, con limite de 60 segundos por archivo, progreso visible y sin aplicar la importacion.
+4. Con acceso Docker disponible, capturar el resultado del guard nuevo y comprobar que el registro parsing antiguo se clasifica como abandonado solo despues de descartar lock advisory y transaccion legacy correlacionada.
+
+FIN DEL INFORME

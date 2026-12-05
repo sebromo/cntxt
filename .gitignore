@@ -1,3 +1,11 @@
+.DS_Store
+node_modules/
+dist/
+.env
+.env.*
+!.env.example
+*.local
+.dev.vars
 # Local clasp credentials and editor settings
 .clasprc.json
 .vscode/

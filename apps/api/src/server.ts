@@ -1,0 +1,49 @@
+import { Pool } from "pg";
+import pino from "pino";
+import { createApp } from "./app";
+import { AuthRuntime } from "./auth-runtime";
+import { loadConfig } from "./config";
+import { OAuthSettingsStore } from "./oauth-settings-store";
+
+const config = loadConfig();
+const logger = pino({
+  level: config.logLevel,
+  redact: {
+    paths: ["req.headers.cookie", "req.headers.authorization", "req.headers['set-cookie']"],
+    censor: "[Redacted]"
+  }
+});
+const pool = new Pool({
+  connectionString: config.env.DATABASE_URL,
+  max: Number(process.env.DATABASE_POOL_MAX ?? "10"),
+  connectionTimeoutMillis: 5000,
+  application_name: "cntxt-api"
+});
+config.env.PG_POOL = pool;
+
+const authRuntime = new AuthRuntime(pool, config.auth);
+const oauthSettings = new OAuthSettingsStore(
+  pool,
+  authRuntime,
+  config.auth,
+  process.env.AUTH_SETTINGS_ENCRYPTION_KEY ?? ""
+);
+await oauthSettings.initialize();
+const app = createApp(config.env, logger, authRuntime, oauthSettings);
+const server = app.listen(config.port, config.host, () => {
+  logger.info({ host: config.host, port: config.port }, "CNTXT API listening");
+});
+
+let shuttingDown = false;
+const shutdown = (signal: string): void => {
+  if (shuttingDown) return;
+  shuttingDown = true;
+  logger.info({ signal }, "Graceful shutdown started");
+  server.close((error) => {
+    if (error) logger.error({ err: error }, "HTTP server shutdown failed");
+    void pool.end().finally(() => process.exit(error ? 1 : 0));
+  });
+};
+
+process.on("SIGINT", () => shutdown("SIGINT"));
+process.on("SIGTERM", () => shutdown("SIGTERM"));

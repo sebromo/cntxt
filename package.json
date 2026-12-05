@@ -1,0 +1,32 @@
+{
+  "name": "cntxt-platform",
+  "private": true,
+  "engines": {
+    "node": ">=26"
+  },
+  "workspaces": [
+    "apps/api",
+    "apps/web",
+    "packages/backend",
+    "packages/shared"
+  ],
+  "scripts": {
+    "build": "npm run build -w @cntxt/api && npm run build -w @cntxt/web",
+    "dev": "concurrently \"npm run dev -w @cntxt/api\" \"npm run dev -w @cntxt/web\"",
+    "test": "npm run test -w @cntxt/shared && npm run test -w @cntxt/backend && npm run test -w @cntxt/api",
+    "test:integration": "bash scripts/test-integration.sh",
+    "test:e2e": "npm run test:e2e -w @cntxt/web",
+    "test:all": "npm run typecheck && npm run lint && npm run format:check && npm test && npm run build",
+    "typecheck": "npm run typecheck -w @cntxt/shared && npm run typecheck -w @cntxt/backend && npm run typecheck -w @cntxt/api && npm run typecheck -w @cntxt/web",
+    "lint": "npm run lint -w @cntxt/shared && npm run lint -w @cntxt/backend && npm run lint -w @cntxt/api && npm run lint -w @cntxt/web",
+    "format:check": "prettier --check \"apps/**/*.{ts,tsx,css,html,json}\" \"packages/**/*.{ts,tsx,json}\" \"docs/**/*.md\" \"README.md\" \"DEPLOYMENT.md\" \"TESTING.md\" \"eslint.config.mjs\" \"*.json\" \"*.yml\" \".github/workflows/**/*.{yml,yaml}\"",
+    "docker:test:reset": "bash scripts/docker-test-reset.sh"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "concurrently": "^9.2.5",
+    "eslint": "^10.16.0",
+    "prettier": "^3.10.2",
+    "typescript-eslint": "^8.74.0"
+  }
+}
