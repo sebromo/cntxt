@@ -1,5 +1,3 @@
-/// <reference path="./db/sql.d.ts" />
-
 import { normalizeProjectDraftPayload, type AuthUser, type ProyectoPayload } from "@cntxt/shared";
 import type { BackendEnv } from "./env";
 import { errorResponse, HttpError, json } from "./errors";
@@ -30,7 +28,9 @@ const route = (request: Request): URL => new URL(request.url);
 
 const withCors = (request: Request, env: BackendEnv): string => {
   const origin = request.headers.get("origin");
-  const allowedOrigins = env.ALLOWED_ORIGIN.split(",").map((value) => value.trim()).filter(Boolean);
+  const allowedOrigins = env.ALLOWED_ORIGIN.split(",")
+    .map((value) => value.trim())
+    .filter(Boolean);
   if (!origin) return allowedOrigins[0] ?? "*";
   if (allowedOrigins.includes(origin)) return origin;
   throw new HttpError(403, "ORIGIN_NOT_ALLOWED", "El origen no está autorizado.");
@@ -38,7 +38,7 @@ const withCors = (request: Request, env: BackendEnv): string => {
 
 const bodyAsJson = async <T>(request: Request): Promise<T> => {
   try {
-    return await request.json() as T;
+    return (await request.json()) as T;
   } catch {
     throw new HttpError(400, "INVALID_JSON", "El cuerpo debe ser JSON válido.");
   }
@@ -82,7 +82,15 @@ const requireImportId = (value: string): string => {
 
 const handleApi = async (request: Request, env: BackendEnv, trustedUser?: AuthUser | null): Promise<Response> => {
   const origin = withCors(request, env);
-  if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: { "access-control-allow-origin": origin, "access-control-allow-headers": "Authorization, Content-Type", "access-control-allow-methods": "GET, POST, PUT, OPTIONS" } });
+  if (request.method === "OPTIONS")
+    return new Response(null, {
+      status: 204,
+      headers: {
+        "access-control-allow-origin": origin,
+        "access-control-allow-headers": "Authorization, Content-Type",
+        "access-control-allow-methods": "GET, POST, PUT, OPTIONS"
+      }
+    });
 
   const url = route(request);
   if (url.pathname === "/health" && request.method === "GET") {
@@ -103,13 +111,21 @@ const handleApi = async (request: Request, env: BackendEnv, trustedUser?: AuthUs
       throw new HttpError(403, "ADMIN_REQUIRED", "Se requiere autorización administrativa.");
     }
     if (url.pathname === "/api/admin/imports" && request.method === "GET") {
-      return json(await listAcademicImports(env, pageNumber(url, "limit", 50), pageNumber(url, "offset", 0)), 200, origin);
+      return json(
+        await listAcademicImports(env, pageNumber(url, "limit", 50), pageNumber(url, "offset", 0)),
+        200,
+        origin
+      );
     }
     if (url.pathname === "/api/admin/imports" && request.method === "POST") {
       throw new HttpError(415, "MULTIPART_REQUIRED", "Carga el archivo CSV como formulario multipart.");
     }
     if (url.pathname === "/api/admin/audit" && request.method === "GET") {
-      return json(await adminAuditHistory(env, pageNumber(url, "limit", 50), pageNumber(url, "offset", 0)), 200, origin);
+      return json(
+        await adminAuditHistory(env, pageNumber(url, "limit", 50), pageNumber(url, "offset", 0)),
+        200,
+        origin
+      );
     }
     if (url.pathname === "/api/admin/teacher-links" && request.method === "GET") {
       return json(await academicIdentityOptions(env), 200, origin);
@@ -129,11 +145,20 @@ const handleApi = async (request: Request, env: BackendEnv, trustedUser?: AuthUs
     }
     if (url.pathname === "/api/admin/records" && request.method === "GET") {
       const entityValue = url.searchParams.get("entity") ?? "";
-      if (!isAcademicEntity(entityValue)) throw new HttpError(422, "INVALID_ENTITY", "La entidad solicitada no está habilitada.");
-      return json(await listAcademicRecords(
-        env, entityValue, url.searchParams.get("q") ?? "", url.searchParams.get("period") ?? env.PERIODO_MATRICULAS,
-        pageNumber(url, "limit", 50), pageNumber(url, "offset", 0)
-      ), 200, origin);
+      if (!isAcademicEntity(entityValue))
+        throw new HttpError(422, "INVALID_ENTITY", "La entidad solicitada no está habilitada.");
+      return json(
+        await listAcademicRecords(
+          env,
+          entityValue,
+          url.searchParams.get("q") ?? "",
+          url.searchParams.get("period") ?? env.PERIODO_MATRICULAS,
+          pageNumber(url, "limit", 50),
+          pageNumber(url, "offset", 0)
+        ),
+        200,
+        origin
+      );
     }
     if (url.pathname === "/api/admin/records" && (request.method === "POST" || request.method === "PUT")) {
       const body = requireAdminBody(await bodyAsJson<unknown>(request));
@@ -168,9 +193,11 @@ const handleApi = async (request: Request, env: BackendEnv, trustedUser?: AuthUs
         if (kind !== "errors" && kind !== "warnings" && kind !== "discrepancies") {
           throw new HttpError(422, "INVALID_IMPORT_ROW_KIND", "El tipo de filas solicitado no es válido.");
         }
-        return json(await listAcademicImportRows(
-          env, importId, kind, pageNumber(url, "limit", 50), pageNumber(url, "offset", 0)
-        ), 200, origin);
+        return json(
+          await listAcademicImportRows(env, importId, kind, pageNumber(url, "limit", 50), pageNumber(url, "offset", 0)),
+          200,
+          origin
+        );
       }
       if (action === "preview" && request.method === "POST") {
         return json(await refreshAcademicImportPreview(env, importId), 200, origin);
@@ -188,12 +215,19 @@ const handleApi = async (request: Request, env: BackendEnv, trustedUser?: AuthUs
   if (url.pathname === "/api/contexto" && request.method === "GET") {
     const groups = await repository.groupsForUser(user);
     const first = groups[0];
-    return json({ docente: {
-      idDocente: first?.idDocente ?? "",
-      nombreDocente: first?.nombreDocente ?? user.name ?? "",
-      apellidoDocente: first?.apellidoDocente ?? "",
-      emailDocenteInstitucional: user.email
-    }, grupos: groups }, 200, origin);
+    return json(
+      {
+        docente: {
+          idDocente: first?.idDocente ?? "",
+          nombreDocente: first?.nombreDocente ?? user.name ?? "",
+          apellidoDocente: first?.apellidoDocente ?? "",
+          emailDocenteInstitucional: user.email
+        },
+        grupos: groups
+      },
+      200,
+      origin
+    );
   }
   if (url.pathname === "/api/catalogos" && request.method === "GET") {
     return json(await repository.catalogs(), 200, origin);
@@ -219,8 +253,11 @@ const handleApi = async (request: Request, env: BackendEnv, trustedUser?: AuthUs
     }
     let expectedDraftVersion: number | undefined;
     if (body.expectedDraftVersion !== undefined) {
-      if (typeof body.expectedDraftVersion !== "number" ||
-          !Number.isInteger(body.expectedDraftVersion) || body.expectedDraftVersion < 1) {
+      if (
+        typeof body.expectedDraftVersion !== "number" ||
+        !Number.isInteger(body.expectedDraftVersion) ||
+        body.expectedDraftVersion < 1
+      ) {
         throw new HttpError(400, "INVALID_DRAFT_VERSION", "La versión del borrador no es válida.");
       }
       expectedDraftVersion = body.expectedDraftVersion;
@@ -229,7 +266,11 @@ const handleApi = async (request: Request, env: BackendEnv, trustedUser?: AuthUs
     const saved = await repository.saveDraft(payload, user, expectedDraftVersion);
     return json(saved, 200, origin);
   }
-  if (url.pathname.startsWith("/api/grupos/") && url.pathname.endsWith("/proyecto") && (request.method === "GET" || request.method === "PUT" || request.method === "POST")) {
+  if (
+    url.pathname.startsWith("/api/grupos/") &&
+    url.pathname.endsWith("/proyecto") &&
+    (request.method === "GET" || request.method === "PUT" || request.method === "POST")
+  ) {
     const idGrupo = decodeURIComponent(url.pathname.slice("/api/grupos/".length, -"/proyecto".length));
     if (!idGrupo) throw new HttpError(400, "INVALID_GROUP", "El grupo no es válido.");
     if (request.method === "GET") {
@@ -240,18 +281,24 @@ const handleApi = async (request: Request, env: BackendEnv, trustedUser?: AuthUs
       return json({ existe: project !== null, proyecto: project, borrador: draft }, 200, origin);
     }
     const payload = await bodyAsJson<ProyectoPayload>(request);
-    if (payload.idGrupo !== idGrupo) throw new HttpError(409, "GROUP_MISMATCH", "El grupo del cuerpo no coincide con la ruta.");
+    if (payload.idGrupo !== idGrupo)
+      throw new HttpError(409, "GROUP_MISMATCH", "El grupo del cuerpo no coincide con la ruta.");
     const saved = await repository.saveProject(payload, user);
-    return json({
-      status: "SUCCESS",
-      idProyectoAula: saved.id,
-      actualizado: saved.updated,
-      version: saved.version
-    }, saved.updated ? 200 : 201, origin);
+    return json(
+      {
+        status: "SUCCESS",
+        idProyectoAula: saved.id,
+        actualizado: saved.updated,
+        version: saved.version
+      },
+      saved.updated ? 200 : 201,
+      origin
+    );
   }
   if (url.pathname === "/api/cursos/integracion" && request.method === "GET") {
     const criterion = (url.searchParams.get("q") ?? "").trim();
-    if (criterion.length < 2) throw new HttpError(422, "QUERY_TOO_SHORT", "El criterio debe tener al menos dos caracteres.");
+    if (criterion.length < 2)
+      throw new HttpError(422, "QUERY_TOO_SHORT", "El criterio debe tener al menos dos caracteres.");
     return json({ cursos: await repository.searchCourses(criterion) }, 200, origin);
   }
   throw new HttpError(404, "NOT_FOUND", "La ruta no existe.");
@@ -262,8 +309,11 @@ export async function fetchApi(request: Request, env: BackendEnv, trustedUser?: 
     return await handleApi(request, env, trustedUser);
   } catch (error) {
     const requestedOrigin = request.headers.get("origin");
-    const allowedOrigins = env.ALLOWED_ORIGIN.split(",").map((value) => value.trim()).filter(Boolean);
-    const origin = requestedOrigin && allowedOrigins.includes(requestedOrigin) ? requestedOrigin : allowedOrigins[0] ?? "*";
+    const allowedOrigins = env.ALLOWED_ORIGIN.split(",")
+      .map((value) => value.trim())
+      .filter(Boolean);
+    const origin =
+      requestedOrigin && allowedOrigins.includes(requestedOrigin) ? requestedOrigin : (allowedOrigins[0] ?? "*");
     return errorResponse(error, origin);
   }
 }

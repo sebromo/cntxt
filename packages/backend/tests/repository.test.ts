@@ -33,19 +33,14 @@ describe("CNTXT PostgreSQL repository", () => {
   });
 
   it("resolves groups through the unique institutional teacher email", async () => {
-    const query = vi.fn(async (sql: string) => sql.includes("matching_teachers")
-      ? { rows: [{ teacher_id: "DOCENTE-1" }] }
-      : { rows: [groupRow] });
-    withClient.mockImplementation(async (_env, operation) =>
-      operation({ query } as unknown as Client)
+    const query = vi.fn(async (sql: string) =>
+      sql.includes("matching_teachers") ? { rows: [{ teacher_id: "DOCENTE-1" }] } : { rows: [groupRow] }
     );
+    withClient.mockImplementation(async (_env, operation) => operation({ query } as unknown as Client));
 
     const groups = await new CntxtRepository(env).groupsForUser(user);
 
-    expect(query).toHaveBeenCalledWith(
-      expect.stringContaining("matching_teachers"),
-      ["ana@example.test", "20262"]
-    );
+    expect(query).toHaveBeenCalledWith(expect.stringContaining("matching_teachers"), ["ana@example.test", "20262"]);
     expect(groups[0]).toMatchObject({
       idGrupo: "ME0017-001",
       emailDocenteInstitucional: "ana@example.test"
@@ -54,22 +49,22 @@ describe("CNTXT PostgreSQL repository", () => {
   });
 
   it("rejects group access without a stable identity link even when email matches", async () => {
-    const query = vi.fn(async (sql: string) => sql.includes("matching_teachers")
-      ? { rows: [] }
-      : { rows: [groupRow] });
-    withClient.mockImplementation(async (_env, operation) =>
-      operation({ query } as unknown as Client)
+    const query = vi.fn(async (sql: string) =>
+      sql.includes("matching_teachers") ? { rows: [] } : { rows: [groupRow] }
     );
+    withClient.mockImplementation(async (_env, operation) => operation({ query } as unknown as Client));
 
-    await expect(
-      new CntxtRepository(env).studentsForGroup("ME0017-001", user)
-    ).rejects.toMatchObject({ status: 403, code: "GROUP_FORBIDDEN" });
+    await expect(new CntxtRepository(env).studentsForGroup("ME0017-001", user)).rejects.toMatchObject({
+      status: 403,
+      code: "GROUP_FORBIDDEN"
+    });
     expect(query).toHaveBeenCalledTimes(2);
   });
 
   it("stores structurally valid incomplete drafts for the authorized group", async () => {
     const updatedAt = new Date("2026-10-15T02:00:00.000Z");
-    const query = vi.fn()
+    const query = vi
+      .fn()
       .mockResolvedValueOnce({ rows: [] })
       .mockResolvedValueOnce({ rows: [groupRow] })
       .mockResolvedValueOnce({ rows: [{ teacher_id: "DOCENTE-1" }] })
@@ -78,9 +73,7 @@ describe("CNTXT PostgreSQL repository", () => {
       .mockResolvedValueOnce({ rows: [] })
       .mockResolvedValueOnce({ rows: [{ version: 1, updated_at: updatedAt }] })
       .mockResolvedValueOnce({ rows: [] });
-    withClient.mockImplementation(async (_env, operation) =>
-      operation({ query } as unknown as Client)
-    );
+    withClient.mockImplementation(async (_env, operation) => operation({ query } as unknown as Client));
     const payload: ProyectoPayload = {
       idGrupo: "ME0017-001",
       autorizacionDatos: false,
@@ -99,36 +92,29 @@ describe("CNTXT PostgreSQL repository", () => {
     const saved = await new CntxtRepository(env).saveDraft(payload, user);
 
     expect(saved).toMatchObject({ estado: "Borrador", version: 1, payload });
-    expect(query).toHaveBeenCalledWith(
-      expect.stringContaining("INSERT INTO cntxt.project_drafts"),
-      expect.any(Array)
-    );
+    expect(query).toHaveBeenCalledWith(expect.stringContaining("INSERT INTO cntxt.project_drafts"), expect.any(Array));
   });
 
   it("lists only drafts linked to the authenticated teacher in the current periods", async () => {
     const updatedAt = new Date("2026-10-15T02:00:00.000Z");
-    const query = vi.fn(async (sql: string) => sql.includes("matching_teachers")
-      ? { rows: [{ teacher_id: "DOCENTE-1" }] }
-      : { rows: [{ id_grupo: "ME0017-001", titulo: "Proyecto parcial", updated_at: updatedAt }] });
-    withClient.mockImplementation(async (_env, operation) =>
-      operation({ query } as unknown as Client)
+    const query = vi.fn(async (sql: string) =>
+      sql.includes("matching_teachers")
+        ? { rows: [{ teacher_id: "DOCENTE-1" }] }
+        : { rows: [{ id_grupo: "ME0017-001", titulo: "Proyecto parcial", updated_at: updatedAt }] }
     );
+    withClient.mockImplementation(async (_env, operation) => operation({ query } as unknown as Client));
 
     const drafts = await new CntxtRepository(env).projectDraftsForUser(user);
 
-    expect(query).toHaveBeenCalledWith(
-      expect.stringContaining("matching_teachers"),
-      ["ana@example.test", "20262"]
-    );
-    expect(query).toHaveBeenCalledWith(
-      expect.stringContaining("ANY($3::text[])"),
-      ["20262", "20262", ["DOCENTE-1"]]
-    );
-    expect(drafts).toEqual([{
-      idGrupo: "ME0017-001",
-      titulo: "Proyecto parcial",
-      fechaActualizacion: updatedAt.toISOString()
-    }]);
+    expect(query).toHaveBeenCalledWith(expect.stringContaining("matching_teachers"), ["ana@example.test", "20262"]);
+    expect(query).toHaveBeenCalledWith(expect.stringContaining("ANY($3::text[])"), ["20262", "20262", ["DOCENTE-1"]]);
+    expect(drafts).toEqual([
+      {
+        idGrupo: "ME0017-001",
+        titulo: "Proyecto parcial",
+        fechaActualizacion: updatedAt.toISOString()
+      }
+    ]);
   });
 
   it("deletes the draft in the same transaction when the project is finalized", async () => {
@@ -144,14 +130,16 @@ describe("CNTXT PostgreSQL repository", () => {
       detalleModalidadMuestra: "Detalle",
       listaLineasInvest: ["linea"],
       listaAgendaCteiEx: ["agenda"],
-      listaProyectos: [{
-        numeroProyecto: 1,
-        titulo: "Equipo 1",
-        contexto: ["contexto"],
-        esPia: false,
-        integraciones: [],
-        estudiantes: [{ identificacion: "123", equipoNumero: 1 }]
-      }]
+      listaProyectos: [
+        {
+          numeroProyecto: 1,
+          titulo: "Equipo 1",
+          contexto: ["contexto"],
+          esPia: false,
+          integraciones: [],
+          estudiantes: [{ identificacion: "123", equipoNumero: 1 }]
+        }
+      ]
     };
     const query = vi.fn(async (sql: string) => {
       if (sql.includes("matching_teachers")) return { rows: [{ teacher_id: "DOCENTE-1" }] };
@@ -159,14 +147,16 @@ describe("CNTXT PostgreSQL repository", () => {
         return { rows: [groupRow] };
       }
       if (sql.includes("SELECT category, item_id, catalog_item_name")) {
-        return { rows: [
-          { category: "product_evidence", item_id: "ep", catalog_item_name: "Producto", group_inv: "" },
-          { category: "performance_evidence", item_id: "ed", catalog_item_name: "Desempeño", group_inv: "" },
-          { category: "sample_modality", item_id: "modal", catalog_item_name: "Muestra", group_inv: "" },
-          { category: "research_line", item_id: "linea", catalog_item_name: "Línea", group_inv: "A" },
-          { category: "agenda", item_id: "agenda", catalog_item_name: "Agenda", group_inv: "" },
-          { category: "project_context", item_id: "contexto", catalog_item_name: "Contexto", group_inv: "" }
-        ] };
+        return {
+          rows: [
+            { category: "product_evidence", item_id: "ep", catalog_item_name: "Producto", group_inv: "" },
+            { category: "performance_evidence", item_id: "ed", catalog_item_name: "Desempeño", group_inv: "" },
+            { category: "sample_modality", item_id: "modal", catalog_item_name: "Muestra", group_inv: "" },
+            { category: "research_line", item_id: "linea", catalog_item_name: "Línea", group_inv: "A" },
+            { category: "agenda", item_id: "agenda", catalog_item_name: "Agenda", group_inv: "" },
+            { category: "project_context", item_id: "contexto", catalog_item_name: "Contexto", group_inv: "" }
+          ]
+        };
       }
       if (sql.includes("SELECT e.student_id FROM cntxt.enrollments e")) {
         return { rows: [{ student_id: "123" }] };
@@ -184,15 +174,11 @@ describe("CNTXT PostgreSQL repository", () => {
       if (sql.includes("INSERT INTO cntxt.periods")) return { rows: [] };
       throw new Error(`Unexpected query: ${sql}`);
     });
-    withClient.mockImplementation(async (_env, operation) =>
-      operation({ query } as unknown as Client)
-    );
+    withClient.mockImplementation(async (_env, operation) => operation({ query } as unknown as Client));
 
     const result = await new CntxtRepository(env).saveProject(payload, user);
 
-    const deleteDraftIndex = query.mock.calls.findIndex(([sql]) =>
-      sql.includes("DELETE FROM cntxt.project_drafts")
-    );
+    const deleteDraftIndex = query.mock.calls.findIndex(([sql]) => sql.includes("DELETE FROM cntxt.project_drafts"));
     const commitIndex = query.mock.calls.findIndex(([sql]) => sql === "COMMIT");
     expect(result).toMatchObject({ updated: false, version: 1 });
     expect(deleteDraftIndex).toBeGreaterThan(-1);

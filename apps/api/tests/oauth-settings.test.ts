@@ -12,13 +12,15 @@ describe("OAuth settings security", () => {
   });
 
   it("normalizes a domain list and requires secure exact origins", () => {
-    expect(normalizeOAuthSettings({
-      authBaseURL: "https://auth.example.test",
-      allowedOrigins: ["https://web.example.test/", "https://admin.example.test"],
-      allowedDomains: ["@Example.edu", "partner.test"],
-      passwordEnabled: true,
-      googleClientId: "client-id"
-    })).toEqual({
+    expect(
+      normalizeOAuthSettings({
+        authBaseURL: "https://auth.example.test",
+        allowedOrigins: ["https://web.example.test/", "https://admin.example.test"],
+        allowedDomains: ["@Example.edu", "partner.test"],
+        passwordEnabled: true,
+        googleClientId: "client-id"
+      })
+    ).toEqual({
       authBaseURL: "https://auth.example.test",
       allowedOrigins: ["https://web.example.test", "https://admin.example.test"],
       allowedDomains: ["example.edu", "partner.test"],

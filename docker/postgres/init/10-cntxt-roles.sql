@@ -23,7 +23,6 @@ SELECT format('CREATE DATABASE %I OWNER %I', :'cntxt_database', :'cntxt_migrator
 
 REVOKE CONNECT, TEMPORARY ON DATABASE :"cntxt_database" FROM PUBLIC;
 GRANT CONNECT ON DATABASE :"cntxt_database" TO :"cntxt_migrator_user", :"cntxt_app_user";
-GRANT TEMPORARY ON DATABASE :"cntxt_database" TO :"cntxt_app_user";
 CREATE SCHEMA cntxt AUTHORIZATION :"cntxt_migrator_user";
 GRANT USAGE ON SCHEMA cntxt TO :"cntxt_app_user";
 ALTER DEFAULT PRIVILEGES FOR ROLE :"cntxt_migrator_user" IN SCHEMA cntxt

@@ -90,14 +90,17 @@ describe("OAuthSettingsStore", () => {
     const store = new OAuthSettingsStore(fake.pool, runtime, baseConfig, encryptionKey);
     await store.initialize();
 
-    const saved = await store.update({
-      authBaseURL: "https://auth.example.test",
-      allowedOrigins: ["https://web.example.test"],
-      allowedDomains: ["example.test", "partner.test"],
-      passwordEnabled: true,
-      googleClientId: "google-client-id",
-      googleClientSecret: "google-client-secret"
-    }, "admin-user-1");
+    const saved = await store.update(
+      {
+        authBaseURL: "https://auth.example.test",
+        allowedOrigins: ["https://web.example.test"],
+        allowedDomains: ["example.test", "partner.test"],
+        passwordEnabled: true,
+        googleClientId: "google-client-id",
+        googleClientSecret: "google-client-secret"
+      },
+      "admin-user-1"
+    );
 
     expect(saved.googleConfigured).toBe(true);
     expect(saved.allowedDomains).toEqual(["example.test", "partner.test"]);
@@ -108,7 +111,9 @@ describe("OAuthSettingsStore", () => {
     expect(runtime.snapshot().version).toBe(3);
     expect(runtime.snapshot().googleEnabled).toBe(true);
     expect(runtime.snapshot().allowedDomains).toEqual(["example.test", "partner.test"]);
-    const audit = fake.statements.find((statement) => statement.text.includes("INSERT INTO cntxt.academic_admin_audit"));
+    const audit = fake.statements.find((statement) =>
+      statement.text.includes("INSERT INTO cntxt.academic_admin_audit")
+    );
     expect(audit?.values).not.toContain("google-client-secret");
   });
 
@@ -118,31 +123,42 @@ describe("OAuthSettingsStore", () => {
     const runtime = new AuthRuntime(fake.pool, baseConfig);
     const store = new OAuthSettingsStore(fake.pool, runtime, baseConfig, encryptionKey);
     await store.initialize();
-    await store.update({
-      authBaseURL: "http://localhost:3000",
-      allowedOrigins: ["http://localhost:5173"],
-      allowedDomains: ["example.test"],
-      passwordEnabled: true,
-      googleClientId: "google-client-id",
-      googleClientSecret: "google-client-secret"
-    }, "admin-user-1");
+    await store.update(
+      {
+        authBaseURL: "http://localhost:3000",
+        allowedOrigins: ["http://localhost:5173"],
+        allowedDomains: ["example.test"],
+        passwordEnabled: true,
+        googleClientId: "google-client-id",
+        googleClientSecret: "google-client-secret"
+      },
+      "admin-user-1"
+    );
     const encrypted = fake.getRow()?.google_client_secret_ciphertext;
 
-    await store.update({
-      authBaseURL: "http://localhost:3000",
-      allowedOrigins: ["http://localhost:5173"],
-      allowedDomains: ["partner.test"],
-      passwordEnabled: true,
-      googleClientId: "google-client-id"
-    }, "admin-user-1");
+    await store.update(
+      {
+        authBaseURL: "http://localhost:3000",
+        allowedOrigins: ["http://localhost:5173"],
+        allowedDomains: ["partner.test"],
+        passwordEnabled: true,
+        googleClientId: "google-client-id"
+      },
+      "admin-user-1"
+    );
     const active = runtime.snapshot();
-    await expect(store.update({
-      authBaseURL: "http://localhost:3000",
-      allowedOrigins: ["http://localhost:5173"],
-      allowedDomains: [],
-      passwordEnabled: true,
-      googleClientId: "google-client-id"
-    }, "admin-user-1")).rejects.toThrow();
+    await expect(
+      store.update(
+        {
+          authBaseURL: "http://localhost:3000",
+          allowedOrigins: ["http://localhost:5173"],
+          allowedDomains: [],
+          passwordEnabled: true,
+          googleClientId: "google-client-id"
+        },
+        "admin-user-1"
+      )
+    ).rejects.toThrow();
 
     expect(fake.getRow()?.google_client_secret_ciphertext).toBe(encrypted);
     expect(runtime.snapshot()).toBe(active);

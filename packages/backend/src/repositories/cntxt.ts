@@ -30,12 +30,7 @@ type GroupRow = QueryResultRow & {
 };
 
 type CatalogCategory =
-  | "product_evidence"
-  | "performance_evidence"
-  | "sample_modality"
-  | "research_line"
-  | "agenda"
-  | "project_context";
+  "product_evidence" | "performance_evidence" | "sample_modality" | "research_line" | "agenda" | "project_context";
 
 const CATEGORY_TO_API_KEY: Record<CatalogCategory, keyof Catalogos> = {
   product_evidence: "EvidenciasProducto",
@@ -135,17 +130,20 @@ const groupForUserWithClient = async (
   period: string,
   lock = false
 ): Promise<GroupRow> => {
-  const result = await client.query<GroupRow>(`
+  const result = await client.query<GroupRow>(
+    `
     ${groupSelect}
     WHERE g.period_id = $1 AND g.group_id = $2 AND g.active
     ${lock ? "FOR SHARE OF g" : ""}
-  `, [period, idGrupo]);
+  `,
+    [period, idGrupo]
+  );
   const group = result.rows[0];
   if (!group) {
-    const exists = await client.query(
-      "SELECT 1 FROM cntxt.academic_groups WHERE period_id = $1 AND group_id = $2",
-      [period, idGrupo]
-    );
+    const exists = await client.query("SELECT 1 FROM cntxt.academic_groups WHERE period_id = $1 AND group_id = $2", [
+      period,
+      idGrupo
+    ]);
     if (exists.rowCount) throw new HttpError(403, "GROUP_FORBIDDEN", "El grupo no está asignado al usuario.");
     throw new HttpError(404, "GROUP_NOT_FOUND", "El grupo no existe.");
   }
@@ -157,7 +155,8 @@ const groupForUserWithClient = async (
 };
 
 const teacherIdsForUserWithClient = async (client: Client, user: AuthUser, period: string): Promise<Set<string>> => {
-  const result = await client.query<{ teacher_id: string }>(`
+  const result = await client.query<{ teacher_id: string }>(
+    `
     WITH matching_teachers AS (
       SELECT teacher_id
       FROM cntxt.teachers
@@ -178,16 +177,13 @@ const teacherIdsForUserWithClient = async (client: Client, user: AuthUser, perio
         WHERE COALESCE(go_teacher.override_value, g.teacher_id) = mt.teacher_id
           AND g.period_id = $2 AND g.active
       )
-  `, [user.email, period]);
+  `,
+    [user.email, period]
+  );
   return new Set(result.rows.map((row) => row.teacher_id));
 };
 
-const bulkInsert = async (
-  client: Client,
-  table: string,
-  columns: string[],
-  rows: unknown[][]
-): Promise<void> => {
+const bulkInsert = async (client: Client, table: string, columns: string[], rows: unknown[][]): Promise<void> => {
   if (!rows.length) return;
   const values: unknown[] = [];
   const tuples = rows.map((row) => {
@@ -197,10 +193,7 @@ const bulkInsert = async (
     });
     return `(${placeholders.join(", ")})`;
   });
-  await client.query(
-    `INSERT INTO ${table} (${columns.join(", ")}) VALUES ${tuples.join(", ")}`,
-    values
-  );
+  await client.query(`INSERT INTO ${table} (${columns.join(", ")}) VALUES ${tuples.join(", ")}`, values);
 };
 
 export class CntxtRepository {
@@ -220,14 +213,17 @@ export class CntxtRepository {
     return withClient(this.env, async (client) => {
       const teacherIds = await teacherIdsForUserWithClient(client, user, this.env.PERIODO_MATRICULAS);
       if (teacherIds.size === 0) return [];
-      const result = await client.query<GroupRow>(`
+      const result = await client.query<GroupRow>(
+        `
         ${groupSelect}
         WHERE g.period_id = $1 AND g.active
           AND COALESCE(go_teacher.override_value, g.teacher_id) = ANY($2::text[])
         ORDER BY g.course_code,
           CASE WHEN g.group_number ~ '^[0-9]+$' THEN g.group_number::numeric END NULLS LAST,
           g.group_number
-      `, [this.env.PERIODO_MATRICULAS, [...teacherIds]]);
+      `,
+        [this.env.PERIODO_MATRICULAS, [...teacherIds]]
+      );
       return result.rows.map(toGroup);
     });
   }
@@ -239,7 +235,8 @@ export class CntxtRepository {
         student_id: string;
         student_first_name: string;
         student_last_name: string;
-      }>(`
+      }>(
+        `
         SELECT s.student_id,
           coalesce(first_override.override_value, s.student_first_name) AS student_first_name,
           coalesce(last_override.override_value, s.student_last_name) AS student_last_name
@@ -257,7 +254,9 @@ export class CntxtRepository {
             CASE WHEN e.active THEN 'matriculada' ELSE 'cancelada' END) = 'matriculada'
         ORDER BY last_override.override_value NULLS LAST, s.student_last_name,
           first_override.override_value NULLS LAST, s.student_first_name, s.student_id
-      `, [this.env.PERIODO_MATRICULAS, idGrupo]);
+      `,
+        [this.env.PERIODO_MATRICULAS, idGrupo]
+      );
       return result.rows.map((row) => ({
         identificacion: row.student_id,
         nombres: row.student_first_name,
@@ -272,40 +271,61 @@ export class CntxtRepository {
         course_code: string;
         curriculum_name: string;
         learning_outcome: string;
-      }>(`
+      }>(
+        `
         SELECT course_code, curriculum_name, learning_outcome
         FROM cntxt.curricula
         WHERE course_code = $1 AND active
-      `, [code]);
+      `,
+        [code]
+      );
       const row = curriculum.rows[0];
       if (!row) return null;
       const [uras, eras, iras] = await Promise.all([
-        client.query<{ ura_id: string; description: string }>(`
+        client.query<{ ura_id: string; description: string }>(
+          `
           SELECT ura_id, description
           FROM cntxt.curriculum_uras
           WHERE course_code = $1 AND active
           ORDER BY ordinal
-        `, [code]),
-        client.query<{ ura_id: string; era_id: string; description: string }>(`
+        `,
+          [code]
+        ),
+        client.query<{ ura_id: string; era_id: string; description: string }>(
+          `
           SELECT ura_id, era_id, description
           FROM cntxt.curriculum_eras
           WHERE course_code = $1 AND active
           ORDER BY ura_id, ordinal
-        `, [code]),
-        client.query<{ ura_id: string; era_id: string; ira_id: string; ira_indicator: string }>(`
+        `,
+          [code]
+        ),
+        client.query<{ ura_id: string; era_id: string; ira_id: string; ira_indicator: string }>(
+          `
           SELECT ura_id, era_id, ira_id, ira_indicator
           FROM cntxt.curriculum_iras
           WHERE course_code = $1 AND active
           ORDER BY ura_id, era_id, ordinal
-        `, [code])
+        `,
+          [code]
+        )
       ]);
       const curriculumUras = uras.rows.map((ura) => ({
         id: ura.ura_id,
         nombre: ura.description,
-        eras: [] as Array<{ id: string; nombre: string; iras: Array<{
-          id: string; codigo: string; uraId: string; eraId: string;
-          uraNombre: string; eraNombre: string; indicador: string;
-        }> }>
+        eras: [] as Array<{
+          id: string;
+          nombre: string;
+          iras: Array<{
+            id: string;
+            codigo: string;
+            uraId: string;
+            eraId: string;
+            uraNombre: string;
+            eraNombre: string;
+            indicador: string;
+          }>;
+        }>
       }));
       const uraById = new Map(curriculumUras.map((ura) => [ura.id, ura]));
       for (const era of eras.rows) {
@@ -315,9 +335,11 @@ export class CntxtRepository {
           iras: []
         });
       }
-      const eraByKey = new Map(curriculumUras.flatMap((ura) =>
-        ura.eras.map((era) => [JSON.stringify([ura.id, era.id]), { ura, era }] as const)
-      ));
+      const eraByKey = new Map(
+        curriculumUras.flatMap((ura) =>
+          ura.eras.map((era) => [JSON.stringify([ura.id, era.id]), { ura, era }] as const)
+        )
+      );
       for (const ira of iras.rows) {
         const parents = eraByKey.get(JSON.stringify([ira.ura_id, ira.era_id]));
         if (!parents) continue;
@@ -353,7 +375,8 @@ export class CntxtRepository {
         numero_grupo: string;
         nombre_docente: string;
         apellido_docente: string;
-      }>(`
+      }>(
+        `
         SELECT
           g.group_id AS id_grupo,
           g.course_code AS codigo_curso,
@@ -373,20 +396,24 @@ export class CntxtRepository {
           CASE WHEN g.group_number ~ '^[0-9]+$' THEN g.group_number::numeric END NULLS LAST,
           g.group_number
         LIMIT 100
-      `, [this.env.PERIODO_MATRICULAS, prefix]);
+      `,
+        [this.env.PERIODO_MATRICULAS, prefix]
+      );
       const seen = new Set<string>();
-      return result.rows.filter((row) => {
-        if (seen.has(row.id_grupo)) return false;
-        seen.add(row.id_grupo);
-        return true;
-      }).map((row) => ({
-        idGrupo: row.id_grupo,
-        codigoCursoFuncional: row.codigo_curso,
-        nombreCurso: row.nombre_curso,
-        numeroGrupo: row.numero_grupo,
-        nombreDocente: row.nombre_docente,
-        apellidoDocente: row.apellido_docente
-      }));
+      return result.rows
+        .filter((row) => {
+          if (seen.has(row.id_grupo)) return false;
+          seen.add(row.id_grupo);
+          return true;
+        })
+        .map((row) => ({
+          idGrupo: row.id_grupo,
+          codigoCursoFuncional: row.codigo_curso,
+          nombreCurso: row.nombre_curso,
+          numeroGrupo: row.numero_grupo,
+          nombreDocente: row.nombre_docente,
+          apellidoDocente: row.apellido_docente
+        }));
     });
   }
 
@@ -414,26 +441,33 @@ export class CntxtRepository {
         version: number;
         sample_modality_id: string;
         sample_modality_detail: string;
-      }>(`
+      }>(
+        `
         SELECT p.*
         FROM cntxt.classroom_projects p
         WHERE p.period_id = $1 AND p.group_id = $2
-      `, [this.env.PERIODO_OPERATIVO, idGrupo]);
+      `,
+        [this.env.PERIODO_OPERATIVO, idGrupo]
+      );
       const row = result.rows[0];
       if (!row) return null;
 
       const [iras, catalogItems, teams, contexts, integrations, members] = await Promise.all([
         client.query<{ ira_id: string }>(
-          "SELECT ira_id FROM cntxt.project_iras WHERE project_id = $1 ORDER BY ordinal", [row.project_id]
+          "SELECT ira_id FROM cntxt.project_iras WHERE project_id = $1 ORDER BY ordinal",
+          [row.project_id]
         ),
         client.query<{ category: CatalogCategory; item_id: string }>(
-            "SELECT category, item_id FROM cntxt.project_catalog_items WHERE project_id = $1 ORDER BY category, ordinal", [row.project_id]
+          "SELECT category, item_id FROM cntxt.project_catalog_items WHERE project_id = $1 ORDER BY category, ordinal",
+          [row.project_id]
         ),
         client.query<{ team_number: number; team_title: string; project_type: "PA" | "PIA" }>(
-          "SELECT team_number, team_title, project_type FROM cntxt.project_teams WHERE project_id = $1 ORDER BY team_number", [row.project_id]
+          "SELECT team_number, team_title, project_type FROM cntxt.project_teams WHERE project_id = $1 ORDER BY team_number",
+          [row.project_id]
         ),
         client.query<{ team_number: number; context_id: string }>(
-          "SELECT team_number, context_id FROM cntxt.team_contexts WHERE project_id = $1 ORDER BY team_number, ordinal", [row.project_id]
+          "SELECT team_number, context_id FROM cntxt.team_contexts WHERE project_id = $1 ORDER BY team_number, ordinal",
+          [row.project_id]
         ),
         client.query<{
           team_number: number;
@@ -442,10 +476,12 @@ export class CntxtRepository {
           teacher_first_name_snapshot: string;
           teacher_last_name_snapshot: string;
         }>(
-          "SELECT team_number, integration_group_id, course_name_snapshot, teacher_first_name_snapshot, teacher_last_name_snapshot FROM cntxt.team_integrations WHERE project_id = $1 ORDER BY team_number, ordinal", [row.project_id]
+          "SELECT team_number, integration_group_id, course_name_snapshot, teacher_first_name_snapshot, teacher_last_name_snapshot FROM cntxt.team_integrations WHERE project_id = $1 ORDER BY team_number, ordinal",
+          [row.project_id]
         ),
         client.query<{ team_number: number; student_id: string }>(
-          "SELECT team_number, student_id FROM cntxt.team_members WHERE project_id = $1 ORDER BY team_number, ordinal", [row.project_id]
+          "SELECT team_number, student_id FROM cntxt.team_members WHERE project_id = $1 ORDER BY team_number, ordinal",
+          [row.project_id]
         )
       ]);
 
@@ -525,7 +561,8 @@ export class CntxtRepository {
         id_grupo: string;
         titulo: string;
         updated_at: Date;
-      }>(`
+      }>(
+        `
         SELECT d.group_id AS id_grupo, COALESCE(d.payload->>'titulo', '') AS titulo, d.updated_at
         FROM cntxt.project_drafts d
         JOIN cntxt.academic_groups g
@@ -543,7 +580,9 @@ export class CntxtRepository {
           AND g.active
           AND COALESCE(teacher_override.override_value, g.teacher_id) = ANY($3::text[])
         ORDER BY d.updated_at DESC, d.group_id
-      `, [this.env.PERIODO_OPERATIVO, this.env.PERIODO_MATRICULAS, [...teacherIds]]);
+      `,
+        [this.env.PERIODO_OPERATIVO, this.env.PERIODO_MATRICULAS, [...teacherIds]]
+      );
       return result.rows.map((row) => ({
         idGrupo: row.id_grupo,
         titulo: row.titulo,
@@ -559,15 +598,22 @@ export class CntxtRepository {
         version: number;
         updated_at: Date;
         payload: ProyectoPayload;
-      }>(`
+      }>(
+        `
         SELECT version, updated_at, payload
         FROM cntxt.project_drafts
         WHERE period_id = $1 AND enrollment_period_id = $2 AND group_id = $3
           AND course_code = $4 AND teacher_id = $5 AND group_number = $6
-      `, [
-        this.env.PERIODO_OPERATIVO, this.env.PERIODO_MATRICULAS, idGrupo,
-        group.codigo_curso, group.teacher_id_source, group.numero_grupo
-      ]);
+      `,
+        [
+          this.env.PERIODO_OPERATIVO,
+          this.env.PERIODO_MATRICULAS,
+          idGrupo,
+          group.codigo_curso,
+          group.teacher_id_source,
+          group.numero_grupo
+        ]
+      );
       const row = result.rows[0];
       if (!row) return null;
       return {
@@ -579,19 +625,17 @@ export class CntxtRepository {
     });
   }
 
-  async saveDraft(
-    payload: ProyectoPayload,
-    user: AuthUser,
-    expectedDraftVersion?: number
-  ): Promise<ProyectoBorrador> {
+  async saveDraft(payload: ProyectoPayload, user: AuthUser, expectedDraftVersion?: number): Promise<ProyectoBorrador> {
     return withClient(this.env, async (client) => {
       await client.query("BEGIN");
       try {
-        const group = await groupForUserWithClient(
-          client, payload.idGrupo, user, this.env.PERIODO_MATRICULAS, true
-        );
+        const group = await groupForUserWithClient(client, payload.idGrupo, user, this.env.PERIODO_MATRICULAS, true);
         if (!group.teacher_id_source) {
-          throw new HttpError(409, "TEACHER_ASSIGNMENT_INCOMPLETE", "El docente asignado aún no tiene identificación en la matrícula.");
+          throw new HttpError(
+            409,
+            "TEACHER_ASSIGNMENT_INCOMPLETE",
+            "El docente asignado aún no tiene identificación en la matrícula."
+          );
         }
         const projectId = `${this.env.PERIODO_OPERATIVO}-${group.teacher_id_source}-${group.codigo_curso}-${group.numero_grupo}`;
         await client.query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", [projectId]);
@@ -600,9 +644,12 @@ export class CntxtRepository {
           [projectId]
         );
         const current = currentResult.rows[0];
-        if ((current && expectedDraftVersion !== current.version) ||
-            (!current && expectedDraftVersion !== undefined)) {
-          throw new HttpError(409, "DRAFT_CONFLICT", "El borrador cambió desde que fue cargado. Recarga el grupo antes de guardar.");
+        if ((current && expectedDraftVersion !== current.version) || (!current && expectedDraftVersion !== undefined)) {
+          throw new HttpError(
+            409,
+            "DRAFT_CONFLICT",
+            "El borrador cambió desde que fue cargado. Recarga el grupo antes de guardar."
+          );
         }
 
         await client.query(
@@ -610,22 +657,33 @@ export class CntxtRepository {
           [this.env.PERIODO_OPERATIVO]
         );
         const saved = current
-          ? await client.query<{ version: number; updated_at: Date }>(`
+          ? await client.query<{ version: number; updated_at: Date }>(
+              `
               UPDATE cntxt.project_drafts
               SET payload = $2::jsonb, status = 'Borrador', updated_at = now(), version = version + 1
               WHERE project_id = $1 AND version = $3
               RETURNING version, updated_at
-            `, [projectId, JSON.stringify(payload), current.version])
-          : await client.query<{ version: number; updated_at: Date }>(`
+            `,
+              [projectId, JSON.stringify(payload), current.version]
+            )
+          : await client.query<{ version: number; updated_at: Date }>(
+              `
               INSERT INTO cntxt.project_drafts (
                 project_id, period_id, enrollment_period_id, group_id, course_code, teacher_id, group_number, payload
               ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8::jsonb)
               RETURNING version, updated_at
-            `, [
-              projectId, this.env.PERIODO_OPERATIVO, this.env.PERIODO_MATRICULAS,
-              payload.idGrupo, group.codigo_curso, group.teacher_id_source, group.numero_grupo,
-              JSON.stringify(payload)
-            ]);
+            `,
+              [
+                projectId,
+                this.env.PERIODO_OPERATIVO,
+                this.env.PERIODO_MATRICULAS,
+                payload.idGrupo,
+                group.codigo_curso,
+                group.teacher_id_source,
+                group.numero_grupo,
+                JSON.stringify(payload)
+              ]
+            );
         const row = saved.rows[0];
         if (!row) throw new Error("Could not save project draft.");
         await client.query("COMMIT");
@@ -640,32 +698,46 @@ export class CntxtRepository {
         if (error instanceof HttpError) throw error;
         const databaseError = error as { code?: string };
         if (databaseError.code === "23503" || databaseError.code === "23514") {
-          throw new HttpError(422, "DRAFT_INTEGRITY_ERROR", "El borrador ya no corresponde con los registros académicos vigentes.");
+          throw new HttpError(
+            422,
+            "DRAFT_INTEGRITY_ERROR",
+            "El borrador ya no corresponde con los registros académicos vigentes."
+          );
         }
         if (databaseError.code === "23505") {
-          throw new HttpError(409, "DRAFT_CONFLICT", "Ya existe un borrador para este grupo. Recarga antes de guardar.");
+          throw new HttpError(
+            409,
+            "DRAFT_CONFLICT",
+            "Ya existe un borrador para este grupo. Recarga antes de guardar."
+          );
         }
         throw error;
       }
     });
   }
 
-  async saveProject(payload: ProyectoPayload, user: AuthUser): Promise<{ id: string; updated: boolean; version: number }> {
+  async saveProject(
+    payload: ProyectoPayload,
+    user: AuthUser
+  ): Promise<{ id: string; updated: boolean; version: number }> {
     return withClient(this.env, async (client) => {
       await client.query("BEGIN");
       try {
-        const group = await groupForUserWithClient(
-          client, payload.idGrupo, user, this.env.PERIODO_MATRICULAS, true
-        );
+        const group = await groupForUserWithClient(client, payload.idGrupo, user, this.env.PERIODO_MATRICULAS, true);
         if (!group.teacher_id_source) {
-          throw new HttpError(409, "TEACHER_ASSIGNMENT_INCOMPLETE", "El docente asignado aún no tiene identificación en la matrícula.");
+          throw new HttpError(
+            409,
+            "TEACHER_ASSIGNMENT_INCOMPLETE",
+            "El docente asignado aún no tiene identificación en la matrícula."
+          );
         }
         const projectId = `${this.env.PERIODO_OPERATIVO}-${group.teacher_id_source}-${group.codigo_curso}-${group.numero_grupo}`;
         await client.query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", [projectId]);
 
         const [catalogs, students, existing] = await Promise.all([
           catalogsWithClient(client),
-          client.query<{ student_id: string }>(`
+          client.query<{ student_id: string }>(
+            `
             SELECT e.student_id FROM cntxt.enrollments e
             LEFT JOIN cntxt.academic_overrides status_override ON status_override.entity_type = 'enrollment'
               AND status_override.period_id = e.period_id AND status_override.entity_id = e.group_id
@@ -673,17 +745,24 @@ export class CntxtRepository {
             WHERE e.period_id = $1 AND e.group_id = $2
               AND coalesce(nullif(status_override.override_value, ''), nullif(e.course_status, ''),
                 CASE WHEN e.active THEN 'matriculada' ELSE 'cancelada' END) = 'matriculada'
-          `, [this.env.PERIODO_MATRICULAS, payload.idGrupo]),
+          `,
+            [this.env.PERIODO_MATRICULAS, payload.idGrupo]
+          ),
           client.query<{ version: number }>(
-            "SELECT version FROM cntxt.classroom_projects WHERE project_id = $1 FOR UPDATE", [projectId]
+            "SELECT version FROM cntxt.classroom_projects WHERE project_id = $1 FOR UPDATE",
+            [projectId]
           )
         ]);
         const enrolledIds = new Set(students.rows.map((student) => student.student_id));
         validateProjectPayload(payload, catalogs, enrolledIds);
 
-        const integrationIds = [...new Set(payload.listaProyectos.flatMap((team) =>
-          team.esPia ? team.integraciones.map((integration) => integration.idGrupo) : []
-        ))];
+        const integrationIds = [
+          ...new Set(
+            payload.listaProyectos.flatMap((team) =>
+              team.esPia ? team.integraciones.map((integration) => integration.idGrupo) : []
+            )
+          )
+        ];
         let integrationRows: Array<{
           group_id: string;
           course_name: string;
@@ -696,7 +775,8 @@ export class CntxtRepository {
             course_name: string;
             teacher_first_name: string;
             teacher_last_name: string;
-          }>(`
+          }>(
+            `
             SELECT g.group_id, COALESCE(NULLIF(c.course_alias, ''), c.course_name, '') AS course_name,
               t.teacher_first_name,
               t.teacher_last_name
@@ -704,16 +784,26 @@ export class CntxtRepository {
             JOIN cntxt.courses c ON c.course_code = g.course_code
             JOIN cntxt.teachers t ON t.teacher_id = g.teacher_id
             WHERE g.period_id = $1 AND g.active AND g.group_id = ANY($2::text[])
-          `, [this.env.PERIODO_MATRICULAS, integrationIds]);
+          `,
+            [this.env.PERIODO_MATRICULAS, integrationIds]
+          );
           integrationRows = integrations.rows;
           if (integrationRows.length !== integrationIds.length) {
-            throw new HttpError(422, "INVALID_INTEGRATION", "Una integración apunta a un grupo que no existe en el período vigente.");
+            throw new HttpError(
+              422,
+              "INVALID_INTEGRATION",
+              "Una integración apunta a un grupo que no existe en el período vigente."
+            );
           }
         }
         const integrationById = new Map(integrationRows.map((row) => [row.group_id, row]));
         const current = existing.rows[0];
         if (current && payload.expectedVersion !== current.version) {
-          throw new HttpError(409, "PROJECT_CONFLICT", "El proyecto cambió desde que fue cargado. Recarga el grupo antes de guardar.");
+          throw new HttpError(
+            409,
+            "PROJECT_CONFLICT",
+            "El proyecto cambió desde que fue cargado. Recarga el grupo antes de guardar."
+          );
         }
         if (!current && payload.expectedVersion !== undefined) {
           throw new HttpError(409, "PROJECT_CONFLICT", "El proyecto ya no existe. Recarga el grupo antes de guardar.");
@@ -726,7 +816,8 @@ export class CntxtRepository {
           [this.env.PERIODO_OPERATIVO]
         );
         if (current) {
-          const update = await client.query<{ version: number }>(`
+          const update = await client.query<{ version: number }>(
+            `
             UPDATE cntxt.classroom_projects SET
               teacher_first_name_snapshot = $2, teacher_last_name_snapshot = $3,
               teacher_email_institutional_snapshot = $4, course_name_snapshot = $5,
@@ -735,21 +826,34 @@ export class CntxtRepository {
               updated_at = now(), version = version + 1
             WHERE project_id = $1 AND version = $10
             RETURNING version
-          `, [
-            projectId, group.nombre_docente, group.apellido_docente, group.email_docente_institucional,
-            group.nombre_curso, payload.titulo.trim(), payload.enunciado.trim(),
-            payload.ModalidadMuestra, payload.detalleModalidadMuestra.trim(),
-            current.version
-          ]);
+          `,
+            [
+              projectId,
+              group.nombre_docente,
+              group.apellido_docente,
+              group.email_docente_institucional,
+              group.nombre_curso,
+              payload.titulo.trim(),
+              payload.enunciado.trim(),
+              payload.ModalidadMuestra,
+              payload.detalleModalidadMuestra.trim(),
+              current.version
+            ]
+          );
           if (!update.rows[0]) {
-            throw new HttpError(409, "PROJECT_CONFLICT", "El proyecto cambió desde que fue cargado. Recarga el grupo antes de guardar.");
+            throw new HttpError(
+              409,
+              "PROJECT_CONFLICT",
+              "El proyecto cambió desde que fue cargado. Recarga el grupo antes de guardar."
+            );
           }
           version = update.rows[0].version;
           await client.query("DELETE FROM cntxt.project_iras WHERE project_id = $1", [projectId]);
           await client.query("DELETE FROM cntxt.project_catalog_items WHERE project_id = $1", [projectId]);
           await client.query("DELETE FROM cntxt.project_teams WHERE project_id = $1", [projectId]);
         } else {
-          const insert = await client.query<{ version: number }>(`
+          const insert = await client.query<{ version: number }>(
+            `
             INSERT INTO cntxt.classroom_projects (
               project_id, period_id, enrollment_period_id, group_id, course_code, teacher_id, group_number,
               teacher_first_name_snapshot, teacher_last_name_snapshot, teacher_email_institutional_snapshot,
@@ -757,40 +861,73 @@ export class CntxtRepository {
               sample_modality_id, sample_modality_detail
             ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,true,now(),$12,$13,$14,$15)
             RETURNING version
-          `, [
-            projectId, this.env.PERIODO_OPERATIVO, this.env.PERIODO_MATRICULAS,
-            payload.idGrupo, group.codigo_curso, group.teacher_id_source, group.numero_grupo,
-            group.nombre_docente, group.apellido_docente, group.email_docente_institucional, group.nombre_curso,
-            payload.titulo.trim(), payload.enunciado.trim(),
-            payload.ModalidadMuestra, payload.detalleModalidadMuestra.trim()
-          ]);
+          `,
+            [
+              projectId,
+              this.env.PERIODO_OPERATIVO,
+              this.env.PERIODO_MATRICULAS,
+              payload.idGrupo,
+              group.codigo_curso,
+              group.teacher_id_source,
+              group.numero_grupo,
+              group.nombre_docente,
+              group.apellido_docente,
+              group.email_docente_institucional,
+              group.nombre_curso,
+              payload.titulo.trim(),
+              payload.enunciado.trim(),
+              payload.ModalidadMuestra,
+              payload.detalleModalidadMuestra.trim()
+            ]
+          );
           version = insert.rows[0]?.version ?? 1;
         }
 
         const curriculumIras = await client.query<{
-          ira_id: string; ura_id: string; era_id: string; ira_indicator: string;
-        }>(`
+          ira_id: string;
+          ura_id: string;
+          era_id: string;
+          ira_indicator: string;
+        }>(
+          `
           SELECT ira_id, ura_id, era_id, ira_indicator
           FROM cntxt.curriculum_iras
           WHERE course_code = $1
-        `, [group.codigo_curso]);
-        const curriculumIraByKey = new Map(curriculumIras.rows.map((ira) => [
-          curriculumIraKey(ira.ura_id, ira.era_id, ira.ira_id), ira
-        ]));
+        `,
+          [group.codigo_curso]
+        );
+        const curriculumIraByKey = new Map(
+          curriculumIras.rows.map((ira) => [curriculumIraKey(ira.ura_id, ira.era_id, ira.ira_id), ira])
+        );
         const iraRows = payload.listaIras.map((selectedId, ordinal) => {
           const id = text(selectedId);
           const curriculumIra = curriculumIraByKey.get(id);
           return [
-            projectId, group.codigo_curso, id,
+            projectId,
+            group.codigo_curso,
+            id,
             curriculumIra?.ira_id ?? null,
-            curriculumIra?.ira_indicator ?? "", ordinal,
-            curriculumIra?.ura_id ?? "", curriculumIra?.era_id ?? ""
+            curriculumIra?.ira_indicator ?? "",
+            ordinal,
+            curriculumIra?.ura_id ?? "",
+            curriculumIra?.era_id ?? ""
           ];
         });
-        await bulkInsert(client, "cntxt.project_iras", [
-          "project_id", "course_code", "ira_id", "curriculum_ira_id", "ira_indicator_snapshot", "ordinal",
-          "ura_id", "era_id"
-        ], iraRows);
+        await bulkInsert(
+          client,
+          "cntxt.project_iras",
+          [
+            "project_id",
+            "course_code",
+            "ira_id",
+            "curriculum_ira_id",
+            "ira_indicator_snapshot",
+            "ordinal",
+            "ura_id",
+            "era_id"
+          ],
+          iraRows
+        );
 
         const catalogRows: unknown[][] = [];
         for (const [apiKey, ids] of Object.entries({
@@ -799,52 +936,95 @@ export class CntxtRepository {
           LineasInvestigacion: payload.listaLineasInvest,
           AgendaCTEIEx: payload.listaAgendaCteiEx
         }) as Array<[keyof Catalogos, string[]]>) {
-          ids.forEach((itemId, ordinal) => catalogRows.push([
-            projectId, categoryForApiKey[apiKey], text(itemId), ordinal
-          ]));
+          ids.forEach((itemId, ordinal) =>
+            catalogRows.push([projectId, categoryForApiKey[apiKey], text(itemId), ordinal])
+          );
         }
         catalogRows.push([projectId, "sample_modality", payload.ModalidadMuestra, 0]);
-        await bulkInsert(client, "cntxt.project_catalog_items", [
-          "project_id", "category", "item_id", "ordinal"
-        ], catalogRows);
+        await bulkInsert(
+          client,
+          "cntxt.project_catalog_items",
+          ["project_id", "category", "item_id", "ordinal"],
+          catalogRows
+        );
 
         const teamRows = payload.listaProyectos.map((team) => [
-          projectId, team.numeroProyecto, team.titulo.trim(), team.esPia ? "PIA" : "PA"
+          projectId,
+          team.numeroProyecto,
+          team.titulo.trim(),
+          team.esPia ? "PIA" : "PA"
         ]);
-        await bulkInsert(client, "cntxt.project_teams", ["project_id", "team_number", "team_title", "project_type"], teamRows);
+        await bulkInsert(
+          client,
+          "cntxt.project_teams",
+          ["project_id", "team_number", "team_title", "project_type"],
+          teamRows
+        );
         const contextRows = payload.listaProyectos.flatMap((team) =>
           team.contexto.map((contextId, ordinal) => [
-            projectId, team.numeroProyecto, "project_context", text(contextId), ordinal
+            projectId,
+            team.numeroProyecto,
+            "project_context",
+            text(contextId),
+            ordinal
           ])
         );
-        await bulkInsert(client, "cntxt.team_contexts", [
-          "project_id", "team_number", "category", "context_id", "ordinal"
-        ], contextRows);
-        const teamIntegrationRows = payload.listaProyectos.flatMap((team) => team.esPia
-          ? team.integraciones.map((integration, ordinal) => {
-            const details = integrationById.get(integration.idGrupo);
-            if (!details) throw new HttpError(422, "INVALID_INTEGRATION", "Una integración apunta a un grupo no válido.");
-            return [
-              projectId, team.numeroProyecto, this.env.PERIODO_MATRICULAS,
-              integration.idGrupo, ordinal, details.course_name, details.teacher_first_name,
-              details.teacher_last_name
-            ];
-          })
-          : []
+        await bulkInsert(
+          client,
+          "cntxt.team_contexts",
+          ["project_id", "team_number", "category", "context_id", "ordinal"],
+          contextRows
         );
-        await bulkInsert(client, "cntxt.team_integrations", [
-          "project_id", "team_number", "integration_period_id", "integration_group_id", "ordinal",
-          "course_name_snapshot", "teacher_first_name_snapshot", "teacher_last_name_snapshot"
-        ], teamIntegrationRows);
+        const teamIntegrationRows = payload.listaProyectos.flatMap((team) =>
+          team.esPia
+            ? team.integraciones.map((integration, ordinal) => {
+                const details = integrationById.get(integration.idGrupo);
+                if (!details)
+                  throw new HttpError(422, "INVALID_INTEGRATION", "Una integración apunta a un grupo no válido.");
+                return [
+                  projectId,
+                  team.numeroProyecto,
+                  this.env.PERIODO_MATRICULAS,
+                  integration.idGrupo,
+                  ordinal,
+                  details.course_name,
+                  details.teacher_first_name,
+                  details.teacher_last_name
+                ];
+              })
+            : []
+        );
+        await bulkInsert(
+          client,
+          "cntxt.team_integrations",
+          [
+            "project_id",
+            "team_number",
+            "integration_period_id",
+            "integration_group_id",
+            "ordinal",
+            "course_name_snapshot",
+            "teacher_first_name_snapshot",
+            "teacher_last_name_snapshot"
+          ],
+          teamIntegrationRows
+        );
         const memberRows = payload.listaProyectos.flatMap((team) =>
           team.estudiantes.map((student, ordinal) => [
-            projectId, this.env.PERIODO_MATRICULAS, payload.idGrupo,
-            team.numeroProyecto, text(student.identificacion), ordinal
+            projectId,
+            this.env.PERIODO_MATRICULAS,
+            payload.idGrupo,
+            team.numeroProyecto,
+            text(student.identificacion),
+            ordinal
           ])
         );
-        await bulkInsert(client, "cntxt.team_members", [
-          "project_id", "period_id", "group_id", "team_number", "student_id", "ordinal"
-        ], memberRows);
+        await bulkInsert(
+          client,
+          "cntxt.team_members",
+          ["project_id", "period_id", "group_id", "team_number", "student_id", "ordinal"],
+          memberRows
+        );
 
         await client.query("DELETE FROM cntxt.project_drafts WHERE project_id = $1", [projectId]);
         await client.query("COMMIT");
@@ -854,7 +1034,11 @@ export class CntxtRepository {
         if (error instanceof HttpError) throw error;
         const databaseError = error as { code?: string };
         if (databaseError.code === "23503" || databaseError.code === "23514") {
-          throw new HttpError(422, "PROJECT_INTEGRITY_ERROR", "Los datos del proyecto ya no corresponden con los registros académicos vigentes.");
+          throw new HttpError(
+            422,
+            "PROJECT_INTEGRITY_ERROR",
+            "Los datos del proyecto ya no corresponden con los registros académicos vigentes."
+          );
         }
         if (databaseError.code === "23505") {
           throw new HttpError(409, "PROJECT_CONFLICT", "Ya existe un proyecto con la clave del grupo.");

@@ -11,7 +11,7 @@ import {
   prepareAcademicImport,
   refreshAcademicImportPreview
 } from "../src/academic-loads/service";
-import { assertDedicatedDatabaseUrl } from "../../../apps/api/src/database-safety";
+import { assertDedicatedDatabaseUrl, assertSameDatabaseDifferentRoles } from "../../../apps/api/src/database-safety";
 
 const record = (changes: Partial<InstitutionalCsvRecord> = {}): InstitutionalCsvRecord => ({
   Periodo: "20262",
@@ -40,25 +40,27 @@ const records = async function* (rows: InstitutionalCsvRecord[]): AsyncGenerator
 
 describe("academic load normalization", () => {
   it("keeps the first student and teacher data while retaining distinct course aliases", async () => {
-    const plan = await buildAcademicLoadPlan(records([
-      record({
-        Programa: "Programa A",
-        Departamento: "Departamento A",
-        AsignaturaSinonimo: "ME0010 - Nombre A"
-      }),
-      record({
-        CodigoEstudiante: "A DIFFERENT STUDENT CODE",
-        NombresDeEstudiante: "A different name",
-        EmailInstitucional: "different@example.test",
-        IdentificacionDocente: "TEACHER-001",
-        NombresDeDocente: "A different teacher name",
-        EmailInstitucionalDocente: "different-teacher@example.test",
-        Asignatura: "Different course display name",
-        Programa: "Programa B",
-        Departamento: "Departamento B",
-        AsignaturaSinonimo: "ME0010 - Nombre B"
-      })
-    ]));
+    const plan = await buildAcademicLoadPlan(
+      records([
+        record({
+          Programa: "Programa A",
+          Departamento: "Departamento A",
+          AsignaturaSinonimo: "ME0010 - Nombre A"
+        }),
+        record({
+          CodigoEstudiante: "A DIFFERENT STUDENT CODE",
+          NombresDeEstudiante: "A different name",
+          EmailInstitucional: "different@example.test",
+          IdentificacionDocente: "TEACHER-001",
+          NombresDeDocente: "A different teacher name",
+          EmailInstitucionalDocente: "different-teacher@example.test",
+          Asignatura: "Different course display name",
+          Programa: "Programa B",
+          Departamento: "Departamento B",
+          AsignaturaSinonimo: "ME0010 - Nombre B"
+        })
+      ])
+    );
     expect(plan.sourceRows).toBe(2);
     expect(plan.acceptedRows).toBe(2);
     expect(plan.students).toHaveLength(1);
@@ -79,7 +81,9 @@ describe("academic load normalization", () => {
       institutionalEmail: "luis@example.test"
     });
     expect(plan.courses[0]).toMatchObject({ courseCode: "COURSE-001", courseName: "Course 001" });
-    expect(plan.courseAliases.map(({ program, department, courseAlias }) => [program, department, courseAlias])).toEqual([
+    expect(
+      plan.courseAliases.map(({ program, department, courseAlias }) => [program, department, courseAlias])
+    ).toEqual([
       ["Programa A", "Departamento A", "ME0010 - Nombre A"],
       ["Programa B", "Departamento B", "ME0010 - Nombre B"]
     ]);
@@ -90,14 +94,16 @@ describe("academic load normalization", () => {
   });
 
   it("leaves a group unassigned when valid teacher identities conflict without rejecting enrollment", async () => {
-    const plan = await buildAcademicLoadPlan(records([
-      record({ IdentificacionDocente: "TEACHER-A", EmailInstitucionalDocente: "a@example.test" }),
-      record({
-        Periodo: "20272",
-        IdentificacionDocente: "TEACHER-B",
-        EmailInstitucionalDocente: "b@example.test"
-      })
-    ]));
+    const plan = await buildAcademicLoadPlan(
+      records([
+        record({ IdentificacionDocente: "TEACHER-A", EmailInstitucionalDocente: "a@example.test" }),
+        record({
+          Periodo: "20272",
+          IdentificacionDocente: "TEACHER-B",
+          EmailInstitucionalDocente: "b@example.test"
+        })
+      ])
+    );
     expect(plan.acceptedRows).toBe(2);
     expect(plan.rejectedRows).toBe(0);
     expect(plan.groups).toHaveLength(2);
@@ -110,11 +116,13 @@ describe("academic load normalization", () => {
   });
 
   it("rejects only rows without a period and accepts multiple periods for the same student and group", async () => {
-    const plan = await buildAcademicLoadPlan(records([
-      record({ Periodo: "" }),
-      record({ Periodo: "20262" }),
-      record({ Periodo: "20272", EstadoDeAsignatura: "Cancelada" })
-    ]));
+    const plan = await buildAcademicLoadPlan(
+      records([
+        record({ Periodo: "" }),
+        record({ Periodo: "20262" }),
+        record({ Periodo: "20272", EstadoDeAsignatura: "Cancelada" })
+      ])
+    );
     expect(plan.periodId).toBeNull();
     expect(plan.periodIds).toEqual(["20262", "20272"]);
     expect(plan.acceptedRows).toBe(2);
@@ -127,9 +135,7 @@ describe("academic load normalization", () => {
   });
 
   it("keeps enrollment and group when a teacher's first email is invalid", async () => {
-    const plan = await buildAcademicLoadPlan(records([
-      record({ EmailInstitucionalDocente: "not-an-email" })
-    ]));
+    const plan = await buildAcademicLoadPlan(records([record({ EmailInstitucionalDocente: "not-an-email" })]));
     expect(plan.acceptedRows).toBe(1);
     expect(plan.rejectedRows).toBe(0);
     expect(plan.teachers).toHaveLength(0);
@@ -139,10 +145,12 @@ describe("academic load normalization", () => {
   });
 
   it("ignores invalid first-occurrence student email without rejecting later enrollment data", async () => {
-    const plan = await buildAcademicLoadPlan(records([
-      record({ EmailInstitucional: "not-an-email" }),
-      record({ EmailInstitucional: "valid@example.test", Grupo: "02", EstadoDeAsignatura: "Cancelada" })
-    ]));
+    const plan = await buildAcademicLoadPlan(
+      records([
+        record({ EmailInstitucional: "not-an-email" }),
+        record({ EmailInstitucional: "valid@example.test", Grupo: "02", EstadoDeAsignatura: "Cancelada" })
+      ])
+    );
     expect(plan.acceptedRows).toBe(2);
     expect(plan.rejectedRows).toBe(0);
     expect(plan.students[0]?.institutionalEmail).toBe("");
@@ -152,14 +160,16 @@ describe("academic load normalization", () => {
   });
 
   it("retains unassigned teacher snapshots without inventing a teacher identity", async () => {
-    const plan = await buildAcademicLoadPlan(records([
-      record({
-        IdentificacionDocente: "",
-        EmailInstitucionalDocente: "",
-        NombresDeDocente: "Docente sin identificar",
-        ApellidosDeDocente: ""
-      })
-    ]));
+    const plan = await buildAcademicLoadPlan(
+      records([
+        record({
+          IdentificacionDocente: "",
+          EmailInstitucionalDocente: "",
+          NombresDeDocente: "Docente sin identificar",
+          ApellidosDeDocente: ""
+        })
+      ])
+    );
     expect(plan.teachers).toHaveLength(0);
     expect(plan.groups[0]).toMatchObject({
       teacherId: null,
@@ -168,14 +178,16 @@ describe("academic load normalization", () => {
   });
 
   it("keeps a period-specific blank teacher assignment unassigned", async () => {
-    const plan = await buildAcademicLoadPlan(records([
-      record(),
-      record({
-        Periodo: "20272",
-        IdentificacionDocente: "",
-        EmailInstitucionalDocente: ""
-      })
-    ]));
+    const plan = await buildAcademicLoadPlan(
+      records([
+        record(),
+        record({
+          Periodo: "20272",
+          IdentificacionDocente: "",
+          EmailInstitucionalDocente: ""
+        })
+      ])
+    );
     expect(plan.groups.map(({ periodId, teacherId }) => [periodId, teacherId])).toEqual([
       ["20262", "TEACHER-001"],
       ["20272", null]
@@ -189,7 +201,7 @@ describe("academic load normalization", () => {
         const group = index % 2_003;
         const course = Math.floor(group / 5);
         const courseCode = `COURSE-${String(course).padStart(3, "0")}`;
-        const groupNumber = String(group % 5 + 1).padStart(2, "0");
+        const groupNumber = String((group % 5) + 1).padStart(2, "0");
         const teacherId = `TEACHER-${String(group % 18).padStart(2, "0")}`;
         yield record({
           CodigoEstudiante: `STU-${student}`,
@@ -228,16 +240,17 @@ const migrationDatabaseUrl = process.env.CNTXT_IMPORT_TEST_MIGRATION_DATABASE_UR
 if (databaseUrl && !migrationDatabaseUrl) {
   throw new Error("CNTXT_IMPORT_TEST_MIGRATION_DATABASE_URL is required with a separate migration role.");
 }
-if (databaseUrl) assertDedicatedDatabaseUrl(databaseUrl, "test", [
-  migrationDatabaseUrl,
-  process.env.DATABASE_URL,
-  process.env.AUTH_TEST_DATABASE_URL
-]);
-if (migrationDatabaseUrl) assertDedicatedDatabaseUrl(migrationDatabaseUrl, "test", [
-  databaseUrl,
-  process.env.DATABASE_URL,
-  process.env.AUTH_TEST_DATABASE_URL
-]);
+if (migrationDatabaseUrl && !databaseUrl) {
+  throw new Error("CNTXT_IMPORT_TEST_DATABASE_URL is required with its separate migration-role URL.");
+}
+if (databaseUrl && migrationDatabaseUrl) {
+  assertSameDatabaseDifferentRoles(migrationDatabaseUrl, databaseUrl);
+  assertDedicatedDatabaseUrl(databaseUrl, "test", [process.env.DATABASE_URL, process.env.AUTH_TEST_DATABASE_URL]);
+  assertDedicatedDatabaseUrl(migrationDatabaseUrl, "test", [
+    process.env.DATABASE_URL,
+    process.env.AUTH_TEST_DATABASE_URL
+  ]);
+}
 const describeWithDatabase = databaseUrl && migrationDatabaseUrl ? describe : describe.skip;
 
 describeWithDatabase("academic load PostgreSQL integration", () => {
@@ -279,23 +292,39 @@ describeWithDatabase("academic load PostgreSQL integration", () => {
       if (!schema.rows[0]?.has_students) await migrationPool.query("CREATE SCHEMA IF NOT EXISTS cntxt");
       const versions = !schema.rows[0]?.has_students
         ? Array.from({ length: 14 }, (_, index) => index + 1)
-        : !schema.rows[0]?.has_loads ? [13, 14] : [14];
+        : !schema.rows[0]?.has_loads
+          ? [13, 14]
+          : [14];
       for (const version of versions) {
         const number = String(version).padStart(3, "0");
-        const name = version === 1 ? "initial"
-          : version === 2 ? "teacher_email_default"
-          : version === 3 ? "unassigned_teacher_groups"
-          : version === 4 ? "curriculum_hierarchy"
-          : version === 5 ? "explicit_entity_column_names"
-          : version === 6 ? "institutional_teacher_email"
-          : version === 7 ? "project_drafts"
-          : version === 8 ? "academic_imports"
-          : version === 9 ? "installation_auth_settings"
-          : version === 10 ? "institutional_student_email"
-          : version === 11 ? "institutional_student_email_staging"
-          : version === 12 ? "academic_import_progress"
-          : version === 13 ? "academic_load_pipeline"
-          : "course_program_aliases";
+        const name =
+          version === 1
+            ? "initial"
+            : version === 2
+              ? "teacher_email_default"
+              : version === 3
+                ? "unassigned_teacher_groups"
+                : version === 4
+                  ? "curriculum_hierarchy"
+                  : version === 5
+                    ? "explicit_entity_column_names"
+                    : version === 6
+                      ? "institutional_teacher_email"
+                      : version === 7
+                        ? "project_drafts"
+                        : version === 8
+                          ? "academic_imports"
+                          : version === 9
+                            ? "installation_auth_settings"
+                            : version === 10
+                              ? "institutional_student_email"
+                              : version === 11
+                                ? "institutional_student_email_staging"
+                                : version === 12
+                                  ? "academic_import_progress"
+                                  : version === 13
+                                    ? "academic_load_pipeline"
+                                    : "course_program_aliases";
         const sql = await readFile(new URL(`../src/db/migrations/${number}_${name}.sql`, import.meta.url), "utf8");
         await migrationPool.query(sql);
       }
@@ -309,11 +338,14 @@ describeWithDatabase("academic load PostgreSQL integration", () => {
       await pool.query("DELETE FROM cntxt.academic_loads WHERE load_id = ANY($1::uuid[])", [loadIds.splice(0)]);
     }
     await pool.query("DELETE FROM cntxt.academic_admin_audit WHERE actor_user_id = $1", [actorId]);
-    await pool.query("DELETE FROM cntxt.academic_overrides WHERE entity_id = ANY($1::text[]) OR related_id = ANY($1::text[])", [
-      [courseCode, teacherId, `${courseCode}-01`, ...studentIds]
-    ]);
+    await pool.query(
+      "DELETE FROM cntxt.academic_overrides WHERE entity_id = ANY($1::text[]) OR related_id = ANY($1::text[])",
+      [[courseCode, teacherId, `${courseCode}-01`, ...studentIds]]
+    );
     await pool.query("DELETE FROM cntxt.enrollments WHERE period_id = ANY($1::text[])", [[periodId, secondPeriodId]]);
-    await pool.query("DELETE FROM cntxt.academic_groups WHERE period_id = ANY($1::text[])", [[periodId, secondPeriodId]]);
+    await pool.query("DELETE FROM cntxt.academic_groups WHERE period_id = ANY($1::text[])", [
+      [periodId, secondPeriodId]
+    ]);
     await pool.query("DELETE FROM cntxt.courses WHERE course_code = $1", [courseCode]);
     await pool.query("DELETE FROM cntxt.teachers WHERE teacher_id = $1", [teacherId]);
     await pool.query("DELETE FROM cntxt.students WHERE student_id = ANY($1::text[])", [studentIds]);
@@ -350,16 +382,14 @@ describeWithDatabase("academic load PostgreSQL integration", () => {
     const initialApply = await applyAcademicImport(env, initial.importId, actorId);
     expect(initialApply.import).toMatchObject({ status: "applied", appliedAt: expect.any(String) });
 
-    const concurrent = await prepare([
-      fixture(studentIds[0] ?? "", { NombresDeEstudiante: "Updated source name" })
-    ]);
+    const concurrent = await prepare([fixture(studentIds[0] ?? "", { NombresDeEstudiante: "Updated source name" })]);
     expect(concurrent.status).toBe("ready");
-    await pool.query(
-      "UPDATE cntxt.students SET student_first_name = 'Concurrent change' WHERE student_id = $1",
-      [studentIds[0]]
-    );
-    await expect(applyAcademicImport(env, concurrent.importId, actorId))
-      .rejects.toMatchObject({ code: "IMPORT_PREVIEW_STALE" });
+    await pool.query("UPDATE cntxt.students SET student_first_name = 'Concurrent change' WHERE student_id = $1", [
+      studentIds[0]
+    ]);
+    await expect(applyAcademicImport(env, concurrent.importId, actorId)).rejects.toMatchObject({
+      code: "IMPORT_PREVIEW_STALE"
+    });
 
     await refreshAcademicImportPreview(env, concurrent.importId);
     const refreshedApply = await applyAcademicImport(env, concurrent.importId, actorId);
@@ -396,9 +426,13 @@ describeWithDatabase("academic load PostgreSQL integration", () => {
     const [periods, enrollments, aliases] = await Promise.all([
       pool.query("SELECT period_id FROM cntxt.periods WHERE period_id = ANY($1::text[])", [[periodId, secondPeriodId]]),
       pool.query("SELECT period_id FROM cntxt.enrollments WHERE student_id = $1 AND period_id = ANY($2::text[])", [
-        studentIds[0], [periodId, secondPeriodId]
+        studentIds[0],
+        [periodId, secondPeriodId]
       ]),
-      pool.query("SELECT program, department, course_alias FROM cntxt.course_aliases WHERE course_code = $1 ORDER BY program", [courseCode])
+      pool.query(
+        "SELECT program, department, course_alias FROM cntxt.course_aliases WHERE course_code = $1 ORDER BY program",
+        [courseCode]
+      )
     ]);
     expect(periods.rowCount).toBe(2);
     expect(enrollments.rowCount).toBe(2);
@@ -422,11 +456,14 @@ describeWithDatabase("academic load PostgreSQL integration", () => {
     });
     await applyAcademicImport(env, first.importId, actorId);
 
-    await pool.query(`
+    await pool.query(
+      `
       INSERT INTO cntxt.academic_overrides
         (entity_type, period_id, entity_id, related_id, field_name, override_value, updated_by)
       VALUES ('student', '', $1, '', 'first_name', 'Local correction', $2)
-    `, [studentIds[0], actorId]);
+    `,
+      [studentIds[0], actorId]
+    );
     const second = await prepare([
       fixture(studentIds[0] ?? "", {
         CodigoEstudiante: "CODE-1",
@@ -441,12 +478,12 @@ describeWithDatabase("academic load PostgreSQL integration", () => {
       unreportedActiveEnrollments: 1,
       overrideDiscrepancies: 1
     });
-    await pool.query(
-      "UPDATE cntxt.students SET student_first_name = 'Concurrent change' WHERE student_id = $1",
-      [studentIds[0]]
-    );
-    await expect(applyAcademicImport(env, second.importId, actorId))
-      .rejects.toMatchObject({ code: "IMPORT_PREVIEW_STALE" });
+    await pool.query("UPDATE cntxt.students SET student_first_name = 'Concurrent change' WHERE student_id = $1", [
+      studentIds[0]
+    ]);
+    await expect(applyAcademicImport(env, second.importId, actorId)).rejects.toMatchObject({
+      code: "IMPORT_PREVIEW_STALE"
+    });
     await refreshAcademicImportPreview(env, second.importId);
     await applyAcademicImport(env, second.importId, actorId);
 
@@ -456,7 +493,8 @@ describeWithDatabase("academic load PostgreSQL integration", () => {
       override_value: string;
       first_active: boolean;
       second_active: boolean;
-    }>(`
+    }>(
+      `
       SELECT s.student_first_name, s.student_code, o.override_value,
         first_enrollment.active AS first_active, second_enrollment.active AS second_active
       FROM cntxt.students s
@@ -467,7 +505,9 @@ describeWithDatabase("academic load PostgreSQL integration", () => {
       JOIN cntxt.enrollments second_enrollment ON second_enrollment.student_id = $3
         AND second_enrollment.period_id = $2
       WHERE s.student_id = $1
-    `, [studentIds[0], periodId, studentIds[1]]);
+    `,
+      [studentIds[0], periodId, studentIds[1]]
+    );
     expect(state.rows[0]).toMatchObject({
       student_first_name: "Updated source",
       student_code: "CODE-1",
@@ -476,11 +516,13 @@ describeWithDatabase("academic load PostgreSQL integration", () => {
       second_active: true
     });
 
-    const repeat = await prepare([fixture(studentIds[0] ?? "", {
-      CodigoEstudiante: "CODE-1",
-      NombresDeEstudiante: "Updated source",
-      EstadoDeAsignatura: "Cancelada"
-    })]);
+    const repeat = await prepare([
+      fixture(studentIds[0] ?? "", {
+        CodigoEstudiante: "CODE-1",
+        NombresDeEstudiante: "Updated source",
+        EstadoDeAsignatura: "Cancelada"
+      })
+    ]);
     expect(repeat.summary).toMatchObject({
       studentsCreated: 0,
       studentsUpdated: 0,

@@ -15,7 +15,7 @@ const allowedFields: Record<AcademicEntity, Set<string>> = {
   enrollment: new Set(["course_status"])
 };
 
-const text = (value: unknown): string => typeof value === "string" ? value.trim() : "";
+const text = (value: unknown): string => (typeof value === "string" ? value.trim() : "");
 const entities = new Set<AcademicEntity>(["teacher", "student", "course", "group", "enrollment"]);
 
 export const isAcademicEntity = (value: string): value is AcademicEntity => entities.has(value as AcademicEntity);
@@ -118,7 +118,12 @@ export const listAcademicRecords = async (
 
 const requireKey = (key: AcademicEntityKey, name: string): string => {
   const value = text(key[name]);
-  if (!value || value.length > 200) throw new HttpError(422, "INVALID_ENTITY_KEY", `La clave ${name} es obligatoria y no puede superar 200 caracteres.`);
+  if (!value || value.length > 200)
+    throw new HttpError(
+      422,
+      "INVALID_ENTITY_KEY",
+      `La clave ${name} es obligatoria y no puede superar 200 caracteres.`
+    );
   return value;
 };
 
@@ -126,7 +131,9 @@ const validateFields = (entity: AcademicEntity, fields: AcademicFields): Array<[
   const entries = Object.entries(fields);
   if (!entries.length) throw new HttpError(422, "EMPTY_UPDATE", "Indica al menos un campo que quieras cambiar.");
   const allowed = allowedFields[entity];
-  if (entries.some(([fieldName, value]) => !allowed.has(fieldName) || typeof value !== "string" || value.length > 1000)) {
+  if (
+    entries.some(([fieldName, value]) => !allowed.has(fieldName) || typeof value !== "string" || value.length > 1000)
+  ) {
     throw new HttpError(422, "INVALID_FIELDS", "Los campos o valores enviados no están permitidos.");
   }
   return entries.map(([fieldName, value]) => [fieldName, value.trim()]);
@@ -138,7 +145,12 @@ const validateFieldValue = async (
   fieldName: string,
   value: string
 ): Promise<void> => {
-  if (entity === "teacher" && fieldName === "institutional_email" && value && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value)) {
+  if (
+    entity === "teacher" &&
+    fieldName === "institutional_email" &&
+    value &&
+    !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value)
+  ) {
     throw new HttpError(422, "INVALID_EMAIL", "El correo institucional no tiene un formato válido.");
   }
   if (entity === "teacher" && fieldName === "institutional_email" && value && value !== value.toLowerCase()) {
@@ -151,7 +163,7 @@ const validateFieldValue = async (
   if (entity === "enrollment" && fieldName === "course_status" && value !== "matriculada" && value !== "cancelada") {
     throw new HttpError(422, "INVALID_ENROLLMENT_STATUS", "El estado debe ser matriculada o cancelada.");
   }
-}
+};
 
 const sourceValue = async (
   client: Client,
@@ -160,15 +172,29 @@ const sourceValue = async (
   fieldName: string
 ): Promise<string> => {
   const sourceColumn: Record<AcademicEntity, Record<string, string>> = {
-    teacher: { first_name: "teacher_first_name", last_name: "teacher_last_name", institutional_email: "teacher_email_institutional" },
-    student: { first_name: "student_first_name", last_name: "student_last_name", institutional_email: "student_email_institutional" },
+    teacher: {
+      first_name: "teacher_first_name",
+      last_name: "teacher_last_name",
+      institutional_email: "teacher_email_institutional"
+    },
+    student: {
+      first_name: "student_first_name",
+      last_name: "student_last_name",
+      institutional_email: "student_email_institutional"
+    },
     course: { course_name: "course_name", course_alias: "course_alias" },
     group: { teacher_id: "teacher_id", schedule: "schedule", shift: "shift" },
     enrollment: { course_status: "course_status" }
   };
   const column = sourceColumn[entity][fieldName];
   if (!column) throw new HttpError(422, "INVALID_FIELDS", "El campo no está permitido para esta entidad.");
-  const table = { teacher: "teachers", student: "students", course: "courses", group: "academic_groups", enrollment: "enrollments" }[entity];
+  const table = {
+    teacher: "teachers",
+    student: "students",
+    course: "courses",
+    group: "academic_groups",
+    enrollment: "enrollments"
+  }[entity];
   const where = {
     teacher: "teacher_id = $1",
     student: "student_id = $1",
@@ -176,10 +202,18 @@ const sourceValue = async (
     group: "period_id = $1 AND group_id = $2",
     enrollment: "period_id = $1 AND group_id = $2 AND student_id = $3"
   }[entity];
-  const params = entity === "group" || entity === "enrollment"
-    ? [requireKey(key, "period_id"), requireKey(key, "group_id"), ...(entity === "enrollment" ? [requireKey(key, "student_id")] : [])]
-    : [requireKey(key, entity === "teacher" ? "teacher_id" : entity === "student" ? "student_id" : "course_code")];
-  const result = await client.query<{ value: string | null }>(`SELECT ${column} AS value FROM cntxt.${table} WHERE ${where}`, params);
+  const params =
+    entity === "group" || entity === "enrollment"
+      ? [
+          requireKey(key, "period_id"),
+          requireKey(key, "group_id"),
+          ...(entity === "enrollment" ? [requireKey(key, "student_id")] : [])
+        ]
+      : [requireKey(key, entity === "teacher" ? "teacher_id" : entity === "student" ? "student_id" : "course_code")];
+  const result = await client.query<{ value: string | null }>(
+    `SELECT ${column} AS value FROM cntxt.${table} WHERE ${where}`,
+    params
+  );
   if (!result.rowCount) throw new HttpError(404, "ENTITY_NOT_FOUND", "El registro académico no existe.");
   return result.rows[0]?.value ?? "";
 };
@@ -193,28 +227,46 @@ const upsertOverride = async (
   value: string
 ): Promise<void> => {
   const periodId = entity === "group" || entity === "enrollment" ? requireKey(key, "period_id") : "";
-  const entityId = requireKey(key, entity === "teacher" ? "teacher_id" : entity === "student" ? "student_id" : entity === "course" ? "course_code" : "group_id");
+  const entityId = requireKey(
+    key,
+    entity === "teacher"
+      ? "teacher_id"
+      : entity === "student"
+        ? "student_id"
+        : entity === "course"
+          ? "course_code"
+          : "group_id"
+  );
   const relatedId = entity === "enrollment" ? requireKey(key, "student_id") : "";
   const oldValue = await sourceValue(client, entity, key, fieldName);
-  const previous = await client.query<{ override_value: string }>(`
+  const previous = await client.query<{ override_value: string }>(
+    `
     SELECT override_value FROM cntxt.academic_overrides
     WHERE entity_type = $1 AND period_id = $2 AND entity_id = $3 AND related_id = $4 AND field_name = $5
-  `, [entity, periodId, entityId, relatedId, fieldName]);
+  `,
+    [entity, periodId, entityId, relatedId, fieldName]
+  );
   const previousValue = previous.rows[0]?.override_value ?? oldValue;
   if (previousValue === value) return;
-  await client.query(`
+  await client.query(
+    `
     INSERT INTO cntxt.academic_overrides
       (entity_type, period_id, entity_id, related_id, field_name, override_value, updated_by)
     VALUES ($1, $2, $3, $4, $5, $6, $7)
     ON CONFLICT (entity_type, period_id, entity_id, related_id, field_name)
     DO UPDATE SET override_value = EXCLUDED.override_value, updated_by = EXCLUDED.updated_by, updated_at = now()
-  `, [entity, periodId, entityId, relatedId, fieldName, value, actor]);
-  await client.query(`
+  `,
+    [entity, periodId, entityId, relatedId, fieldName, value, actor]
+  );
+  await client.query(
+    `
     INSERT INTO cntxt.academic_admin_audit
       (actor_user_id, action, entity_type, entity_key, field_name, old_value, new_value)
     VALUES ($1, 'override_set', $2, $3::jsonb, $4, $5, $6)
-  `, [actor, entity, JSON.stringify(key), fieldName, previousValue, value]);
-}
+  `,
+    [actor, entity, JSON.stringify(key), fieldName, previousValue, value]
+  );
+};
 
 const createRecord = async (
   client: Client,
@@ -226,41 +278,74 @@ const createRecord = async (
     case "teacher": {
       const teacherId = requireKey(key, "teacher_id");
       const email = text(fields.institutional_email);
-      if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new HttpError(422, "INVALID_EMAIL", "El correo institucional no tiene un formato válido.");
-      if (email && email !== email.toLowerCase()) throw new HttpError(422, "INVALID_EMAIL", "Guarda el correo institucional normalizado en minúsculas.");
-      await client.query(`INSERT INTO cntxt.teachers
+      if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))
+        throw new HttpError(422, "INVALID_EMAIL", "El correo institucional no tiene un formato válido.");
+      if (email && email !== email.toLowerCase())
+        throw new HttpError(422, "INVALID_EMAIL", "Guarda el correo institucional normalizado en minúsculas.");
+      await client.query(
+        `INSERT INTO cntxt.teachers
         (teacher_id, teacher_email_institutional, teacher_first_name, teacher_last_name)
-        VALUES ($1, $2, $3, $4)`, [teacherId, email, text(fields.first_name), text(fields.last_name)]);
+        VALUES ($1, $2, $3, $4)`,
+        [teacherId, email, text(fields.first_name), text(fields.last_name)]
+      );
       break;
     }
     case "student": {
       const email = text(fields.institutional_email);
-      if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new HttpError(422, "INVALID_EMAIL", "El correo institucional no tiene un formato válido.");
-      if (email && email !== email.toLowerCase()) throw new HttpError(422, "INVALID_EMAIL", "Guarda el correo institucional normalizado en minúsculas.");
-      await client.query(`INSERT INTO cntxt.students (student_id, student_first_name, student_last_name, student_email_institutional)
-        VALUES ($1, $2, $3, $4)`, [requireKey(key, "student_id"), text(fields.first_name), text(fields.last_name), email]);
+      if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))
+        throw new HttpError(422, "INVALID_EMAIL", "El correo institucional no tiene un formato válido.");
+      if (email && email !== email.toLowerCase())
+        throw new HttpError(422, "INVALID_EMAIL", "Guarda el correo institucional normalizado en minúsculas.");
+      await client.query(
+        `INSERT INTO cntxt.students (student_id, student_first_name, student_last_name, student_email_institutional)
+        VALUES ($1, $2, $3, $4)`,
+        [requireKey(key, "student_id"), text(fields.first_name), text(fields.last_name), email]
+      );
       break;
     }
     case "course":
-      await client.query(`INSERT INTO cntxt.courses (course_code, internal_code, course_name, course_alias)
-        VALUES ($1, $2, $3, $4)`, [requireKey(key, "course_code"), text(fields.internal_code), text(fields.course_name), text(fields.course_alias)]);
+      await client.query(
+        `INSERT INTO cntxt.courses (course_code, internal_code, course_name, course_alias)
+        VALUES ($1, $2, $3, $4)`,
+        [
+          requireKey(key, "course_code"),
+          text(fields.internal_code),
+          text(fields.course_name),
+          text(fields.course_alias)
+        ]
+      );
       break;
     case "group": {
       const period = requireKey(key, "period_id");
-      await client.query("INSERT INTO cntxt.periods (period_id) VALUES ($1) ON CONFLICT (period_id) DO NOTHING", [period]);
-      await client.query(`INSERT INTO cntxt.academic_groups
+      await client.query("INSERT INTO cntxt.periods (period_id) VALUES ($1) ON CONFLICT (period_id) DO NOTHING", [
+        period
+      ]);
+      await client.query(
+        `INSERT INTO cntxt.academic_groups
         (period_id, group_id, course_code, teacher_id, group_number, schedule, shift)
-        VALUES ($1, $2, $3, $4, $5, $6, $7)`, [period, requireKey(key, "group_id"),
-        requireKey(fields, "course_code"), text(fields.teacher_id) || null,
-        requireKey(fields, "group_number"), text(fields.schedule), text(fields.shift)]);
+        VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+        [
+          period,
+          requireKey(key, "group_id"),
+          requireKey(fields, "course_code"),
+          text(fields.teacher_id) || null,
+          requireKey(fields, "group_number"),
+          text(fields.schedule),
+          text(fields.shift)
+        ]
+      );
       break;
     }
     case "enrollment": {
       const period = requireKey(key, "period_id");
       const status = text(fields.course_status);
-      if (status !== "matriculada" && status !== "cancelada") throw new HttpError(422, "INVALID_ENROLLMENT_STATUS", "El estado debe ser matriculada o cancelada.");
-      await client.query(`INSERT INTO cntxt.enrollments (period_id, group_id, student_id, course_status, active)
-        VALUES ($1, $2, $3, $4, $5)`, [period, requireKey(key, "group_id"), requireKey(key, "student_id"), status, status === "matriculada"]);
+      if (status !== "matriculada" && status !== "cancelada")
+        throw new HttpError(422, "INVALID_ENROLLMENT_STATUS", "El estado debe ser matriculada o cancelada.");
+      await client.query(
+        `INSERT INTO cntxt.enrollments (period_id, group_id, student_id, course_status, active)
+        VALUES ($1, $2, $3, $4, $5)`,
+        [period, requireKey(key, "group_id"), requireKey(key, "student_id"), status, status === "matriculada"]
+      );
       break;
     }
   }
@@ -268,11 +353,20 @@ const createRecord = async (
 
 const keyForAudit = (entity: AcademicEntity, key: AcademicEntityKey): AcademicEntityKey => {
   switch (entity) {
-    case "teacher": return { teacher_id: requireKey(key, "teacher_id") };
-    case "student": return { student_id: requireKey(key, "student_id") };
-    case "course": return { course_code: requireKey(key, "course_code") };
-    case "group": return { period_id: requireKey(key, "period_id"), group_id: requireKey(key, "group_id") };
-    case "enrollment": return { period_id: requireKey(key, "period_id"), group_id: requireKey(key, "group_id"), student_id: requireKey(key, "student_id") };
+    case "teacher":
+      return { teacher_id: requireKey(key, "teacher_id") };
+    case "student":
+      return { student_id: requireKey(key, "student_id") };
+    case "course":
+      return { course_code: requireKey(key, "course_code") };
+    case "group":
+      return { period_id: requireKey(key, "period_id"), group_id: requireKey(key, "group_id") };
+    case "enrollment":
+      return {
+        period_id: requireKey(key, "period_id"),
+        group_id: requireKey(key, "group_id"),
+        student_id: requireKey(key, "student_id")
+      };
   }
 };
 
@@ -290,10 +384,13 @@ export const writeAcademicRecord = async (
       const auditKey = keyForAudit(entity, key);
       if (create) {
         await createRecord(client, entity, auditKey, fields);
-        await client.query(`
+        await client.query(
+          `
           INSERT INTO cntxt.academic_admin_audit (actor_user_id, action, entity_type, entity_key, new_value)
           VALUES ($1, 'record_created', $2, $3::jsonb, $4)
-        `, [actorUserId, entity, JSON.stringify(auditKey), JSON.stringify(fields)]);
+        `,
+          [actorUserId, entity, JSON.stringify(auditKey), JSON.stringify(fields)]
+        );
       } else {
         const entries = validateFields(entity, fields);
         for (const [fieldName, value] of entries) {
@@ -307,9 +404,14 @@ export const writeAcademicRecord = async (
       if (error instanceof HttpError) throw error;
       const databaseError = error as { code?: string };
       if (databaseError.code === "23503" || databaseError.code === "23514") {
-        throw new HttpError(422, "ACADEMIC_INTEGRITY_ERROR", "El registro no cumple las relaciones académicas vigentes.");
+        throw new HttpError(
+          422,
+          "ACADEMIC_INTEGRITY_ERROR",
+          "El registro no cumple las relaciones académicas vigentes."
+        );
       }
-      if (databaseError.code === "23505") throw new HttpError(409, "ACADEMIC_RECORD_EXISTS", "Ya existe un registro con esa clave.");
+      if (databaseError.code === "23505")
+        throw new HttpError(409, "ACADEMIC_RECORD_EXISTS", "Ya existe un registro con esa clave.");
       throw error;
     }
   });
@@ -322,28 +424,45 @@ export const removeAcademicOverride = async (
   key: AcademicEntityKey,
   fieldName: string
 ): Promise<void> => {
-  if (!allowedFields[entity].has(fieldName)) throw new HttpError(422, "INVALID_FIELDS", "El campo no permite correcciones locales.");
+  if (!allowedFields[entity].has(fieldName))
+    throw new HttpError(422, "INVALID_FIELDS", "El campo no permite correcciones locales.");
   await withClient(env, async (client) => {
     await client.query("BEGIN");
     try {
       const auditKey = keyForAudit(entity, key);
       const periodId = entity === "group" || entity === "enrollment" ? requireKey(auditKey, "period_id") : "";
-      const entityId = requireKey(auditKey, entity === "teacher" ? "teacher_id" : entity === "student" ? "student_id" : entity === "course" ? "course_code" : "group_id");
+      const entityId = requireKey(
+        auditKey,
+        entity === "teacher"
+          ? "teacher_id"
+          : entity === "student"
+            ? "student_id"
+            : entity === "course"
+              ? "course_code"
+              : "group_id"
+      );
       const relatedId = entity === "enrollment" ? requireKey(auditKey, "student_id") : "";
-      const existing = await client.query<{ override_value: string }>(`
+      const existing = await client.query<{ override_value: string }>(
+        `
         SELECT override_value FROM cntxt.academic_overrides
         WHERE entity_type = $1 AND period_id = $2 AND entity_id = $3 AND related_id = $4 AND field_name = $5
         FOR UPDATE
-      `, [entity, periodId, entityId, relatedId, fieldName]);
+      `,
+        [entity, periodId, entityId, relatedId, fieldName]
+      );
       const row = existing.rows[0];
       if (!row) throw new HttpError(404, "OVERRIDE_NOT_FOUND", "No existe una corrección local para ese campo.");
-      await client.query(`DELETE FROM cntxt.academic_overrides
+      await client.query(
+        `DELETE FROM cntxt.academic_overrides
         WHERE entity_type = $1 AND period_id = $2 AND entity_id = $3 AND related_id = $4 AND field_name = $5`,
-      [entity, periodId, entityId, relatedId, fieldName]);
-      await client.query(`INSERT INTO cntxt.academic_admin_audit
+        [entity, periodId, entityId, relatedId, fieldName]
+      );
+      await client.query(
+        `INSERT INTO cntxt.academic_admin_audit
         (actor_user_id, action, entity_type, entity_key, field_name, old_value)
         VALUES ($1, 'override_removed', $2, $3::jsonb, $4, $5)`,
-      [actorUserId, entity, JSON.stringify(auditKey), fieldName, row.override_value]);
+        [actorUserId, entity, JSON.stringify(auditKey), fieldName, row.override_value]
+      );
       await client.query("COMMIT");
     } catch (error) {
       await client.query("ROLLBACK");
@@ -358,23 +477,29 @@ export const adminAuditHistory = async (
   offset = 0
 ): Promise<{ total: number; rows: Array<Record<string, unknown>> }> =>
   withClient(env, async (client) => {
-    const result = await client.query(`
+    const result = await client.query(
+      `
       SELECT count(*) OVER()::integer AS total, audit_id AS id, actor_user_id AS actor,
         action, entity_type AS entity, entity_key AS key, field_name AS field,
         old_value AS old, new_value AS new, created_at AS "createdAt"
       FROM cntxt.academic_admin_audit
       ORDER BY audit_id DESC
       LIMIT $1 OFFSET $2
-    `, [Math.min(Math.max(limit, 1), 100), Math.max(offset, 0)]);
+    `,
+      [Math.min(Math.max(limit, 1), 100), Math.max(offset, 0)]
+    );
     return { total: result.rows[0]?.total ?? 0, rows: result.rows };
   });
 
-export const academicIdentityOptions = async (env: BackendEnv): Promise<{
+export const academicIdentityOptions = async (
+  env: BackendEnv
+): Promise<{
   teachers: Array<Record<string, unknown>>;
   identities: Array<Record<string, unknown>>;
-}> => withClient(env, async (client) => {
-  const [teachers, identities] = await Promise.all([
-    client.query(`
+}> =>
+  withClient(env, async (client) => {
+    const [teachers, identities] = await Promise.all([
+      client.query(`
       SELECT t.teacher_id AS id, t.teacher_first_name AS first_name, t.teacher_last_name AS last_name,
         t.teacher_email_institutional AS institutional_email, link.auth_user_id
       FROM cntxt.teachers t
@@ -383,7 +508,7 @@ export const academicIdentityOptions = async (env: BackendEnv): Promise<{
       ORDER BY t.teacher_last_name, t.teacher_first_name, t.teacher_id
       LIMIT 1000
     `),
-    client.query(`
+      client.query(`
       SELECT DISTINCT u.id, u.email, u.name
       FROM cntxt."user" u
       JOIN cntxt.account a ON a."userId" = u.id
@@ -393,93 +518,123 @@ export const academicIdentityOptions = async (env: BackendEnv): Promise<{
       ORDER BY u.email
       LIMIT 1000
     `)
-  ]);
-  return { teachers: teachers.rows, identities: identities.rows };
-});
+    ]);
+    return { teachers: teachers.rows, identities: identities.rows };
+  });
 
 export const linkTeacherAuthIdentity = async (
   env: BackendEnv,
   actorUserId: string,
   teacherId: string,
   authUserId: string
-): Promise<void> => withClient(env, async (client) => {
-  await client.query("BEGIN");
-  try {
-    const teacher = await client.query("SELECT 1 FROM cntxt.teachers WHERE teacher_id = $1 AND active", [teacherId]);
-    if (!teacher.rowCount) throw new HttpError(404, "TEACHER_NOT_FOUND", "El docente activo no existe.");
-    const identity = await client.query<{ provider_id: string; provider_subject: string }>(`
+): Promise<void> =>
+  withClient(env, async (client) => {
+    await client.query("BEGIN");
+    try {
+      const teacher = await client.query("SELECT 1 FROM cntxt.teachers WHERE teacher_id = $1 AND active", [teacherId]);
+      if (!teacher.rowCount) throw new HttpError(404, "TEACHER_NOT_FOUND", "El docente activo no existe.");
+      const identity = await client.query<{ provider_id: string; provider_subject: string }>(
+        `
       SELECT "providerId" AS provider_id, "accountId" AS provider_subject
       FROM cntxt.account
       WHERE "userId" = $1 AND "providerId" IN ('google', 'credential')
       ORDER BY CASE WHEN "providerId" = 'google' THEN 0 ELSE 1 END
       LIMIT 1
-    `, [authUserId]);
-    if (!identity.rowCount) throw new HttpError(422, "VERIFIED_IDENTITY_REQUIRED", "La cuenta debe tener una identidad institucional verificada.");
-    const verified = await client.query<{ email: string }>(
-      'SELECT email FROM cntxt."user" WHERE id = $1 AND "emailVerified" = true', [authUserId]
-    );
-    if (!verified.rowCount) throw new HttpError(422, "VERIFIED_IDENTITY_REQUIRED", "La cuenta no existe o su correo no está verificado.");
+    `,
+        [authUserId]
+      );
+      if (!identity.rowCount)
+        throw new HttpError(
+          422,
+          "VERIFIED_IDENTITY_REQUIRED",
+          "La cuenta debe tener una identidad institucional verificada."
+        );
+      const verified = await client.query<{ email: string }>(
+        'SELECT email FROM cntxt."user" WHERE id = $1 AND "emailVerified" = true',
+        [authUserId]
+      );
+      if (!verified.rowCount)
+        throw new HttpError(422, "VERIFIED_IDENTITY_REQUIRED", "La cuenta no existe o su correo no está verificado.");
 
-    const previous = await client.query<{ teacher_id: string; auth_user_id: string }>(`
+      const previous = await client.query<{ teacher_id: string; auth_user_id: string }>(
+        `
       SELECT teacher_id, auth_user_id FROM cntxt.teacher_auth_links
       WHERE teacher_id = $1 OR auth_user_id = $2
       FOR UPDATE
-    `, [teacherId, authUserId]);
-    const existing = previous.rows[0];
-    if (existing) {
-      if (existing.teacher_id === teacherId && existing.auth_user_id === authUserId) {
-        await client.query("COMMIT");
-        return;
+    `,
+        [teacherId, authUserId]
+      );
+      const existing = previous.rows[0];
+      if (existing) {
+        if (existing.teacher_id === teacherId && existing.auth_user_id === authUserId) {
+          await client.query("COMMIT");
+          return;
+        }
+        throw new HttpError(
+          409,
+          "TEACHER_IDENTITY_CONFLICT",
+          "El docente o la cuenta ya tiene otra asociación verificada."
+        );
       }
-      throw new HttpError(409, "TEACHER_IDENTITY_CONFLICT", "El docente o la cuenta ya tiene otra asociación verificada.");
-    }
 
-    const identityRow = identity.rows[0];
-    const providerIssuer = identityRow?.provider_id === "google"
-      ? "https://accounts.google.com"
-      : "urn:cntxt:better-auth";
-    const providerSubject = identityRow?.provider_id === "google"
-      ? identityRow.provider_subject
-      : authUserId;
-    await client.query(`
+      const identityRow = identity.rows[0];
+      const providerIssuer =
+        identityRow?.provider_id === "google" ? "https://accounts.google.com" : "urn:cntxt:better-auth";
+      const providerSubject = identityRow?.provider_id === "google" ? identityRow.provider_subject : authUserId;
+      await client.query(
+        `
       INSERT INTO cntxt.teacher_auth_links
         (teacher_id, auth_user_id, provider_issuer, provider_subject, linked_by)
       VALUES ($1, $2, $3, $4, $5)
-    `, [teacherId, authUserId, providerIssuer, providerSubject, actorUserId]);
-    await client.query(`
+    `,
+        [teacherId, authUserId, providerIssuer, providerSubject, actorUserId]
+      );
+      await client.query(
+        `
       INSERT INTO cntxt.academic_admin_audit (actor_user_id, action, entity_type, entity_key, new_value)
       VALUES ($1, 'teacher_identity_linked', 'teacher', $2::jsonb, $3)
-    `, [actorUserId, JSON.stringify({ teacherId }), JSON.stringify({ authUserId, providerIssuer, providerSubject })]);
-    await client.query("COMMIT");
-  } catch (error) {
-    await client.query("ROLLBACK");
-    if (error instanceof HttpError) throw error;
-    const databaseError = error as { code?: string };
-    if (databaseError.code === "23505") throw new HttpError(409, "TEACHER_IDENTITY_CONFLICT", "La identidad ya está vinculada a otro docente.");
-    throw error;
-  }
-});
+    `,
+        [actorUserId, JSON.stringify({ teacherId }), JSON.stringify({ authUserId, providerIssuer, providerSubject })]
+      );
+      await client.query("COMMIT");
+    } catch (error) {
+      await client.query("ROLLBACK");
+      if (error instanceof HttpError) throw error;
+      const databaseError = error as { code?: string };
+      if (databaseError.code === "23505")
+        throw new HttpError(409, "TEACHER_IDENTITY_CONFLICT", "La identidad ya está vinculada a otro docente.");
+      throw error;
+    }
+  });
 
 export const unlinkTeacherAuthIdentity = async (
   env: BackendEnv,
   actorUserId: string,
   teacherId: string
-): Promise<void> => withClient(env, async (client) => {
-  await client.query("BEGIN");
-  try {
-    const result = await client.query<{ auth_user_id: string; provider_issuer: string; provider_subject: string }>(`
+): Promise<void> =>
+  withClient(env, async (client) => {
+    await client.query("BEGIN");
+    try {
+      const result = await client.query<{ auth_user_id: string; provider_issuer: string; provider_subject: string }>(
+        `
       DELETE FROM cntxt.teacher_auth_links WHERE teacher_id = $1
       RETURNING auth_user_id, provider_issuer, provider_subject
-    `, [teacherId]);
-    const link = result.rows[0];
-    if (!link) throw new HttpError(404, "TEACHER_IDENTITY_LINK_NOT_FOUND", "El docente no tiene una identidad vinculada.");
-    await client.query(`
+    `,
+        [teacherId]
+      );
+      const link = result.rows[0];
+      if (!link)
+        throw new HttpError(404, "TEACHER_IDENTITY_LINK_NOT_FOUND", "El docente no tiene una identidad vinculada.");
+      await client.query(
+        `
       INSERT INTO cntxt.academic_admin_audit (actor_user_id, action, entity_type, entity_key, old_value)
       VALUES ($1, 'teacher_identity_unlinked', 'teacher', $2::jsonb, $3)
-    `, [actorUserId, JSON.stringify({ teacherId }), JSON.stringify(link)]);
-    await client.query("COMMIT");
-  } catch (error) {
-    await client.query("ROLLBACK");
-    throw error;
-  }
-});
+    `,
+        [actorUserId, JSON.stringify({ teacherId }), JSON.stringify(link)]
+      );
+      await client.query("COMMIT");
+    } catch (error) {
+      await client.query("ROLLBACK");
+      throw error;
+    }
+  });

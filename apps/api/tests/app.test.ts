@@ -25,14 +25,18 @@ describe.skipIf(!databaseUrl)("Better Auth Express sessions", () => {
   const allowedOrigin = "http://localhost:5173";
   const periodId = process.env.AUTH_TEST_PERIOD_ID ?? "CNTXT-TEST-2026";
   const operationalPeriodId = process.env.AUTH_TEST_OPERATIONAL_PERIOD_ID ?? periodId;
-  const auth = createAuth(pool, {
-    mode: "password",
-    baseURL: "http://localhost:3000",
-    secret: "cntxt-auth-test-secret-with-more-than-32-characters",
-    allowedOrigins: [allowedOrigin],
-    allowedDomain: "example.test",
-    allowPasswordSignUp: false
-  }, [testUtils()]);
+  const auth = createAuth(
+    pool,
+    {
+      mode: "password",
+      baseURL: "http://localhost:3000",
+      secret: "cntxt-auth-test-secret-with-more-than-32-characters",
+      allowedOrigins: [allowedOrigin],
+      allowedDomain: "example.test",
+      allowPasswordSignUp: false
+    },
+    [testUtils()]
+  );
   const test = auth.$context as unknown as Promise<{ test: TestHelpers }>;
   const authEnv = {
     PG_POOL: pool,
@@ -111,9 +115,10 @@ describe.skipIf(!databaseUrl)("Better Auth Express sessions", () => {
   });
 
   afterAll(async () => {
-    if (server) await new Promise<void>((resolve, reject) => {
-      server.close((error) => error ? reject(error) : resolve());
-    });
+    if (server)
+      await new Promise<void>((resolve, reject) => {
+        server.close((error) => (error ? reject(error) : resolve()));
+      });
     if (userId) await (await auth.$context).internalAdapter.deleteUser(userId);
     await pool.end();
   });
@@ -138,7 +143,9 @@ describe.skipIf(!databaseUrl)("Better Auth Express sessions", () => {
     expect(signedOutResponse.status).toBe(401);
 
     const expiredLogin = await context.test.login({ userId });
-    await (await auth.$context).internalAdapter.updateSession(expiredLogin.token, {
+    await (
+      await auth.$context
+    ).internalAdapter.updateSession(expiredLogin.token, {
       expiresAt: new Date(Date.now() - 60_000)
     });
     const expiredHeaders = new Headers(expiredLogin.headers);
@@ -204,10 +211,7 @@ describe.skipIf(!databaseUrl)("Better Auth Express sessions", () => {
 const env = { ALLOWED_ORIGIN: "https://cntxt.example" } as BackendEnv;
 const servers: Array<ReturnType<ReturnType<typeof createApp>["listen"]>> = [];
 
-const startServer = async (
-  auth?: Parameters<typeof createApp>[2],
-  oauthSettings?: Parameters<typeof createApp>[3]
-) => {
+const startServer = async (auth?: Parameters<typeof createApp>[2], oauthSettings?: Parameters<typeof createApp>[3]) => {
   const server = createApp(env, pino({ level: "silent" }), auth, oauthSettings).listen(0);
   servers.push(server);
   await new Promise<void>((resolve) => server.once("listening", resolve));
@@ -217,9 +221,14 @@ const startServer = async (
 };
 
 afterEach(async () => {
-  await Promise.all(servers.splice(0).map((server) => new Promise<void>((resolve, reject) => {
-    server.close((error) => error ? reject(error) : resolve());
-  })));
+  await Promise.all(
+    servers.splice(0).map(
+      (server) =>
+        new Promise<void>((resolve, reject) => {
+          server.close((error) => (error ? reject(error) : resolve()));
+        })
+    )
+  );
 });
 
 describe("Express API adapter", () => {

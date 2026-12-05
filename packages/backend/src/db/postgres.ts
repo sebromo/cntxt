@@ -2,10 +2,7 @@ import { Client } from "pg";
 import type { BackendEnv } from "../env";
 import { HttpError } from "../errors";
 
-export const withClient = async <T>(
-  env: BackendEnv,
-  operation: (client: Client) => Promise<T>
-): Promise<T> => {
+export const withClient = async <T>(env: BackendEnv, operation: (client: Client) => Promise<T>): Promise<T> => {
   if (env.PG_POOL) {
     let client;
     try {

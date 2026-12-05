@@ -4,11 +4,13 @@ import { assertSameDatabaseDifferentRoles } from "./database-safety";
 import { setupTestDatabase } from "./test-database";
 
 const currentDirectory = process.cwd();
-loadDotEnv({ path: [
-  resolve(currentDirectory, "apps/api/.env"),
-  resolve(currentDirectory, ".env"),
-  resolve(currentDirectory, "../../.env")
-] });
+loadDotEnv({
+  path: [
+    resolve(currentDirectory, "apps/api/.env"),
+    resolve(currentDirectory, ".env"),
+    resolve(currentDirectory, "../../.env")
+  ]
+});
 
 const purpose = process.argv[2];
 if (purpose !== "test") {
@@ -24,7 +26,9 @@ assertSameDatabaseDifferentRoles(databaseUrl, runtimeDatabaseUrl);
 
 const allowedDomain = process.env.GOOGLE_ALLOWED_DOMAINS ?? process.env.GOOGLE_ALLOWED_DOMAIN ?? "example.test";
 const allowedOrigins = (process.env.ALLOWED_ORIGIN ?? "http://localhost:5173")
-  .split(",").map((value) => value.trim()).filter(Boolean);
+  .split(",")
+  .map((value) => value.trim())
+  .filter(Boolean);
 const periodId = process.env.AUTH_TEST_PERIOD_ID ?? "CNTXT-TEST-2026";
 const operationalPeriodId = process.env.AUTH_TEST_OPERATIONAL_PERIOD_ID ?? periodId;
 

@@ -43,10 +43,11 @@ const env = {
 } as BackendEnv;
 const user: AuthUser = { email: "teacher@example.test", subject: "auth-user-1" };
 
-const request = (path: string, method = "GET") => new Request(`https://api.example${path}`, {
-  method,
-  headers: { origin: env.ALLOWED_ORIGIN }
-});
+const request = (path: string, method = "GET") =>
+  new Request(`https://api.example${path}`, {
+    method,
+    headers: { origin: env.ALLOWED_ORIGIN }
+  });
 
 describe("academic admin route authorization", () => {
   beforeEach(() => vi.clearAllMocks());
@@ -71,18 +72,28 @@ describe("academic admin route authorization", () => {
   it("allows admins to request grouped warnings from an import preview", async () => {
     adminMocks.isAcademicAdmin.mockResolvedValue(true);
     adminMocks.listAcademicImportRows.mockResolvedValue({ total: 1, rows: [{ code: "GROUP_SCHEDULE_VARIATION" }] });
-    const response = await fetchApi(request(
-      "/api/admin/imports/123e4567-e89b-12d3-a456-426614174000/rows?kind=warnings"
-    ), env, user);
+    const response = await fetchApi(
+      request("/api/admin/imports/123e4567-e89b-12d3-a456-426614174000/rows?kind=warnings"),
+      env,
+      user
+    );
     expect(response.status).toBe(200);
     expect(adminMocks.listAcademicImportRows).toHaveBeenCalledWith(
-      env, "123e4567-e89b-12d3-a456-426614174000", "warnings", 50, 0
+      env,
+      "123e4567-e89b-12d3-a456-426614174000",
+      "warnings",
+      50,
+      0
     );
   });
 
   it("rejects import deletion for users without admin access", async () => {
     adminMocks.isAcademicAdmin.mockResolvedValue(false);
-    const response = await fetchApi(request("/api/admin/imports/123e4567-e89b-12d3-a456-426614174000", "DELETE"), env, user);
+    const response = await fetchApi(
+      request("/api/admin/imports/123e4567-e89b-12d3-a456-426614174000", "DELETE"),
+      env,
+      user
+    );
     expect(response.status).toBe(403);
     await expect(response.json()).resolves.toMatchObject({ error: { code: "ADMIN_REQUIRED" } });
     expect(adminMocks.deleteAcademicImport).not.toHaveBeenCalled();
@@ -91,10 +102,18 @@ describe("academic admin route authorization", () => {
   it("allows admins to delete one import and its staged history", async () => {
     adminMocks.isAcademicAdmin.mockResolvedValue(true);
     adminMocks.deleteAcademicImport.mockResolvedValue(undefined);
-    const response = await fetchApi(request("/api/admin/imports/123e4567-e89b-12d3-a456-426614174000", "DELETE"), env, user);
+    const response = await fetchApi(
+      request("/api/admin/imports/123e4567-e89b-12d3-a456-426614174000", "DELETE"),
+      env,
+      user
+    );
     expect(response.status).toBe(200);
     await expect(response.json()).resolves.toEqual({ deleted: true });
-    expect(adminMocks.deleteAcademicImport).toHaveBeenCalledWith(env, "123e4567-e89b-12d3-a456-426614174000", user.subject);
+    expect(adminMocks.deleteAcademicImport).toHaveBeenCalledWith(
+      env,
+      "123e4567-e89b-12d3-a456-426614174000",
+      user.subject
+    );
   });
 
   it("reports allowlist access without exposing other admin operations", async () => {

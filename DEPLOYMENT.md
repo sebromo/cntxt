@@ -2,9 +2,9 @@
 
 ## Portable Node.js Deployment
 
-The API lives in `apps/api` and runs on Node.js 22 LTS with Express. Shared routes, repositories, validation, PostgreSQL migrations, and CSV import logic are owned by `packages/backend`. Authentication uses Better Auth and database-backed sessions.
+The API lives in `apps/api` and runs on Node.js 26 LTS with Express. Shared routes, repositories, validation, PostgreSQL migrations, and CSV import logic are owned by `packages/backend`. Authentication uses Better Auth and database-backed sessions.
 
-The API uses `DATABASE_URL` with the restricted CNTXT runtime role. Explicit source-development schema commands use `MIGRATION_DATABASE_URL` with the separate migrator role. In Docker Compose, the API runs both migrations sequentially before starting the server, then removes `MIGRATION_DATABASE_URL` from the server process environment. PostgreSQL integration tests use one isolated test database with separate migration and runtime URLs. Versioned migrations live in `packages/backend/src/db/migrations/`; the existing migration ledger preserves ordering, checksums, and repeatable upgrades.
+The API uses `DATABASE_URL` with the restricted CNTXT runtime role. Explicit source-development schema commands use `MIGRATION_DATABASE_URL` with the separate migrator role. In Docker Compose, a one-shot `migrate` service runs application and Better Auth migrations; API startup depends on its successful completion, and the API process never receives the migration URL. PostgreSQL integration tests use one isolated test database with separate migration and runtime URLs. Versioned migrations live in `packages/backend/src/db/migrations/`; the existing migration ledger preserves ordering, checksums, and repeatable upgrades.
 
 ```bash
 npm ci
@@ -25,7 +25,7 @@ Use migration commands only after confirming the target database and taking a ve
 
 ### Docker Compose
 
-The default Compose file runs PostgreSQL, the Node API, and the React frontend served by Nginx. The web container proxies same-origin `/api/*` requests to Express. PostgreSQL uses the persistent `cntxt-postgres` volume and publishes no host port. API and web ports bind to `127.0.0.1`; a Cloudflare Tunnel can route the public hostname to `http://localhost:8080` without opening VM ports publicly. The API container receives both the runtime `DATABASE_URL` and `MIGRATION_DATABASE_URL`; the migration URL is removed from the process environment before `server.js` starts. The opt-in `admin-bootstrap` profile runs the first-admin CLI with the migration role and is not part of normal startup. Bootstrap credentials are confined to PostgreSQL, and the frontend receives no database credentials. `.dockerignore` excludes `.env` and local secret/key files from the build context.
+The default Compose file runs PostgreSQL, a one-shot migration task, the Node API, and the React frontend served by unprivileged Nginx. The web container proxies same-origin `/api/*` requests to Express. PostgreSQL uses the persistent `cntxt-postgres` volume and publishes no host port. API and web ports bind to `127.0.0.1`; a Cloudflare Tunnel can route the public hostname to `http://localhost:8080` without opening VM ports publicly. Only the migration task receives `MIGRATION_DATABASE_URL`; the API and opt-in `admin-bootstrap` profile use the restricted runtime URL. Bootstrap is not part of normal startup. The frontend receives no database credentials. `.dockerignore` excludes `.env` and local secret/key files from the build context.
 
 ```bash
 cp .env.example .env
@@ -35,13 +35,13 @@ cp .env.example .env
 # GOOGLE_ALLOWED_DOMAINS, and COMPOSE_PUBLIC_ORIGIN.
 docker compose up --build -d
 docker compose ps --all
-docker compose logs --tail=50 db api
+docker compose logs --tail=50 db migrate api
 curl --fail http://localhost:3000/health
 ```
 
 Set `COMPOSE_PUBLIC_ORIGIN` to the browser-visible origin (for example, `http://localhost:8080` locally or `https://cntxt.example.edu` through a Cloudflare Tunnel). It seeds the canonical auth URL and allowed origin on first startup. The settings saved in PostgreSQL become authoritative afterward. For a fresh installation, set `AUTH_BOOTSTRAP_PASSWORD` temporarily in `.env` and run `docker compose --profile admin-bootstrap run --rm admin-bootstrap admin@example.edu "CNTXT Administrator"`; the email domain must match `GOOGLE_ALLOWED_DOMAINS`. The first administrator then configures Google OAuth and additional domains in the panel. Google credentials are stored encrypted in PostgreSQL; the frontend discovers login methods at runtime. Never put secrets in `VITE_*` values.
 
-Compose waits for PostgreSQL health, then the API runs application and Better Auth migrations sequentially before `server.js`. Both migration mechanisms retain their existing advisory locks; API replicas may concurrently attempt the idempotent migrations and are serialized by those locks. A failed migration prevents the API from starting. For upgrades, run `docker compose up --build -d` and inspect migration and API logs. The API listens on container port 3000, emits structured JSON logs, exposes `/health`, and handles `SIGINT`/`SIGTERM` with graceful shutdown. `TRUST_PROXY` must match the actual trusted proxy/network topology. Cloudflare Tunnel forwards the public request to the local web port; the public origin must match the hostname configured in the Tunnel. Better Auth uses HttpOnly, SameSite=Lax cookies and enables Secure cookies when its canonical URL uses HTTPS.
+Compose waits for PostgreSQL health, then runs the application and Better Auth migrations in the one-shot `migrate` service. The API starts only after that service exits successfully. Both migration mechanisms retain their existing advisory locks. A failed migration prevents the API from starting. For upgrades, run `docker compose up --build -d` and inspect migration and API logs. The API listens on container port 3000, emits structured JSON logs, exposes `/health`, and handles `SIGINT`/`SIGTERM` with graceful shutdown. `TRUST_PROXY` must match the actual trusted proxy/network topology. Cloudflare Tunnel forwards the public request to the local web port; the public origin must match the hostname configured in the Tunnel. Better Auth uses HttpOnly, SameSite=Lax cookies and enables Secure cookies when its canonical URL uses HTTPS.
 
 The bootstrap role created by the official PostgreSQL image is a superuser. It remains in PostgreSQL after initialization, and its password may remain in the database container configuration; treat both as sensitive administrator credentials. The migrator owns the CNTXT database and schema but has no `SUPERUSER`, `CREATEDB`, or `CREATEROLE`. The runtime role has table DML and sequence access only and cannot create schemas or objects. The initialization script runs only for an empty data directory. Editing `.env` later does not change stored passwords or rerun initialization.
 
@@ -57,13 +57,14 @@ docker compose up --build -d
 
 Substitute the actual previous administrator and database names if they differ. The script creates missing roles, hardens their role attributes, transfers only CNTXT database/schema objects to the migrator, and applies existing and default runtime grants. It never changes an existing role password or deletes data. Ensure `.env` passwords match those stored in PostgreSQL; coordinate any password rotation separately with the DBA. Review role memberships and effective grants before cutover. Do not run this against a shared or operational database without an approved backup and explicit authorization.
 
-PostgreSQL initialization scripts run only when the data directory is empty. On a previously initialized volume that lacks the runtime role's temporary-table privilege, apply this narrow correction as a database owner or administrator without removing the volume:
+PostgreSQL initialization scripts run only when the data directory is empty. For a previously initialized CNTXT database, ensure the runtime role has no database-object creation or temporary-table privileges. Apply this narrow correction as a database owner or administrator without removing the volume:
 
 ```sql
-GRANT TEMPORARY ON DATABASE cntxt TO cntxt_app;
+REVOKE CREATE, TEMPORARY ON DATABASE cntxt FROM PUBLIC;
+REVOKE CREATE, TEMPORARY ON DATABASE cntxt FROM cntxt_app;
 ```
 
-Substitute the existing database and runtime role names if they differ. This does not grant `CREATE`; verify the effective privileges before restarting the application:
+Substitute the existing database and runtime role names if they differ. The runtime application does not require temporary tables; verify the effective privileges before restarting it:
 
 ```sql
 SELECT
@@ -72,7 +73,7 @@ SELECT
   has_database_privilege('cntxt_app', 'cntxt', 'CREATE') AS can_create_database_objects;
 ```
 
-The expected result is `true`, `true`, `false`. Do not delete or recreate an existing PostgreSQL volume to apply this grant.
+The expected result is `true`, `false`, `false`. Do not delete or recreate an existing PostgreSQL volume to apply these privilege corrections.
 
 #### External PostgreSQL
 
@@ -105,19 +106,9 @@ docker compose -f docker-compose.external.yml logs --tail=50 migrate api
 
 ### Backups and Restore
 
-The repository does not currently automate, encrypt, retain, or verify backups. Before any production migration, configure off-host encrypted backups and retention under an operator-owned policy. The following Compose commands are a starting point for a local isolated database; **the restore procedure has not yet been executed or accepted**:
+Follow [Database Backup and Restore Verification](docs/operations/backup-restore.md) for a logical backup, restore into a separate disposable database, and read-only checks of migration checksums, relation counts, and runtime-role permissions. The repository does not choose an encryption destination, retention period, or recovery objective; operators must configure off-host encrypted storage and protect backups as institutional data. The verifier passed with synthetic data; no operator-provided or institutional backup has been restored.
 
-```bash
-mkdir -p backups
-docker compose exec -T db pg_dump -U cntxt_migrator -d cntxt -Fc > backups/cntxt.dump
-docker compose exec -T db createdb -U cntxt_bootstrap -O cntxt_migrator cntxt_restore_test
-docker compose exec -T db pg_restore -U cntxt_migrator -d cntxt_restore_test --no-owner --no-privileges < backups/cntxt.dump
-docker compose exec -T db psql -U cntxt_bootstrap -d cntxt_restore_test -f /opt/cntxt/prepare-existing.sql
-```
-
-`pg_dump` uses the migrator, which owns CNTXT objects. Creating the temporary restore database requires the bootstrap administrator; the migrator restores into a database it owns. The final preparation command reapplies runtime grants and removes access to the migration ledger. Verify schema versions, row counts, role attributes, and runtime DML against the restore, then run the isolated integration suite. Do not restore over the active database as a test. Backups contain sensitive institutional and authentication data; encrypt and retain them off-host. The repository does not automate, encrypt, retain, or verify backups, and this restore procedure has not been accepted for production.
-
-For a non-container Linux host, install Node.js 22 LTS, deploy the repository, have a DBA provision the migrator/runtime roles and database as described above, and configure `MIGRATION_DATABASE_URL` and `DATABASE_URL` through the service manager (not a committed `.env`). Run `npm ci`, `npm run build`, `npm run db:migrate -w @cntxt/api`, and `npm run db:migrate-auth -w @cntxt/api` as the migration operator, then start `npm start -w @cntxt/api` with only the runtime URL. The API does not mutate the schema at startup.
+For a non-container Linux host, install Node.js 26 LTS, deploy the repository, have a DBA provision the migrator/runtime roles and database as described above, and configure `MIGRATION_DATABASE_URL` and `DATABASE_URL` through the service manager (not a committed `.env`). Run `npm ci`, `npm run build`, `npm run db:migrate -w @cntxt/api`, and `npm run db:migrate-auth -w @cntxt/api` as the migration operator, then start `npm start -w @cntxt/api` with only the runtime URL. The API does not mutate the schema at startup.
 
 Local validation has applied the Better Auth schema to the configured local PostgreSQL database and exercised database-backed session lookup, expiry, and sign-out revocation. A real Google OAuth redirect/callback still requires the operator's Google client secret and the registered callback URI; it must be verified in the target Google Cloud project before cutover. These checks do not touch production data.
 
@@ -145,17 +136,17 @@ Project updates use transactions and version checks to detect concurrent modific
 
 The Node API uses the following configuration.
 
-| Setting | Purpose |
-| --- | --- |
-| `GOOGLE_CLIENT_SECRET` | Optional first-install seed; the active OAuth secret is encrypted in PostgreSQL |
-| `GOOGLE_ALLOWED_DOMAINS` | Initial exact email-domain allowlist seed; saved settings take precedence afterward |
-| `AUTH_SETTINGS_ENCRYPTION_KEY` | Server-only 32-byte hex key used to encrypt the stored Google Client Secret |
-| `BETTER_AUTH_URL` | Initial canonical API origin used to build callback URLs |
-| `BETTER_AUTH_SECRET` | Random secret used by Better Auth to sign cookies and auth state |
-| `ALLOWED_ORIGIN` | Initial exact frontend origin(s); saved settings take precedence afterward |
-| `PERIODO_MATRICULAS` | Enrollment period configuration |
-| `PERIODO_OPERATIVO` | Operational period configuration |
-| Allowed origins and domains | Frontend origin and institutional access configuration |
+| Setting                        | Purpose                                                                             |
+| ------------------------------ | ----------------------------------------------------------------------------------- |
+| `GOOGLE_CLIENT_SECRET`         | Optional first-install seed; the active OAuth secret is encrypted in PostgreSQL     |
+| `GOOGLE_ALLOWED_DOMAINS`       | Initial exact email-domain allowlist seed; saved settings take precedence afterward |
+| `AUTH_SETTINGS_ENCRYPTION_KEY` | Server-only 32-byte hex key used to encrypt the stored Google Client Secret         |
+| `BETTER_AUTH_URL`              | Initial canonical API origin used to build callback URLs                            |
+| `BETTER_AUTH_SECRET`           | Random secret used by Better Auth to sign cookies and auth state                    |
+| `ALLOWED_ORIGIN`               | Initial exact frontend origin(s); saved settings take precedence afterward          |
+| `PERIODO_MATRICULAS`           | Enrollment period configuration                                                     |
+| `PERIODO_OPERATIVO`            | Operational period configuration                                                    |
+| Allowed origins and domains    | Frontend origin and institutional access configuration                              |
 
 Secret values must be stored server-side rather than committed to the repository or exposed through frontend `VITE_*` variables. The encryption key must remain stable; losing it prevents the API from decrypting the saved Google Client Secret.
 

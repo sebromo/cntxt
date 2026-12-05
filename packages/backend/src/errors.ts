@@ -27,11 +27,12 @@ export const json = (body: unknown, status = 200, origin = "*"): Response =>
   });
 
 export const errorResponse = (error: unknown, origin: string): Response => {
-  const httpError = error instanceof HttpError
-    ? error
-    : error instanceof ValidationError
-      ? new HttpError(422, error.code, error.message, error.details)
-      : new HttpError(500, "INTERNAL_ERROR", "Ocurrió un error interno.");
+  const httpError =
+    error instanceof HttpError
+      ? error
+      : error instanceof ValidationError
+        ? new HttpError(422, error.code, error.message, error.details)
+        : new HttpError(500, "INTERNAL_ERROR", "Ocurrió un error interno.");
   const body: ApiErrorBody = {
     error: {
       code: httpError.code,

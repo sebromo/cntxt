@@ -10,8 +10,8 @@ student teams, and their associated learning outcomes.
 CNTXT is built as a TypeScript monorepo:
 
 - **Web:** React, TypeScript, and Vite.
-- **API:** Node.js 22 LTS and Express with TypeScript, backed by `packages/backend`.
-- **Database:** PostgreSQL with distinct runtime and migration URLs. The API runtime uses `DATABASE_URL`; startup migrations use `MIGRATION_DATABASE_URL`, which is removed before `server.js` starts.
+- **API:** Node.js 26 LTS and Express with TypeScript, backed by `packages/backend`.
+- **Database:** PostgreSQL with distinct runtime and migration roles. A one-shot Compose migration service receives `MIGRATION_DATABASE_URL`; the long-running API receives only `DATABASE_URL`.
 - **Authentication:** Better Auth supports institutional email/password, Google OAuth, or both on one account.
 - **Institutional data:** PostgreSQL is the operational source. Administrators stage and confirm institutional CSV imports.
 - **Shared package:** Common contracts and validation rules.
@@ -31,7 +31,7 @@ The migrator owns PostgreSQL schema changes; the API runtime role has DML-only a
 
 - Git.
 - Docker Engine with Docker Compose v2 for the all-in-one setup.
-- Node.js 22 LTS and npm 10+ for development from source.
+- Node.js 26 LTS and npm 10+ for development from source.
 
 Clone the repository you have access to, then start the local stack:
 
@@ -52,7 +52,7 @@ docker compose logs --tail=50 db api
 curl --fail http://localhost:3000/health
 ```
 
-Open <http://localhost:8080>. The API applies the application and Better Auth schema migrations sequentially before starting `server.js`; a failed migration prevents the API from starting. `DATABASE_URL` retains the restricted runtime role while `MIGRATION_DATABASE_URL` is unset in the server process after migrations. The PostgreSQL volume persists across restarts and normal upgrades; `docker compose down` does not remove it. Do not use `docker compose down -v` unless you intend to delete the local database.
+Open <http://localhost:8080>. The one-shot `migrate` service applies application and Better Auth schema migrations before the API starts; a failed migration prevents API startup. Only the migration service receives `MIGRATION_DATABASE_URL`; the long-running API receives the restricted runtime `DATABASE_URL`. The PostgreSQL volume persists across restarts and normal upgrades; `docker compose down` does not remove it. Do not use `docker compose down -v` unless you intend to delete the local database.
 
 This starts an empty database schema; it does not load institutional records or create an administrator. Academic use requires approved CNTXT data, an active teacher identity, and an explicitly authorized administrator. Coordinate initial data and account provisioning with the CNTXT database operator before treating a fresh installation as ready for users.
 
@@ -60,7 +60,7 @@ The Compose ports bind to the local machine. For remote access, point the Cloudf
 
 ### Development from Source
 
-Use Node.js 22/npm 10 and a reachable PostgreSQL database. The runtime and migration URLs must use different database roles and point to the same database. Then:
+Use Node.js 26/npm 10 and a reachable PostgreSQL database. The runtime and migration URLs must use different database roles and point to the same database. Then:
 
 ```bash
 git clone <repository-url> CNTXT
@@ -98,14 +98,14 @@ In the panel, enter the canonical API URL, exact frontend origins, one or more e
 
 Keep `BETTER_AUTH_SECRET` and `AUTH_SETTINGS_ENCRYPTION_KEY` server-side. Generate the encryption key with `openssl rand -hex 32`, back it up securely, and preserve it across restarts; losing it makes the stored Google secret unreadable. Never put any of these secrets in `apps/web/.env`, a `VITE_*` variable, or a frontend build argument. Never share the Google Client Secret in an issue or chat.
 
-Academic administrators use the admin workspace to upload CSVs, inspect grouped validation issues, reconciliation counts, warnings, and local-correction differences, then explicitly apply the accepted rows. Student and teacher identity is their identification number; the first valid occurrence supplies their personal fields, while later occurrences still contribute course, group, and enrollment data. Courses are keyed by `CodigoInterno`; synonyms are retained independently by program and department. A group is keyed by internal course code plus group number. If multiple valid teacher IDs are reported for that group, it remains unassigned and its enrollments are retained. Each enrollment belongs to its own period, so a file may contain multiple periods and a missing period rejects only that row. CSV staging excludes personal email, phone, cellphone, and residential address. Importing does not cancel enrollments absent from the file or deactivate omitted groups. Explicit `cancelada` records deactivate only their matching enrollment, and local overrides remain effective while incoming source differences are reported. Staged data does not modify academic records until confirmation; rows with errors are excluded while accepted rows can still be applied. To bootstrap or revoke the admin allowlist, use verified Better Auth user IDs with `MIGRATION_DATABASE_URL`:
+Academic administrators use the admin workspace to upload CSVs, inspect grouped validation issues, reconciliation counts, warnings, and local-correction differences, then explicitly apply the accepted rows. Student and teacher identity is their identification number; the first valid occurrence supplies their personal fields, while later occurrences still contribute course, group, and enrollment data. Courses are keyed by `CodigoInterno`; synonyms are retained independently by program and department. A group is keyed by internal course code plus group number. If multiple valid teacher IDs are reported for that group, it remains unassigned and its enrollments are retained. Each enrollment belongs to its own period, so a file may contain multiple periods and a missing period rejects only that row. CSV staging excludes personal email, phone, cellphone, and residential address. Importing does not cancel enrollments absent from the file or deactivate omitted groups. Explicit `cancelada` records deactivate only their matching enrollment, and local overrides remain effective while incoming source differences are reported. Staged data does not modify academic records until confirmation; rows with errors are excluded while accepted rows can still be applied. To bootstrap or revoke the admin allowlist, use verified Better Auth user IDs with the runtime `DATABASE_URL`:
 
 ```bash
-MIGRATION_DATABASE_URL="$MIGRATION_DATABASE_URL" npm run admin:access -w @cntxt/api -- grant <target-user-id> <operator-user-id>
-MIGRATION_DATABASE_URL="$MIGRATION_DATABASE_URL" npm run admin:access -w @cntxt/api -- revoke <target-user-id> <operator-user-id>
+DATABASE_URL="$DATABASE_URL" npm run admin:access -w @cntxt/api -- grant <target-user-id> <operator-user-id>
+DATABASE_URL="$DATABASE_URL" npm run admin:access -w @cntxt/api -- revoke <target-user-id> <operator-user-id>
 ```
 
-For first installation, see [DEPLOYMENT.md](DEPLOYMENT.md) for Docker Compose with local PostgreSQL or the external-PostgreSQL Compose variant. Compose applies migrations before starting the API. PostgreSQL is not published on the host by default, and the named volume persists across normal restarts and updates.
+For first installation, see [DEPLOYMENT.md](DEPLOYMENT.md) for Docker Compose with local PostgreSQL or the external-PostgreSQL Compose variant. The one-shot migration service gates API startup. PostgreSQL is not published on the host by default, and the named volume persists across normal restarts and updates.
 
 For password-only local use, Google credentials are not required. To test real Google OAuth, configure the Client ID and Secret in the admin panel and register the redirect URI shown there in Google Cloud Console.
 
@@ -134,4 +134,4 @@ For password-only local use, Google credentials are not required. To test real G
 
 ## Further documentation
 
-See [`DEPLOYMENT.md`](DEPLOYMENT.md) for environment configuration, database migrations, academic imports, and deployment procedures; see [`TESTING.md`](TESTING.md) for automated and integration test guidance. The frontend uses same-origin API paths by default. Historical data provisioning remains operator-managed; legacy administrative exports are retired.
+See [`docs/architecture/overview.md`](docs/architecture/overview.md) and [`docs/architecture/module-boundaries.md`](docs/architecture/module-boundaries.md) for the architecture; [`DEPLOYMENT.md`](DEPLOYMENT.md) and [`docs/operations/backup-restore.md`](docs/operations/backup-restore.md) for deployment and database operations; and [`TESTING.md`](TESTING.md) for validation procedures. The frontend uses same-origin API paths by default. Historical data provisioning remains operator-managed; legacy administrative exports are retired.

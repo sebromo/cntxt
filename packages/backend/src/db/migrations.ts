@@ -110,11 +110,15 @@ export const applyMigrations = async (env: BackendEnv): Promise<number[]> =>
         throw new Error("The cntxt schema already contains untracked objects; migrations were not applied.");
       }
       if (!state.cntxtSchemaExists && !state.databaseCreateAllowed) {
-        throw new Error("CNTXT_MIGRATION_PERMISSION_REQUIRED: the migration role must be able to create schema cntxt in this database, typically by owning the database.");
+        throw new Error(
+          "CNTXT_MIGRATION_PERMISSION_REQUIRED: the migration role must be able to create schema cntxt in this database, typically by owning the database."
+        );
       }
       const cntxtSchema = state.schemas.find((schema) => schema.name === "cntxt");
       if (state.cntxtSchemaExists && (!cntxtSchema?.usageAllowed || !cntxtSchema.createAllowed)) {
-        throw new Error("CNTXT_MIGRATION_PERMISSION_REQUIRED: the migration role needs USAGE and CREATE on schema cntxt.");
+        throw new Error(
+          "CNTXT_MIGRATION_PERMISSION_REQUIRED: the migration role needs USAGE and CREATE on schema cntxt."
+        );
       }
 
       await client.query("CREATE SCHEMA IF NOT EXISTS cntxt");
@@ -146,10 +150,11 @@ export const applyMigrations = async (env: BackendEnv): Promise<number[]> =>
         await client.query("BEGIN");
         try {
           await client.query(migration.sql);
-          await client.query(
-            "INSERT INTO cntxt.schema_migrations (version, name, checksum) VALUES ($1, $2, $3)",
-            [migration.version, migration.name, checksum]
-          );
+          await client.query("INSERT INTO cntxt.schema_migrations (version, name, checksum) VALUES ($1, $2, $3)", [
+            migration.version,
+            migration.name,
+            checksum
+          ]);
           await client.query("COMMIT");
           newlyApplied.push(migration.version);
         } catch (error) {

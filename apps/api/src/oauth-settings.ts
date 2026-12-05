@@ -32,8 +32,14 @@ const parseSecureUrl = (value: unknown, label: string): URL => {
     throw new OAuthSettingsValidationError(`${label} no es una URL válida.`);
   }
   const loopback = ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname);
-  if ((url.protocol !== "https:" && !(loopback && url.protocol === "http:")) ||
-      url.username || url.password || url.search || url.hash || !["", "/"].includes(url.pathname)) {
+  if (
+    (url.protocol !== "https:" && !(loopback && url.protocol === "http:")) ||
+    url.username ||
+    url.password ||
+    url.search ||
+    url.hash ||
+    !["", "/"].includes(url.pathname)
+  ) {
     throw new OAuthSettingsValidationError(`${label} debe usar HTTPS; HTTP solo se permite en loopback y sin ruta.`);
   }
   return url;
@@ -45,27 +51,38 @@ export const normalizeOAuthSettings = (input: unknown): NormalizedOAuthSettings 
   if (!Array.isArray(value.allowedOrigins) || value.allowedOrigins.length === 0 || value.allowedOrigins.length > 20) {
     throw new OAuthSettingsValidationError("Indica entre 1 y 20 orígenes web permitidos.");
   }
-  const allowedOrigins = [...new Set(value.allowedOrigins.map((origin) => parseSecureUrl(origin, "El origen web").origin))];
-  if (!Array.isArray(value.allowedDomains) || value.allowedDomains.length === 0 || value.allowedDomains.length > 20 ||
-      value.allowedDomains.some((domain) => typeof domain !== "string")) {
+  const allowedOrigins = [
+    ...new Set(value.allowedOrigins.map((origin) => parseSecureUrl(origin, "El origen web").origin))
+  ];
+  if (
+    !Array.isArray(value.allowedDomains) ||
+    value.allowedDomains.length === 0 ||
+    value.allowedDomains.length > 20 ||
+    value.allowedDomains.some((domain) => typeof domain !== "string")
+  ) {
     throw new OAuthSettingsValidationError("Indica entre 1 y 20 dominios permitidos.");
   }
   const allowedDomains = normalizeEmailDomains(value.allowedDomains as string[]);
-  const validDomain = (domain: string): boolean => domain.length <= 253 &&
+  const validDomain = (domain: string): boolean =>
+    domain.length <= 253 &&
     domain.split(".").length >= 2 &&
     domain.split(".").every((label) => /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(label));
   if (allowedDomains.length === 0 || allowedDomains.some((domain) => !validDomain(domain))) {
     throw new OAuthSettingsValidationError("Uno o más dominios permitidos no tienen un formato válido.");
   }
-  if (typeof value.passwordEnabled !== "boolean") throw new OAuthSettingsValidationError("Indica si el acceso con contraseña estará habilitado.");
+  if (typeof value.passwordEnabled !== "boolean")
+    throw new OAuthSettingsValidationError("Indica si el acceso con contraseña estará habilitado.");
   const googleClientId = typeof value.googleClientId === "string" ? value.googleClientId.trim() : "";
-  if (googleClientId.length > 512) throw new OAuthSettingsValidationError("El Client ID de Google supera el límite permitido.");
-  if (!value.passwordEnabled && !googleClientId) throw new OAuthSettingsValidationError("Debe habilitarse al menos un método de acceso.");
+  if (googleClientId.length > 512)
+    throw new OAuthSettingsValidationError("El Client ID de Google supera el límite permitido.");
+  if (!value.passwordEnabled && !googleClientId)
+    throw new OAuthSettingsValidationError("Debe habilitarse al menos un método de acceso.");
   return { authBaseURL, allowedOrigins, allowedDomains, passwordEnabled: value.passwordEnabled, googleClientId };
 };
 
 const encryptionKey = (keyHex: string): Buffer => {
-  if (!/^[0-9a-f]{64}$/i.test(keyHex)) throw new Error("AUTH_SETTINGS_ENCRYPTION_KEY debe contener 32 bytes en hexadecimal.");
+  if (!/^[0-9a-f]{64}$/i.test(keyHex))
+    throw new Error("AUTH_SETTINGS_ENCRYPTION_KEY debe contener 32 bytes en hexadecimal.");
   return Buffer.from(keyHex, "hex");
 };
 
@@ -74,7 +91,12 @@ export const encryptOAuthSecret = (secret: string, keyHex: string): string => {
   const iv = randomBytes(12);
   const cipher = createCipheriv("aes-256-gcm", encryptionKey(keyHex), iv);
   const ciphertext = Buffer.concat([cipher.update(secret, "utf8"), cipher.final()]);
-  return ["v1", iv.toString("base64url"), cipher.getAuthTag().toString("base64url"), ciphertext.toString("base64url")].join(".");
+  return [
+    "v1",
+    iv.toString("base64url"),
+    cipher.getAuthTag().toString("base64url"),
+    ciphertext.toString("base64url")
+  ].join(".");
 };
 
 export const decryptOAuthSecret = (encoded: string, keyHex: string): string => {
@@ -84,8 +106,5 @@ export const decryptOAuthSecret = (encoded: string, keyHex: string): string => {
   }
   const decipher = createDecipheriv("aes-256-gcm", encryptionKey(keyHex), Buffer.from(ivValue, "base64url"));
   decipher.setAuthTag(Buffer.from(tagValue, "base64url"));
-  return Buffer.concat([
-    decipher.update(Buffer.from(ciphertextValue, "base64url")),
-    decipher.final()
-  ]).toString("utf8");
+  return Buffer.concat([decipher.update(Buffer.from(ciphertextValue, "base64url")), decipher.final()]).toString("utf8");
 };

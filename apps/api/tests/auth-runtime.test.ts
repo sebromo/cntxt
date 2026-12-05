@@ -26,11 +26,13 @@ describe("AuthRuntime", () => {
     const runtime = new AuthRuntime(pool, config());
     const previous = runtime.snapshot();
 
-    const next = runtime.activate(config({
-      baseURL: "https://cntxt.example.test",
-      allowedOrigins: ["https://web.example.test"],
-      allowedDomain: "example.test, partner.test"
-    }));
+    const next = runtime.activate(
+      config({
+        baseURL: "https://cntxt.example.test",
+        allowedOrigins: ["https://web.example.test"],
+        allowedDomain: "example.test, partner.test"
+      })
+    );
 
     expect(next.version).toBe(previous.version + 1);
     expect(next.auth).not.toBe(previous.auth);

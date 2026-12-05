@@ -18,14 +18,19 @@ import { OAuthSettingsValidationError } from "./oauth-settings";
 import type { OAuthSettingsStore } from "./oauth-settings-store";
 
 type AuthInstance = ReturnType<typeof createAuth>;
-type AuthSnapshot = Pick<AuthRuntimeSnapshot, "auth" | "allowedOrigins" | "allowedDomains" | "passwordEnabled" | "googleEnabled">;
+type AuthSnapshot = Pick<
+  AuthRuntimeSnapshot,
+  "auth" | "allowedOrigins" | "allowedDomains" | "passwordEnabled" | "googleEnabled"
+>;
 type AuthSource = AuthInstance | { snapshot: () => AuthSnapshot };
 
 const staticAuthSnapshot = (auth: AuthInstance, env: BackendEnv): AuthSnapshot => {
   const mode = process.env.AUTH_MODE ?? "password";
   return {
     auth,
-    allowedOrigins: env.ALLOWED_ORIGIN.split(",").map((value) => value.trim()).filter(Boolean),
+    allowedOrigins: env.ALLOWED_ORIGIN.split(",")
+      .map((value) => value.trim())
+      .filter(Boolean),
     allowedDomains: normalizeEmailDomains(env.GOOGLE_ALLOWED_DOMAINS ?? env.GOOGLE_ALLOWED_DOMAIN),
     passwordEnabled: mode === "password" || mode === "both",
     googleEnabled: mode === "google" || mode === "both"
@@ -63,13 +68,15 @@ export const createApp = (env: BackendEnv, logger: Logger, auth?: AuthSource, oa
     return "snapshot" in auth ? auth.snapshot() : staticAuthSnapshot(auth, env);
   };
   const requestSnapshots = new WeakMap<Request, AuthSnapshot>();
-  const snapshotFor = (request: Request): AuthSnapshot | undefined =>
-    requestSnapshots.get(request) ?? authSnapshot();
+  const snapshotFor = (request: Request): AuthSnapshot | undefined => requestSnapshots.get(request) ?? authSnapshot();
   app.use((request, response, next) => {
     const snapshot = authSnapshot();
     if (snapshot) requestSnapshots.set(request, snapshot);
-    const allowedOrigins = snapshot?.allowedOrigins
-      ?? env.ALLOWED_ORIGIN.split(",").map((value) => value.trim()).filter(Boolean);
+    const allowedOrigins =
+      snapshot?.allowedOrigins ??
+      env.ALLOWED_ORIGIN.split(",")
+        .map((value) => value.trim())
+        .filter(Boolean);
     const origin = request.get("origin");
     if (origin && allowedOrigins.includes(origin)) {
       response.setHeader("access-control-allow-origin", origin);
@@ -102,29 +109,40 @@ export const createApp = (env: BackendEnv, logger: Logger, auth?: AuthSource, oa
     }
     void Promise.resolve(toNodeHandler(snapshot.auth)(request, response)).catch(next);
   });
-  const handleAuthSettings = async (request: Request, response: Response, next: (error?: unknown) => void): Promise<void> => {
+  const handleAuthSettings = async (
+    request: Request,
+    response: Response,
+    next: (error?: unknown) => void
+  ): Promise<void> => {
     const snapshot = snapshotFor(request);
     if (!snapshot || !oauthSettings) {
-      response.status(503).json({ error: { code: "AUTH_SETTINGS_UNAVAILABLE", message: "La configuración OAuth no está disponible." } });
+      response
+        .status(503)
+        .json({ error: { code: "AUTH_SETTINGS_UNAVAILABLE", message: "La configuración OAuth no está disponible." } });
       return;
     }
     const origin = request.get("origin");
-    if ((request.method !== "GET" && (!origin || !snapshot.allowedOrigins.includes(origin))) ||
-        (origin && !snapshot.allowedOrigins.includes(origin))) {
+    if (
+      (request.method !== "GET" && (!origin || !snapshot.allowedOrigins.includes(origin))) ||
+      (origin && !snapshot.allowedOrigins.includes(origin))
+    ) {
       response.status(403).json({ error: { code: "ORIGIN_NOT_ALLOWED", message: "El origen no está autorizado." } });
       return;
     }
     try {
       const session = await snapshot.auth.api.getSession({ headers: fromNodeHeaders(request.headers) });
       const user = session?.user;
-      if (!user || !isAllowedGoogleIdentity(
-        { email: user.email, emailVerified: user.emailVerified }, snapshot.allowedDomains
-      )) {
+      if (
+        !user ||
+        !isAllowedGoogleIdentity({ email: user.email, emailVerified: user.emailVerified }, snapshot.allowedDomains)
+      ) {
         response.status(401).json({ error: { code: "AUTH_REQUIRED", message: "Se requiere una sesión verificada." } });
         return;
       }
       if (!(await isAcademicAdmin(env, user.id))) {
-        response.status(403).json({ error: { code: "ADMIN_REQUIRED", message: "Se requiere autorización administrativa." } });
+        response
+          .status(403)
+          .json({ error: { code: "ADMIN_REQUIRED", message: "Se requiere autorización administrativa." } });
         return;
       }
       if (request.method === "GET") {
@@ -161,8 +179,11 @@ export const createApp = (env: BackendEnv, logger: Logger, auth?: AuthSource, oa
   }).single("file");
   app.post("/api/admin/imports", async (request, response, next) => {
     const snapshot = snapshotFor(request);
-    const allowedOrigins = snapshot?.allowedOrigins
-      ?? env.ALLOWED_ORIGIN.split(",").map((value) => value.trim()).filter(Boolean);
+    const allowedOrigins =
+      snapshot?.allowedOrigins ??
+      env.ALLOWED_ORIGIN.split(",")
+        .map((value) => value.trim())
+        .filter(Boolean);
     const origin = request.get("origin");
     if (origin && !allowedOrigins.includes(origin)) {
       response.status(403).json({ error: { code: "ORIGIN_NOT_ALLOWED", message: "El origen no está autorizado." } });
@@ -175,14 +196,19 @@ export const createApp = (env: BackendEnv, logger: Logger, auth?: AuthSource, oa
     try {
       const session = await snapshot.auth.api.getSession({ headers: fromNodeHeaders(request.headers) });
       const user = session?.user;
-      if (!user || !isAllowedGoogleIdentity(
-        { email: user.email, emailVerified: user.emailVerified }, snapshot.allowedDomains
-      )) {
-        response.status(401).json({ error: { code: "AUTH_REQUIRED", message: "Se requiere una sesión institucional verificada." } });
+      if (
+        !user ||
+        !isAllowedGoogleIdentity({ email: user.email, emailVerified: user.emailVerified }, snapshot.allowedDomains)
+      ) {
+        response
+          .status(401)
+          .json({ error: { code: "AUTH_REQUIRED", message: "Se requiere una sesión institucional verificada." } });
         return;
       }
       if (!(await isAcademicAdmin(env, user.id))) {
-        response.status(403).json({ error: { code: "ADMIN_REQUIRED", message: "Se requiere autorización administrativa." } });
+        response
+          .status(403)
+          .json({ error: { code: "ADMIN_REQUIRED", message: "Se requiere autorización administrativa." } });
         return;
       }
       uploadCsv(request, response, (uploadError) => {
@@ -193,18 +219,27 @@ export const createApp = (env: BackendEnv, logger: Logger, auth?: AuthSource, oa
         if (uploadError) {
           void cleanup().finally(() => {
             const tooLarge = uploadError instanceof multer.MulterError && uploadError.code === "LIMIT_FILE_SIZE";
-            response.status(tooLarge ? 413 : 400).json({ error: {
-              code: tooLarge ? "UPLOAD_TOO_LARGE" : "INVALID_UPLOAD",
-              message: tooLarge ? "El archivo supera el límite de 25 MiB. Selecciona un CSV más pequeño." : "No se pudo recibir el archivo CSV."
-            } });
+            response.status(tooLarge ? 413 : 400).json({
+              error: {
+                code: tooLarge ? "UPLOAD_TOO_LARGE" : "INVALID_UPLOAD",
+                message: tooLarge
+                  ? "El archivo supera el límite de 25 MiB. Selecciona un CSV más pequeño."
+                  : "No se pudo recibir el archivo CSV."
+              }
+            });
           });
           return;
         }
         const file = request.file;
         if (!file || !directory) {
-          void cleanup().finally(() => response.status(400).json({ error: {
-            code: "CSV_REQUIRED", message: "Selecciona un archivo CSV para importar."
-          } }));
+          void cleanup().finally(() =>
+            response.status(400).json({
+              error: {
+                code: "CSV_REQUIRED",
+                message: "Selecciona un archivo CSV para importar."
+              }
+            })
+          );
           return;
         }
         void (async () => {
@@ -212,28 +247,35 @@ export const createApp = (env: BackendEnv, logger: Logger, auth?: AuthSource, oa
           for await (const chunk of createReadStream(file.path)) hash.update(chunk);
           const phaseDurationsMs: Record<string, number> = {};
           const result = await prepareAcademicImport(
-            env, readAcademicCsv(file.path), user.id, hash.digest("hex"),
+            env,
+            readAcademicCsv(file.path),
+            user.id,
+            hash.digest("hex"),
             (phase, durationMs) => {
               phaseDurationsMs[phase] = (phaseDurationsMs[phase] ?? 0) + Math.round(durationMs);
             },
             {
               onCreated: (importId) => response.status(202).json({ importId, status: "parsing" }),
-              onProgress: (phase, processedRows) => logger.info(
-                { phase, processedRows }, "Academic CSV import progress"
-              )
+              onProgress: (phase, processedRows) =>
+                logger.info({ phase, processedRows }, "Academic CSV import progress")
             }
           );
-          logger.info({
-            importId: result.importId,
-            status: result.status,
-            sourceRows: result.sourceRows,
-            phaseDurationsMs
-          }, "Academic CSV import phases");
+          logger.info(
+            {
+              importId: result.importId,
+              status: result.status,
+              sourceRows: result.sourceRows,
+              phaseDurationsMs
+            },
+            "Academic CSV import phases"
+          );
           if (!response.headersSent) response.status(201).json(result);
-        })().catch((error: unknown) => {
-          if (response.headersSent) logger.error({ err: error }, "Academic CSV import failed after acceptance");
-          else next(error);
-        }).finally(cleanup);
+        })()
+          .catch((error: unknown) => {
+            if (response.headersSent) logger.error({ err: error }, "Academic CSV import failed after acceptance");
+            else next(error);
+          })
+          .finally(cleanup);
       });
     } catch (error) {
       next(error);
@@ -248,25 +290,29 @@ export const createApp = (env: BackendEnv, logger: Logger, auth?: AuthSource, oa
       return;
     }
 
-    void snapshot.auth.api.getSession({ headers: fromNodeHeaders(request.headers) })
+    void snapshot.auth.api
+      .getSession({ headers: fromNodeHeaders(request.headers) })
       .then((session) => {
         const user = session?.user;
-        const trustedUser: AuthUser | null = user && isAllowedGoogleIdentity(
-          { email: user.email, emailVerified: user.emailVerified },
-          snapshot.allowedDomains
-        ) ? {
-          email: user.email,
-          name: user.name,
-          picture: user.image ?? undefined,
-          subject: user.id
-        } : null;
+        const trustedUser: AuthUser | null =
+          user &&
+          isAllowedGoogleIdentity({ email: user.email, emailVerified: user.emailVerified }, snapshot.allowedDomains)
+            ? {
+                email: user.email,
+                name: user.name,
+                picture: user.image ?? undefined,
+                subject: user.id
+              }
+            : null;
         return sendApiResponse(request, response, requestEnv, trustedUser);
       })
       .catch(next);
   });
 
   const errorHandler: ErrorRequestHandler = (error: unknown, _request, response, _next) => {
-    const tooLarge = typeof error === "object" && error !== null && "type" in error && error.type === "entity.too.large";
+    void _next;
+    const tooLarge =
+      typeof error === "object" && error !== null && "type" in error && error.type === "entity.too.large";
     logger.error({ err: error }, "Express request failed before API handling");
     response.status(tooLarge ? 413 : 500).json({
       error: {

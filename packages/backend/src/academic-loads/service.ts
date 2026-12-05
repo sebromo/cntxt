@@ -71,13 +71,7 @@ export interface AcademicLoadView {
   failureReason: string | null;
 }
 
-export type AcademicLoadProgressPhase =
-  | "staging"
-  | "normalizing"
-  | "persisting"
-  | "preview"
-  | "complete"
-  | "failed";
+export type AcademicLoadProgressPhase = "staging" | "normalizing" | "persisting" | "preview" | "complete" | "failed";
 
 export interface AcademicLoadCallbacks {
   onCreated?: (importId: string) => void;
@@ -142,18 +136,16 @@ const loadSelect = `
 `;
 
 const getLoadWithClient = async (client: Client, importId: string, lock = false): Promise<LoadRow> => {
-  const result = await client.query<LoadRow>(
-    `${loadSelect} WHERE load_id = $1${lock ? " FOR UPDATE" : ""}`,
-    [importId]
-  );
+  const result = await client.query<LoadRow>(`${loadSelect} WHERE load_id = $1${lock ? " FOR UPDATE" : ""}`, [
+    importId
+  ]);
   const row = result.rows[0];
   if (!row) throw new HttpError(404, "IMPORT_NOT_FOUND", "La importación no existe o ya expiró.");
   return row;
 };
 
-const csvValue = (value: unknown): string => value === null || value === undefined
-  ? "\\N"
-  : `"${String(value).replaceAll('"', '""')}"`;
+const csvValue = (value: unknown): string =>
+  value === null || value === undefined ? "\\N" : `"${String(value).replaceAll('"', '""')}"`;
 
 const copyRows = async <T>(
   client: Client,
@@ -181,7 +173,8 @@ const rejectReferencedGroups = async (client: Client, importId: string, plan: Ac
     source_rows: number;
     first_row_number: number;
     referenced_projects: boolean;
-  }>(`
+  }>(
+    `
     SELECT s.period_id, s.group_id, s.source_rows, s.first_row_number,
       (
         current_group.group_id IS NOT NULL
@@ -237,12 +230,15 @@ const rejectReferencedGroups = async (client: Client, importId: string, plan: Ac
           WHERE p.enrollment_period_id = s.period_id AND p.group_id = s.group_id
         )
       )
-  `, [importId]);
+  `,
+    [importId]
+  );
   if (result.rowCount === 0) return;
 
   const badGroups = new Set(result.rows.map((row) => entityKey(row.period_id, row.group_id)));
-  const droppedEnrollmentRows = plan.enrollments
-    .filter((enrollment) => badGroups.has(entityKey(enrollment.periodId, enrollment.groupId)));
+  const droppedEnrollmentRows = plan.enrollments.filter((enrollment) =>
+    badGroups.has(entityKey(enrollment.periodId, enrollment.groupId))
+  );
   for (const row of result.rows) {
     const issue: AcademicLoadIssue = {
       issueKey: `entity:GROUP_DATABASE_CONFLICT:${entityKey(row.period_id, row.group_id)}`,
@@ -264,73 +260,183 @@ const rejectReferencedGroups = async (client: Client, importId: string, plan: Ac
   plan.acceptedRows = Math.max(0, plan.acceptedRows - databaseRejectedRows);
   plan.rejectedRows = plan.sourceRows - plan.acceptedRows;
   plan.groups = plan.groups.filter((group) => !badGroups.has(entityKey(group.periodId, group.groupId)));
-  plan.enrollments = plan.enrollments.filter((enrollment) =>
-    !badGroups.has(entityKey(enrollment.periodId, enrollment.groupId)));
+  plan.enrollments = plan.enrollments.filter(
+    (enrollment) => !badGroups.has(entityKey(enrollment.periodId, enrollment.groupId))
+  );
 
-  await client.query(`
+  await client.query(
+    `
     DELETE FROM cntxt.academic_load_groups s
     USING jsonb_to_recordset($2::jsonb) AS bad(period_id text, group_id text)
     WHERE s.load_id = $1 AND s.period_id = bad.period_id AND s.group_id = bad.group_id
-  `, [importId, JSON.stringify(result.rows.map(({ period_id, group_id }) => ({ period_id, group_id })))]);
-  await client.query(`
+  `,
+    [importId, JSON.stringify(result.rows.map(({ period_id, group_id }) => ({ period_id, group_id })))]
+  );
+  await client.query(
+    `
     DELETE FROM cntxt.academic_load_enrollments e
     USING jsonb_to_recordset($2::jsonb) AS bad(period_id text, group_id text)
     WHERE e.load_id = $1 AND e.period_id = bad.period_id AND e.group_id = bad.group_id
-  `, [importId, JSON.stringify(result.rows.map(({ period_id, group_id }) => ({ period_id, group_id })))]);
+  `,
+    [importId, JSON.stringify(result.rows.map(({ period_id, group_id }) => ({ period_id, group_id })))]
+  );
 };
 
 const copyPlan = async (client: Client, importId: string, plan: AcademicLoadPlan): Promise<void> => {
-  await copyRows(client, "cntxt.academic_load_students", [
-    "load_id", "student_id", "student_code", "student_first_name", "student_last_name",
-    "student_email_institutional", "source_rows", "first_row_number"
-  ], plan.students, (row) => [
-    importId, row.studentId, row.studentCode, row.firstName, row.lastName,
-    row.institutionalEmail, row.sourceRows, row.firstRowNumber
-  ]);
-  await copyRows(client, "cntxt.academic_load_teachers", [
-    "load_id", "teacher_id", "teacher_first_name", "teacher_last_name",
-    "teacher_email_institutional", "source_rows", "first_row_number"
-  ], plan.teachers, (row) => [
-    importId, row.teacherId, row.firstName, row.lastName, row.institutionalEmail,
-    row.sourceRows, row.firstRowNumber
-  ]);
-  await copyRows(client, "cntxt.academic_load_courses", [
-    "load_id", "course_code", "internal_code", "course_name", "course_alias",
-    "source_rows", "first_row_number"
-  ], plan.courses, (row) => [
-    importId, row.courseCode, row.internalCode, row.courseName, row.courseAlias,
-    row.sourceRows, row.firstRowNumber
-  ]);
-  await copyRows(client, "cntxt.academic_load_course_aliases", [
-    "load_id", "course_code", "program", "department", "course_alias", "source_rows", "first_row_number"
-  ], plan.courseAliases, (row: AcademicLoadCourseAlias) => [
-    importId, row.courseCode, row.program, row.department, row.courseAlias, row.sourceRows, row.firstRowNumber
-  ]);
-  await copyRows(client, "cntxt.academic_load_groups", [
-    "load_id", "period_id", "group_id", "course_code", "group_number", "teacher_id",
-    "teacher_email_institutional_snapshot", "teacher_first_name_snapshot",
-    "teacher_last_name_snapshot", "schedule", "shift", "source_rows", "first_row_number"
-  ], plan.groups, (row) => [
-    importId, row.periodId, row.groupId, row.courseCode, row.groupNumber, row.teacherId,
-    row.teacherEmail, row.teacherFirstName, row.teacherLastName, row.schedule, row.shift,
-    row.sourceRows, row.firstRowNumber
-  ]);
-  await copyRows(client, "cntxt.academic_load_enrollments", [
-    "load_id", "period_id", "group_id", "student_id", "course_status", "source_rows", "first_row_number"
-  ], plan.enrollments, (row) => [
-    importId, row.periodId, row.groupId, row.studentId, row.courseStatus, row.sourceRows, row.firstRowNumber
-  ]);
+  await copyRows(
+    client,
+    "cntxt.academic_load_students",
+    [
+      "load_id",
+      "student_id",
+      "student_code",
+      "student_first_name",
+      "student_last_name",
+      "student_email_institutional",
+      "source_rows",
+      "first_row_number"
+    ],
+    plan.students,
+    (row) => [
+      importId,
+      row.studentId,
+      row.studentCode,
+      row.firstName,
+      row.lastName,
+      row.institutionalEmail,
+      row.sourceRows,
+      row.firstRowNumber
+    ]
+  );
+  await copyRows(
+    client,
+    "cntxt.academic_load_teachers",
+    [
+      "load_id",
+      "teacher_id",
+      "teacher_first_name",
+      "teacher_last_name",
+      "teacher_email_institutional",
+      "source_rows",
+      "first_row_number"
+    ],
+    plan.teachers,
+    (row) => [
+      importId,
+      row.teacherId,
+      row.firstName,
+      row.lastName,
+      row.institutionalEmail,
+      row.sourceRows,
+      row.firstRowNumber
+    ]
+  );
+  await copyRows(
+    client,
+    "cntxt.academic_load_courses",
+    ["load_id", "course_code", "internal_code", "course_name", "course_alias", "source_rows", "first_row_number"],
+    plan.courses,
+    (row) => [
+      importId,
+      row.courseCode,
+      row.internalCode,
+      row.courseName,
+      row.courseAlias,
+      row.sourceRows,
+      row.firstRowNumber
+    ]
+  );
+  await copyRows(
+    client,
+    "cntxt.academic_load_course_aliases",
+    ["load_id", "course_code", "program", "department", "course_alias", "source_rows", "first_row_number"],
+    plan.courseAliases,
+    (row: AcademicLoadCourseAlias) => [
+      importId,
+      row.courseCode,
+      row.program,
+      row.department,
+      row.courseAlias,
+      row.sourceRows,
+      row.firstRowNumber
+    ]
+  );
+  await copyRows(
+    client,
+    "cntxt.academic_load_groups",
+    [
+      "load_id",
+      "period_id",
+      "group_id",
+      "course_code",
+      "group_number",
+      "teacher_id",
+      "teacher_email_institutional_snapshot",
+      "teacher_first_name_snapshot",
+      "teacher_last_name_snapshot",
+      "schedule",
+      "shift",
+      "source_rows",
+      "first_row_number"
+    ],
+    plan.groups,
+    (row) => [
+      importId,
+      row.periodId,
+      row.groupId,
+      row.courseCode,
+      row.groupNumber,
+      row.teacherId,
+      row.teacherEmail,
+      row.teacherFirstName,
+      row.teacherLastName,
+      row.schedule,
+      row.shift,
+      row.sourceRows,
+      row.firstRowNumber
+    ]
+  );
+  await copyRows(
+    client,
+    "cntxt.academic_load_enrollments",
+    ["load_id", "period_id", "group_id", "student_id", "course_status", "source_rows", "first_row_number"],
+    plan.enrollments,
+    (row) => [importId, row.periodId, row.groupId, row.studentId, row.courseStatus, row.sourceRows, row.firstRowNumber]
+  );
 };
 
 const copyIssues = async (client: Client, importId: string, issues: AcademicLoadIssue[]): Promise<void> =>
-  copyRows(client, "cntxt.academic_load_issues", [
-    "load_id", "issue_key", "severity", "scope", "entity_type", "entity_key", "row_number",
-    "affected_rows", "code", "message", "details"
-  ], issues, (issue) => [
-    importId, issue.issueKey, issue.severity, issue.scope, issue.entityType,
-    JSON.stringify(issue.entityKey), issue.rowNumber, issue.affectedRows, issue.code,
-    issue.message, JSON.stringify(issue.details)
-  ]);
+  copyRows(
+    client,
+    "cntxt.academic_load_issues",
+    [
+      "load_id",
+      "issue_key",
+      "severity",
+      "scope",
+      "entity_type",
+      "entity_key",
+      "row_number",
+      "affected_rows",
+      "code",
+      "message",
+      "details"
+    ],
+    issues,
+    (issue) => [
+      importId,
+      issue.issueKey,
+      issue.severity,
+      issue.scope,
+      issue.entityType,
+      JSON.stringify(issue.entityKey),
+      issue.rowNumber,
+      issue.affectedRows,
+      issue.code,
+      issue.message,
+      JSON.stringify(issue.details)
+    ]
+  );
 
 const summaryBase = (plan: AcademicLoadPlan): AcademicLoadSummary => ({
   period: plan.periodId,
@@ -370,12 +476,16 @@ const summaryBase = (plan: AcademicLoadPlan): AcademicLoadSummary => ({
   unreportedActiveEnrollments: 0
 });
 
-const compareLoad = async (client: Client, importId: string): Promise<{
+const compareLoad = async (
+  client: Client,
+  importId: string
+): Promise<{
   counts: Counts;
   fingerprint: string;
 }> => {
   const [countsResult, fingerprintResult] = await Promise.all([
-    client.query<Counts>(`
+    client.query<Counts>(
+      `
       WITH students AS (
         SELECT s.*, t.student_id AS existing_id,
           (
@@ -504,8 +614,11 @@ const compareLoad = async (client: Client, importId: string): Promise<{
               WHERE s.load_id = $1 AND s.period_id = e.period_id AND s.group_id = e.group_id
                 AND s.student_id = e.student_id)
             )::text AS unreported_active_enrollments
-    `, [importId]),
-    client.query<{ fingerprint: string }>(`
+    `,
+      [importId]
+    ),
+    client.query<{ fingerprint: string }>(
+      `
       SELECT md5(concat_ws('|',
         coalesce((SELECT string_agg(jsonb_build_array(s.student_id, to_jsonb(t),
           coalesce((SELECT jsonb_agg(to_jsonb(o) ORDER BY o.field_name) FROM cntxt.academic_overrides o
@@ -562,7 +675,9 @@ const compareLoad = async (client: Client, importId: string): Promise<{
             WHERE s.load_id = $1 AND s.period_id = p.period_id
           )), '')
       )) AS fingerprint
-    `, [importId])
+    `,
+      [importId]
+    )
   ]);
   const counts = countsResult.rows[0];
   const fingerprint = fingerprintResult.rows[0]?.fingerprint;
@@ -634,10 +749,13 @@ export const prepareAcademicImport = async (
   }
   const importId = randomUUID();
   await withClient(env, async (client) => {
-    await client.query(`
+    await client.query(
+      `
       INSERT INTO cntxt.academic_loads (load_id, file_sha256, uploaded_by, status, progress_phase)
       VALUES ($1, $2, $3, 'parsing', 'receiving')
-    `, [importId, fileSha256, uploadedBy]);
+    `,
+      [importId, fileSha256, uploadedBy]
+    );
   });
   callbacks?.onCreated?.(importId);
 
@@ -655,10 +773,13 @@ export const prepareAcademicImport = async (
               throw new HttpError(413, "IMPORT_ROW_LIMIT", `El CSV supera el límite de ${MAX_IMPORT_ROWS} filas.`);
             }
             if (processedRows % 2_500 === 0) {
-              await lockClient.query(`
+              await lockClient.query(
+                `
                 UPDATE cntxt.academic_loads SET progress_phase = 'normalizing', progress_rows = $2
                 WHERE load_id = $1 AND status = 'parsing'
-              `, [importId, processedRows]);
+              `,
+                [importId, processedRows]
+              );
               callbacks?.onProgress?.("normalizing", processedRows);
             }
             yield record;
@@ -674,28 +795,41 @@ export const prepareAcademicImport = async (
           await rejectReferencedGroups(lockClient, importId, plan);
           await copyIssues(lockClient, importId, plan.issues);
           await lockClient.query("UPDATE cntxt.academic_loads SET period_id = $2 WHERE load_id = $1", [
-            importId, plan.periodId
+            importId,
+            plan.periodId
           ]);
           const { counts, fingerprint } = await compareLoad(lockClient, importId);
           const base = summaryBase(plan);
           const summary = summaryWithCounts(base, counts);
-          const issueCounts = await lockClient.query<{ warnings: string }>(`
+          const issueCounts = await lockClient.query<{ warnings: string }>(
+            `
             SELECT count(*) FILTER (WHERE severity = 'warning')::text AS warnings
             FROM cntxt.academic_load_issues WHERE load_id = $1
-          `, [importId]);
+          `,
+            [importId]
+          );
           summary.warningCount = Number(issueCounts.rows[0]?.warnings ?? 0);
-          await lockClient.query(`
+          await lockClient.query(
+            `
             UPDATE cntxt.academic_loads
             SET status = $2, period_id = $3, source_rows = $4, accepted_rows = $5,
               rejected_rows = $6, warning_count = $7, preview_fingerprint = $8,
               summary = $9::jsonb, progress_phase = 'complete', progress_rows = $4,
               failure_reason = NULL
             WHERE load_id = $1
-          `, [
-            importId, plan.acceptedRows > 0 ? "ready" : "invalid", plan.periodId, plan.sourceRows,
-            plan.acceptedRows, plan.rejectedRows, summary.warningCount, fingerprint,
-            JSON.stringify(summary)
-          ]);
+          `,
+            [
+              importId,
+              plan.acceptedRows > 0 ? "ready" : "invalid",
+              plan.periodId,
+              plan.sourceRows,
+              plan.acceptedRows,
+              plan.rejectedRows,
+              summary.warningCount,
+              fingerprint,
+              JSON.stringify(summary)
+            ]
+          );
           await lockClient.query("COMMIT");
         } catch (error) {
           await lockClient.query("ROLLBACK");
@@ -711,12 +845,15 @@ export const prepareAcademicImport = async (
   } catch (error) {
     const reason = error instanceof Error ? error.message : "El procesamiento de la carga falló.";
     await withClient(env, async (client) => {
-      await client.query(`
+      await client.query(
+        `
         UPDATE cntxt.academic_loads
         SET status = 'failed', progress_phase = 'failed', failure_reason = $2,
           source_rows = $3, progress_rows = $3
         WHERE load_id = $1
-      `, [importId, reason.slice(0, 500), plan?.sourceRows ?? processedRows]);
+      `,
+        [importId, reason.slice(0, 500), plan?.sourceRows ?? processedRows]
+      );
     });
     callbacks?.onProgress?.("failed", plan?.sourceRows ?? processedRows);
     return await getAcademicImport(env, importId);
@@ -737,64 +874,73 @@ export const listAcademicImports = async (env: BackendEnv, limit = 50, offset = 
   });
 };
 
-export const refreshAcademicImportPreview = async (
-  env: BackendEnv,
-  importId: string
-): Promise<AcademicLoadView> => withClient(env, async (client) => {
-  await client.query("SELECT pg_advisory_lock(hashtext($1))", [IMPORT_OPERATION_LOCK]);
-  try {
-    await client.query("BEGIN");
+export const refreshAcademicImportPreview = async (env: BackendEnv, importId: string): Promise<AcademicLoadView> =>
+  withClient(env, async (client) => {
+    await client.query("SELECT pg_advisory_lock(hashtext($1))", [IMPORT_OPERATION_LOCK]);
     try {
-      const load = await getLoadWithClient(client, importId, true);
-      if (load.status !== "ready") {
-        throw new HttpError(409, "IMPORT_NOT_READY", "Solo se puede actualizar la vista previa de una carga con filas aceptadas.");
-      }
-      const { counts, fingerprint } = await compareLoad(client, importId);
-      const summary = summaryWithCounts(load.summary as AcademicLoadSummary, counts);
-      await client.query(`
+      await client.query("BEGIN");
+      try {
+        const load = await getLoadWithClient(client, importId, true);
+        if (load.status !== "ready") {
+          throw new HttpError(
+            409,
+            "IMPORT_NOT_READY",
+            "Solo se puede actualizar la vista previa de una carga con filas aceptadas."
+          );
+        }
+        const { counts, fingerprint } = await compareLoad(client, importId);
+        const summary = summaryWithCounts(load.summary as AcademicLoadSummary, counts);
+        await client.query(
+          `
         UPDATE cntxt.academic_loads SET preview_fingerprint = $2, summary = $3::jsonb
         WHERE load_id = $1
-      `, [importId, fingerprint, JSON.stringify(summary)]);
-      const updated = await getLoadWithClient(client, importId);
-      await client.query("COMMIT");
-      return viewFromRow(updated);
-    } catch (error) {
-      await client.query("ROLLBACK");
-      throw error;
-    }
-  } finally {
-    await client.query("SELECT pg_advisory_unlock(hashtext($1))", [IMPORT_OPERATION_LOCK]);
-  }
-});
-
-export const deleteAcademicImport = async (
-  env: BackendEnv,
-  importId: string,
-  actorUserId: string
-): Promise<void> => withClient(env, async (client) => {
-  await client.query("SELECT pg_advisory_lock(hashtext($1))", [IMPORT_OPERATION_LOCK]);
-  try {
-    await client.query("BEGIN");
-    try {
-      const load = await getLoadWithClient(client, importId, true);
-      if (load.status === "parsing" && Date.now() - new Date(load.uploaded_at).getTime() < 5 * 60_000) {
-        throw new HttpError(409, "IMPORT_IN_PROGRESS", "No se puede eliminar una carga que todavía se está procesando.");
+      `,
+          [importId, fingerprint, JSON.stringify(summary)]
+        );
+        const updated = await getLoadWithClient(client, importId);
+        await client.query("COMMIT");
+        return viewFromRow(updated);
+      } catch (error) {
+        await client.query("ROLLBACK");
+        throw error;
       }
-      await client.query("DELETE FROM cntxt.academic_loads WHERE load_id = $1", [importId]);
-      await client.query(`
+    } finally {
+      await client.query("SELECT pg_advisory_unlock(hashtext($1))", [IMPORT_OPERATION_LOCK]);
+    }
+  });
+
+export const deleteAcademicImport = async (env: BackendEnv, importId: string, actorUserId: string): Promise<void> =>
+  withClient(env, async (client) => {
+    await client.query("SELECT pg_advisory_lock(hashtext($1))", [IMPORT_OPERATION_LOCK]);
+    try {
+      await client.query("BEGIN");
+      try {
+        const load = await getLoadWithClient(client, importId, true);
+        if (load.status === "parsing" && Date.now() - new Date(load.uploaded_at).getTime() < 5 * 60_000) {
+          throw new HttpError(
+            409,
+            "IMPORT_IN_PROGRESS",
+            "No se puede eliminar una carga que todavía se está procesando."
+          );
+        }
+        await client.query("DELETE FROM cntxt.academic_loads WHERE load_id = $1", [importId]);
+        await client.query(
+          `
         INSERT INTO cntxt.academic_admin_audit
           (actor_user_id, action, entity_type, entity_key, field_name, old_value, new_value)
         VALUES ($1, 'delete', 'academic_load', $2::jsonb, 'load_id', $3, NULL)
-      `, [actorUserId, JSON.stringify({ loadId: importId }), importId]);
-      await client.query("COMMIT");
-    } catch (error) {
-      await client.query("ROLLBACK");
-      throw error;
+      `,
+          [actorUserId, JSON.stringify({ loadId: importId }), importId]
+        );
+        await client.query("COMMIT");
+      } catch (error) {
+        await client.query("ROLLBACK");
+        throw error;
+      }
+    } finally {
+      await client.query("SELECT pg_advisory_unlock(hashtext($1))", [IMPORT_OPERATION_LOCK]);
     }
-  } finally {
-    await client.query("SELECT pg_advisory_unlock(hashtext($1))", [IMPORT_OPERATION_LOCK]);
-  }
-});
+  });
 
 export const listAcademicImportRows = async (
   env: BackendEnv,
@@ -820,14 +966,17 @@ export const listAcademicImportRows = async (
         code: string;
         message: string;
         details: Record<string, unknown>;
-      }>(`
+      }>(
+        `
         SELECT count(*) OVER()::text AS total, issue_key, severity, scope, entity_type,
           entity_key, row_number, affected_rows, code, message, details
         FROM cntxt.academic_load_issues
         WHERE load_id = $1 AND severity = $2
         ORDER BY row_number NULLS FIRST, issue_key
         LIMIT $3 OFFSET $4
-      `, [importId, severity, limit, offset]);
+      `,
+        [importId, severity, limit, offset]
+      );
       return {
         total: Number(result.rows[0]?.total ?? 0),
         rows: result.rows.map((row) => ({
@@ -850,7 +999,8 @@ export const listAcademicImportRows = async (
       field: string;
       source_value: string;
       effective_value: string;
-    }>(`
+    }>(
+      `
       WITH differences AS (
         SELECT s.first_row_number AS row_number, 'student'::text AS entity_type,
           s.student_id AS entity_id, o.field_name AS field,
@@ -903,7 +1053,9 @@ export const listAcademicImportRows = async (
         field, source_value, effective_value
       FROM differences ORDER BY row_number, entity_type, entity_id, field
       LIMIT $2 OFFSET $3
-    `, [importId, limit, offset]);
+    `,
+      [importId, limit, offset]
+    );
     return {
       total: Number(result.rows[0]?.total ?? 0),
       rows: result.rows.map((row) => ({
@@ -918,7 +1070,11 @@ export const listAcademicImportRows = async (
   });
 };
 
-const applyLoad = async (client: Client, importId: string, actorUserId: string): Promise<{
+const applyLoad = async (
+  client: Client,
+  importId: string,
+  actorUserId: string
+): Promise<{
   written: { courses: number; teachers: number; groups: number; students: number; enrollments: number };
 }> => {
   const load = await getLoadWithClient(client, importId, true);
@@ -937,16 +1093,24 @@ const applyLoad = async (client: Client, importId: string, actorUserId: string):
   }
   const { counts, fingerprint } = await compareLoad(client, importId);
   if (!load.preview_fingerprint || load.preview_fingerprint !== fingerprint) {
-    throw new HttpError(409, "IMPORT_PREVIEW_STALE", "Los datos cambiaron desde la vista previa. Actualízala antes de confirmar.");
+    throw new HttpError(
+      409,
+      "IMPORT_PREVIEW_STALE",
+      "Los datos cambiaron desde la vista previa. Actualízala antes de confirmar."
+    );
   }
   const summary = summaryWithCounts(load.summary as AcademicLoadSummary, counts);
 
-  await client.query(`
+  await client.query(
+    `
     INSERT INTO cntxt.periods (period_id)
     SELECT DISTINCT period_id FROM cntxt.academic_load_groups WHERE load_id = $1
     ON CONFLICT DO NOTHING
-  `, [importId]);
-  const students = await client.query(`
+  `,
+    [importId]
+  );
+  const students = await client.query(
+    `
     INSERT INTO cntxt.students (
       student_id, student_code, student_first_name, student_last_name, student_email_institutional
     )
@@ -962,8 +1126,11 @@ const applyLoad = async (client: Client, importId: string, actorUserId: string):
       OR (NULLIF(EXCLUDED.student_first_name, '') IS NOT NULL AND cntxt.students.student_first_name IS DISTINCT FROM EXCLUDED.student_first_name)
       OR (NULLIF(EXCLUDED.student_last_name, '') IS NOT NULL AND cntxt.students.student_last_name IS DISTINCT FROM EXCLUDED.student_last_name)
       OR (NULLIF(EXCLUDED.student_email_institutional, '') IS NOT NULL AND cntxt.students.student_email_institutional IS DISTINCT FROM EXCLUDED.student_email_institutional)
-  `, [importId]);
-  const teachers = await client.query(`
+  `,
+    [importId]
+  );
+  const teachers = await client.query(
+    `
     INSERT INTO cntxt.teachers (
       teacher_id, teacher_email_institutional, teacher_first_name, teacher_last_name, active
     )
@@ -978,8 +1145,11 @@ const applyLoad = async (client: Client, importId: string, actorUserId: string):
       OR (NULLIF(EXCLUDED.teacher_first_name, '') IS NOT NULL AND cntxt.teachers.teacher_first_name IS DISTINCT FROM EXCLUDED.teacher_first_name)
       OR (NULLIF(EXCLUDED.teacher_last_name, '') IS NOT NULL AND cntxt.teachers.teacher_last_name IS DISTINCT FROM EXCLUDED.teacher_last_name)
       OR cntxt.teachers.active IS DISTINCT FROM true
-  `, [importId]);
-  const courses = await client.query(`
+  `,
+    [importId]
+  );
+  const courses = await client.query(
+    `
     INSERT INTO cntxt.courses (course_code, internal_code, course_name, course_alias, active)
     SELECT course_code, internal_code, course_name, course_alias, true
     FROM cntxt.academic_load_courses WHERE load_id = $1
@@ -992,14 +1162,20 @@ const applyLoad = async (client: Client, importId: string, actorUserId: string):
       OR (NULLIF(EXCLUDED.internal_code, '') IS NOT NULL AND cntxt.courses.internal_code IS DISTINCT FROM EXCLUDED.internal_code)
       OR (NULLIF(EXCLUDED.course_alias, '') IS NOT NULL AND cntxt.courses.course_alias IS DISTINCT FROM EXCLUDED.course_alias)
       OR cntxt.courses.active IS DISTINCT FROM true
-  `, [importId]);
-  await client.query(`
+  `,
+    [importId]
+  );
+  await client.query(
+    `
     INSERT INTO cntxt.course_aliases (course_code, program, department, course_alias)
     SELECT course_code, program, department, course_alias
     FROM cntxt.academic_load_course_aliases WHERE load_id = $1
     ON CONFLICT DO NOTHING
-  `, [importId]);
-  const groups = await client.query(`
+  `,
+    [importId]
+  );
+  const groups = await client.query(
+    `
     INSERT INTO cntxt.academic_groups (
       period_id, group_id, course_code, teacher_id, group_number,
       teacher_email_institutional_snapshot, teacher_first_name_snapshot,
@@ -1043,8 +1219,11 @@ const applyLoad = async (client: Client, importId: string, actorUserId: string):
       OR (NULLIF(EXCLUDED.teacher_first_name_snapshot, '') IS NOT NULL AND cntxt.academic_groups.teacher_first_name_snapshot IS DISTINCT FROM EXCLUDED.teacher_first_name_snapshot)
       OR (NULLIF(EXCLUDED.teacher_last_name_snapshot, '') IS NOT NULL AND cntxt.academic_groups.teacher_last_name_snapshot IS DISTINCT FROM EXCLUDED.teacher_last_name_snapshot)
       OR cntxt.academic_groups.active IS DISTINCT FROM true
-  `, [importId]);
-  const enrollments = await client.query(`
+  `,
+    [importId]
+  );
+  const enrollments = await client.query(
+    `
     INSERT INTO cntxt.enrollments (period_id, group_id, student_id, course_status, active)
     SELECT period_id, group_id, student_id, course_status, course_status = 'matriculada'
     FROM cntxt.academic_load_enrollments WHERE load_id = $1
@@ -1052,18 +1231,26 @@ const applyLoad = async (client: Client, importId: string, actorUserId: string):
       course_status = EXCLUDED.course_status, active = EXCLUDED.active, updated_at = now()
     WHERE cntxt.enrollments.course_status IS DISTINCT FROM EXCLUDED.course_status
       OR cntxt.enrollments.active IS DISTINCT FROM EXCLUDED.active
-  `, [importId]);
-  await client.query(`
+  `,
+    [importId]
+  );
+  await client.query(
+    `
     INSERT INTO cntxt.academic_admin_audit
       (actor_user_id, action, entity_type, entity_key, field_name, old_value, new_value)
     VALUES ($1, 'apply', 'academic_load', $2::jsonb, 'file_sha256', $3, $4)
-  `, [actorUserId, JSON.stringify({ loadId: importId, periods: summary.periods }), load.load_id, JSON.stringify(summary)]);
-  await client.query(`
+  `,
+    [actorUserId, JSON.stringify({ loadId: importId, periods: summary.periods }), load.load_id, JSON.stringify(summary)]
+  );
+  await client.query(
+    `
     UPDATE cntxt.academic_loads
     SET status = 'applied', applied_at = now(), expires_at = now() + interval '365 days',
       summary = $2::jsonb, progress_phase = 'complete'
     WHERE load_id = $1
-  `, [importId, JSON.stringify(summary)]);
+  `,
+    [importId, JSON.stringify(summary)]
+  );
   return {
     written: {
       courses: courses.rowCount ?? 0,
@@ -1082,20 +1269,21 @@ export const applyAcademicImport = async (
 ): Promise<{
   import: AcademicLoadView;
   written: { courses: number; teachers: number; groups: number; students: number; enrollments: number };
-}> => withClient(env, async (client) => {
-  await client.query("SELECT pg_advisory_lock(hashtext($1))", [IMPORT_OPERATION_LOCK]);
-  try {
-    await client.query("BEGIN ISOLATION LEVEL SERIALIZABLE");
+}> =>
+  withClient(env, async (client) => {
+    await client.query("SELECT pg_advisory_lock(hashtext($1))", [IMPORT_OPERATION_LOCK]);
     try {
-      const { written } = await applyLoad(client, importId, actorUserId);
-      const load = await getLoadWithClient(client, importId);
-      await client.query("COMMIT");
-      return { import: viewFromRow(load), written };
-    } catch (error) {
-      await client.query("ROLLBACK");
-      throw error;
+      await client.query("BEGIN ISOLATION LEVEL SERIALIZABLE");
+      try {
+        const { written } = await applyLoad(client, importId, actorUserId);
+        const load = await getLoadWithClient(client, importId);
+        await client.query("COMMIT");
+        return { import: viewFromRow(load), written };
+      } catch (error) {
+        await client.query("ROLLBACK");
+        throw error;
+      }
+    } finally {
+      await client.query("SELECT pg_advisory_unlock(hashtext($1))", [IMPORT_OPERATION_LOCK]);
     }
-  } finally {
-    await client.query("SELECT pg_advisory_unlock(hashtext($1))", [IMPORT_OPERATION_LOCK]);
-  }
-});
+  });

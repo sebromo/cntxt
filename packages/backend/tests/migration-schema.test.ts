@@ -2,28 +2,73 @@ import { readFile } from "node:fs/promises";
 import { describe, expect, it } from "vitest";
 
 const schemaSql = readFile(new URL("../src/db/migrations/001_initial.sql", import.meta.url), "utf8");
-const teacherEmailSql = readFile(new URL("../src/db/migrations/002_teacher_email_default.sql", import.meta.url), "utf8");
-const unassignedTeacherSql = readFile(new URL("../src/db/migrations/003_unassigned_teacher_groups.sql", import.meta.url), "utf8");
-const curriculumHierarchySql = readFile(new URL("../src/db/migrations/004_curriculum_hierarchy.sql", import.meta.url), "utf8");
-const explicitEntityColumnNamesSql = readFile(new URL("../src/db/migrations/005_explicit_entity_column_names.sql", import.meta.url), "utf8");
-const institutionalTeacherEmailSql = readFile(new URL("../src/db/migrations/006_institutional_teacher_email.sql", import.meta.url), "utf8");
+const teacherEmailSql = readFile(
+  new URL("../src/db/migrations/002_teacher_email_default.sql", import.meta.url),
+  "utf8"
+);
+const unassignedTeacherSql = readFile(
+  new URL("../src/db/migrations/003_unassigned_teacher_groups.sql", import.meta.url),
+  "utf8"
+);
+const curriculumHierarchySql = readFile(
+  new URL("../src/db/migrations/004_curriculum_hierarchy.sql", import.meta.url),
+  "utf8"
+);
+const explicitEntityColumnNamesSql = readFile(
+  new URL("../src/db/migrations/005_explicit_entity_column_names.sql", import.meta.url),
+  "utf8"
+);
+const institutionalTeacherEmailSql = readFile(
+  new URL("../src/db/migrations/006_institutional_teacher_email.sql", import.meta.url),
+  "utf8"
+);
 const projectDraftsSql = readFile(new URL("../src/db/migrations/007_project_drafts.sql", import.meta.url), "utf8");
 const academicImportsSql = readFile(new URL("../src/db/migrations/008_academic_imports.sql", import.meta.url), "utf8");
-const installationAuthSettingsSql = readFile(new URL("../src/db/migrations/009_installation_auth_settings.sql", import.meta.url), "utf8");
-const institutionalStudentEmailSql = readFile(new URL("../src/db/migrations/010_institutional_student_email.sql", import.meta.url), "utf8");
-const institutionalStudentEmailStagingSql = readFile(new URL("../src/db/migrations/011_institutional_student_email_staging.sql", import.meta.url), "utf8");
-const academicImportProgressSql = readFile(new URL("../src/db/migrations/012_academic_import_progress.sql", import.meta.url), "utf8");
-const academicLoadPipelineSql = readFile(new URL("../src/db/migrations/013_academic_load_pipeline.sql", import.meta.url), "utf8");
-const courseProgramAliasesSql = readFile(new URL("../src/db/migrations/014_course_program_aliases.sql", import.meta.url), "utf8");
+const installationAuthSettingsSql = readFile(
+  new URL("../src/db/migrations/009_installation_auth_settings.sql", import.meta.url),
+  "utf8"
+);
+const institutionalStudentEmailSql = readFile(
+  new URL("../src/db/migrations/010_institutional_student_email.sql", import.meta.url),
+  "utf8"
+);
+const institutionalStudentEmailStagingSql = readFile(
+  new URL("../src/db/migrations/011_institutional_student_email_staging.sql", import.meta.url),
+  "utf8"
+);
+const academicImportProgressSql = readFile(
+  new URL("../src/db/migrations/012_academic_import_progress.sql", import.meta.url),
+  "utf8"
+);
+const academicLoadPipelineSql = readFile(
+  new URL("../src/db/migrations/013_academic_load_pipeline.sql", import.meta.url),
+  "utf8"
+);
+const courseProgramAliasesSql = readFile(
+  new URL("../src/db/migrations/014_course_program_aliases.sql", import.meta.url),
+  "utf8"
+);
 
 describe("initial CNTXT PostgreSQL migration", () => {
   it("creates the relational entities in the isolated schema", async () => {
     const sql = await schemaSql;
     for (const table of [
-      "periods", "teachers", "courses", "academic_groups", "students",
-      "enrollments", "curricula", "curriculum_iras", "catalog_items",
-      "classroom_projects", "project_iras", "project_catalog_items",
-      "project_teams", "team_contexts", "team_integrations", "team_members"
+      "periods",
+      "teachers",
+      "courses",
+      "academic_groups",
+      "students",
+      "enrollments",
+      "curricula",
+      "curriculum_iras",
+      "catalog_items",
+      "classroom_projects",
+      "project_iras",
+      "project_catalog_items",
+      "project_teams",
+      "team_contexts",
+      "team_integrations",
+      "team_members"
     ]) {
       expect(sql).toContain(`CREATE TABLE cntxt.${table}`);
     }
@@ -35,7 +80,9 @@ describe("initial CNTXT PostgreSQL migration", () => {
     expect(sql).toContain("course_code text PRIMARY KEY");
     expect(sql).toContain("group_number text NOT NULL");
     expect(sql).toContain("REFERENCES cntxt.enrollments(period_id, group_id, student_id)");
-    expect(sql).toContain("REFERENCES cntxt.academic_groups(period_id, group_id, course_code, teacher_id, group_number)");
+    expect(sql).toContain(
+      "REFERENCES cntxt.academic_groups(period_id, group_id, course_code, teacher_id, group_number)"
+    );
     expect(sql).toContain("CHECK (team_number BETWEEN 1 AND 999)");
     expect(sql).toContain("version integer NOT NULL DEFAULT 1 CHECK (version > 0)");
     expect(sql).not.toMatch(/\b(DROP DATABASE|DROP SCHEMA|TRUNCATE)\b/i);
@@ -111,8 +158,12 @@ describe("initial CNTXT PostgreSQL migration", () => {
   it("adds import staging, explicit administration and local correction records additively", async () => {
     const sql = await academicImportsSql;
     for (const table of [
-      "admin_users", "teacher_auth_links", "academic_overrides", "academic_imports",
-      "academic_import_rows", "academic_admin_audit"
+      "admin_users",
+      "teacher_auth_links",
+      "academic_overrides",
+      "academic_imports",
+      "academic_import_rows",
+      "academic_admin_audit"
     ]) {
       expect(sql).toContain(`CREATE TABLE cntxt.${table}`);
     }
@@ -168,8 +219,12 @@ describe("initial CNTXT PostgreSQL migration", () => {
   it("adds normalized academic-load staging and preserves legacy history without personal data", async () => {
     const sql = await academicLoadPipelineSql;
     for (const table of [
-      "academic_loads", "academic_load_students", "academic_load_teachers",
-      "academic_load_courses", "academic_load_groups", "academic_load_enrollments",
+      "academic_loads",
+      "academic_load_students",
+      "academic_load_teachers",
+      "academic_load_courses",
+      "academic_load_groups",
+      "academic_load_enrollments",
       "academic_load_issues"
     ]) {
       expect(sql).toContain(`CREATE TABLE cntxt.${table}`);

@@ -4,17 +4,19 @@ import { Pool } from "pg";
 import { createAuth, isAllowedInstitutionalEmail, LOCAL_AUTH_DEFAULTS } from "./auth";
 
 const currentDirectory = process.cwd();
-loadDotEnv({ path: [
-  resolve(currentDirectory, "apps/api/.env"),
-  resolve(currentDirectory, ".env"),
-  resolve(currentDirectory, "../../.env")
-] });
+loadDotEnv({
+  path: [
+    resolve(currentDirectory, "apps/api/.env"),
+    resolve(currentDirectory, ".env"),
+    resolve(currentDirectory, "../../.env")
+  ]
+});
 
 const email = process.argv[2]?.trim().toLowerCase();
 const name = process.argv.slice(3).join(" ").trim();
 const password = process.env.AUTH_PROVISION_PASSWORD;
-const authSecret = process.env.BETTER_AUTH_SECRET
-  ?? (process.env.NODE_ENV === "development" ? LOCAL_AUTH_DEFAULTS.secret : undefined);
+const authSecret =
+  process.env.BETTER_AUTH_SECRET ?? (process.env.NODE_ENV === "development" ? LOCAL_AUTH_DEFAULTS.secret : undefined);
 if (!email || !name || !password || !authSecret) {
   throw new Error("Usage: AUTH_PROVISION_PASSWORD=<secret> npm run auth:provision -w @cntxt/api -- <email> <name>");
 }
@@ -38,10 +40,11 @@ try {
   }>(`SELECT auth_base_url, allowed_origins, allowed_domains, password_enabled
       FROM cntxt.installation_auth_settings WHERE singleton = true`);
   const savedSettings = settingsResult.rows[0];
-  const allowedDomain = savedSettings?.allowed_domains.join(",")
-    ?? process.env.GOOGLE_ALLOWED_DOMAINS
-    ?? process.env.GOOGLE_ALLOWED_DOMAIN
-    ?? "";
+  const allowedDomain =
+    savedSettings?.allowed_domains.join(",") ??
+    process.env.GOOGLE_ALLOWED_DOMAINS ??
+    process.env.GOOGLE_ALLOWED_DOMAIN ??
+    "";
   if (!allowedDomain || !isAllowedInstitutionalEmail(email, allowedDomain)) {
     throw new Error("Account email must use one of the configured domains.");
   }
@@ -52,7 +55,9 @@ try {
     mode: "password",
     baseURL: savedSettings?.auth_base_url ?? process.env.BETTER_AUTH_URL ?? LOCAL_AUTH_DEFAULTS.baseURL,
     secret: authSecret,
-    allowedOrigins: savedSettings?.allowed_origins ?? (process.env.ALLOWED_ORIGIN ?? "http://localhost:5173").split(",").map((value) => value.trim()),
+    allowedOrigins:
+      savedSettings?.allowed_origins ??
+      (process.env.ALLOWED_ORIGIN ?? "http://localhost:5173").split(",").map((value) => value.trim()),
     allowedDomain,
     allowPasswordSignUp: true
   });

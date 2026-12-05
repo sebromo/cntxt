@@ -160,15 +160,21 @@ const headers = {
   teacherEmail: "EmailInstitucionalDocente"
 } as const;
 
-const normalized = (record: InstitutionalCsvRecord, header: string): string =>
-  record[header]?.trim() ?? "";
+const normalized = (record: InstitutionalCsvRecord, header: string): string => record[header]?.trim() ?? "";
 
-const normalizedLabel = (value: string): string => value.trim().toLowerCase()
-  .normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/\s+/g, " ");
+const normalizedLabel = (value: string): string =>
+  value
+    .trim()
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/\s+/g, " ");
 
 const validEmail = (value: string): boolean => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value);
 
-const normalizeRow = (record: InstitutionalCsvRecord): {
+const normalizeRow = (
+  record: InstitutionalCsvRecord
+): {
   row: NormalizedRow;
   problems: RowProblem[];
 } => {
@@ -324,14 +330,17 @@ export const buildAcademicLoadPlan = async (
   const students = new Map<string, EntityBucket>();
   const teachers = new Map<string, EntityBucket>();
   const courses = new Map<string, EntityBucket>();
-  const courseAliases = new Map<string, {
-    courseCode: string;
-    program: string;
-    department: string;
-    courseAlias: string;
-    sourceRows: number;
-    firstRowNumber: number;
-  }>();
+  const courseAliases = new Map<
+    string,
+    {
+      courseCode: string;
+      program: string;
+      department: string;
+      courseAlias: string;
+      sourceRows: number;
+      firstRowNumber: number;
+    }
+  >();
   const groups = new Map<string, EntityBucket>();
   const enrollments = new Map<string, EntityBucket>();
   const invalidTeacherIds = new Set<string>();
@@ -353,17 +362,20 @@ export const buildAcademicLoadPlan = async (
     if (problems.length > 0) {
       rejectedRowNumbers.add(rowNumber);
       for (const problem of problems) {
-        addIssue({
-          severity: "error",
-          scope: "row",
-          entityType: "file",
-          entityKey: { rowNumber: String(rowNumber) },
-          rowNumber,
-          affectedRows: 1,
-          code: problem.code,
-          message: problem.message,
-          details: {}
-        }, `${rowNumber}:${problem.code}`);
+        addIssue(
+          {
+            severity: "error",
+            scope: "row",
+            entityType: "file",
+            entityKey: { rowNumber: String(rowNumber) },
+            rowNumber,
+            affectedRows: 1,
+            code: problem.code,
+            message: problem.message,
+            details: {}
+          },
+          `${rowNumber}:${problem.code}`
+        );
       }
       continue;
     }
@@ -372,17 +384,20 @@ export const buildAcademicLoadPlan = async (
     const studentKey = entityKey(row.studentId);
     const firstStudentOccurrence = !students.has(studentKey);
     if (firstStudentOccurrence && row.studentEmail && !validEmail(row.studentEmail)) {
-      addIssue({
-        severity: "warning",
-        scope: "row",
-        entityType: "student",
-        entityKey: { studentId: row.studentId },
-        rowNumber,
-        affectedRows: 1,
-        code: "STUDENT_EMAIL_INVALID",
-        message: "Se omite el correo institucional del estudiante porque no tiene un formato válido.",
-        details: {}
-      }, `${rowNumber}:student-email-invalid`);
+      addIssue(
+        {
+          severity: "warning",
+          scope: "row",
+          entityType: "student",
+          entityKey: { studentId: row.studentId },
+          rowNumber,
+          affectedRows: 1,
+          code: "STUDENT_EMAIL_INVALID",
+          message: "Se omite el correo institucional del estudiante porque no tiene un formato válido.",
+          details: {}
+        },
+        `${rowNumber}:student-email-invalid`
+      );
     }
     addFirstOccurrence(students, studentKey, { studentId: row.studentId }, rowNumber, {
       studentCode: row.studentCode,
@@ -397,17 +412,20 @@ export const buildAcademicLoadPlan = async (
         institutionalEmail: row.teacherEmail
       });
     } else if (row.teacherEmail) {
-      addIssue({
-        severity: "warning",
-        scope: "row",
-        entityType: "teacher",
-        entityKey: { rowNumber: String(rowNumber) },
-        rowNumber,
-        affectedRows: 1,
-        code: "TEACHER_EMAIL_WITHOUT_ID",
-        message: "Se ignora el correo docente porque no hay identificación docente.",
-        details: {}
-      }, `${rowNumber}:teacher-email-without-id`);
+      addIssue(
+        {
+          severity: "warning",
+          scope: "row",
+          entityType: "teacher",
+          entityKey: { rowNumber: String(rowNumber) },
+          rowNumber,
+          affectedRows: 1,
+          code: "TEACHER_EMAIL_WITHOUT_ID",
+          message: "Se ignora el correo docente porque no hay identificación docente.",
+          details: {}
+        },
+        `${rowNumber}:teacher-email-without-id`
+      );
     }
 
     const courseKey = entityKey(row.internalCode);
@@ -434,14 +452,21 @@ export const buildAcademicLoadPlan = async (
 
     const groupKey = entityKey(row.periodId, row.groupId);
     const groupIdentity = entityKey(row.internalCode, row.groupNumber);
-    addToBucket(groups, groupKey, { periodId: row.periodId, groupId: row.groupId }, rowNumber, {
-      courseCode: row.internalCode,
-      groupNumber: row.groupNumber,
-      shift: row.shift,
-      schedule: row.schedule,
-      teacherFirstName: row.teacherId ? "" : row.teacherFirstName,
-      teacherLastName: row.teacherId ? "" : row.teacherLastName
-    }, new Set(["shift", "schedule", "teacherFirstName", "teacherLastName"]));
+    addToBucket(
+      groups,
+      groupKey,
+      { periodId: row.periodId, groupId: row.groupId },
+      rowNumber,
+      {
+        courseCode: row.internalCode,
+        groupNumber: row.groupNumber,
+        shift: row.shift,
+        schedule: row.schedule,
+        teacherFirstName: row.teacherId ? "" : row.teacherFirstName,
+        teacherLastName: row.teacherId ? "" : row.teacherLastName
+      },
+      new Set(["shift", "schedule", "teacherFirstName", "teacherLastName"])
+    );
     const rowsForGroup = groupRowsByIdentity.get(groupIdentity) ?? [];
     rowsForGroup.push(rowNumber);
     groupRowsByIdentity.set(groupIdentity, rowsForGroup);
@@ -457,11 +482,17 @@ export const buildAcademicLoadPlan = async (
     }
 
     const enrollmentKey = entityKey(row.periodId, row.groupId, row.studentId);
-    addToBucket(enrollments, enrollmentKey, {
-      periodId: row.periodId,
-      groupId: row.groupId,
-      studentId: row.studentId
-    }, rowNumber, { courseStatus: row.courseStatus });
+    addToBucket(
+      enrollments,
+      enrollmentKey,
+      {
+        periodId: row.periodId,
+        groupId: row.groupId,
+        studentId: row.studentId
+      },
+      rowNumber,
+      { courseStatus: row.courseStatus }
+    );
   }
 
   for (const bucket of teachers.values()) {
@@ -469,17 +500,21 @@ export const buildAcademicLoadPlan = async (
     if (email && !validEmail(email)) {
       const teacherId = bucket.entityKey.teacherId ?? "";
       invalidTeacherIds.add(bucket.key);
-      addIssue({
-        severity: "warning",
-        scope: "entity",
-        entityType: "teacher",
-        entityKey: { teacherId },
-        rowNumber: bucket.rowNumbers[0] ?? null,
-        affectedRows: bucket.rowNumbers.length,
-        code: "TEACHER_EMAIL_INVALID",
-        message: "El docente no se importa ni se asigna porque su primer correo institucional no tiene un formato válido.",
-        details: { sampleRows: bucket.rowNumbers.slice(0, 5) }
-      }, `teacher-email-invalid:${bucket.key}`);
+      addIssue(
+        {
+          severity: "warning",
+          scope: "entity",
+          entityType: "teacher",
+          entityKey: { teacherId },
+          rowNumber: bucket.rowNumbers[0] ?? null,
+          affectedRows: bucket.rowNumbers.length,
+          code: "TEACHER_EMAIL_INVALID",
+          message:
+            "El docente no se importa ni se asigna porque su primer correo institucional no tiene un formato válido.",
+          details: { sampleRows: bucket.rowNumbers.slice(0, 5) }
+        },
+        `teacher-email-invalid:${bucket.key}`
+      );
     }
   }
 
@@ -495,17 +530,20 @@ export const buildAcademicLoadPlan = async (
   for (const [email, ids] of teacherIdsByEmail) {
     if (ids.size < 2) continue;
     const affected = [...ids].flatMap((id) => teachers.get(entityKey(id))?.rowNumbers ?? []);
-    addIssue({
-      severity: "warning",
-      scope: "entity",
-      entityType: "teacher",
-      entityKey: { institutionalEmail: email },
-      rowNumber: affected[0] ?? null,
-      affectedRows: affected.length,
-      code: "TEACHER_EMAIL_SHARED",
-      message: "El correo institucional se repite entre identificaciones docentes; se conservan ambas identidades.",
-      details: { sampleRows: affected.slice(0, 5), additionalRows: Math.max(0, affected.length - 5) }
-    }, `teacher-email:${email}`);
+    addIssue(
+      {
+        severity: "warning",
+        scope: "entity",
+        entityType: "teacher",
+        entityKey: { institutionalEmail: email },
+        rowNumber: affected[0] ?? null,
+        affectedRows: affected.length,
+        code: "TEACHER_EMAIL_SHARED",
+        message: "El correo institucional se repite entre identificaciones docentes; se conservan ambas identidades.",
+        details: { sampleRows: affected.slice(0, 5), additionalRows: Math.max(0, affected.length - 5) }
+      },
+      `teacher-email:${email}`
+    );
   }
 
   const teacherByGroup = new Map<string, string>();
@@ -515,75 +553,89 @@ export const buildAcademicLoadPlan = async (
       teacherByGroup.set(groupIdentity, validIds[0] ?? "");
     } else if (validIds.length > 1) {
       const affectedRows = groupRowsByIdentity.get(groupIdentity) ?? [];
-      const firstGroup = [...groups.values()].find((bucket) =>
-        entityKey(bucket.values.get("courseCode") ?? "", bucket.values.get("groupNumber") ?? "") === groupIdentity);
-      addIssue({
-        severity: "warning",
-        scope: "entity",
-        entityType: "group",
-        entityKey: {
-          courseCode: firstGroup?.values.get("courseCode") ?? "",
-          groupNumber: firstGroup?.values.get("groupNumber") ?? ""
+      const firstGroup = [...groups.values()].find(
+        (bucket) =>
+          entityKey(bucket.values.get("courseCode") ?? "", bucket.values.get("groupNumber") ?? "") === groupIdentity
+      );
+      addIssue(
+        {
+          severity: "warning",
+          scope: "entity",
+          entityType: "group",
+          entityKey: {
+            courseCode: firstGroup?.values.get("courseCode") ?? "",
+            groupNumber: firstGroup?.values.get("groupNumber") ?? ""
+          },
+          rowNumber: affectedRows[0] ?? null,
+          affectedRows: affectedRows.length,
+          code: "GROUP_TEACHER_CONFLICT",
+          message: "El grupo tiene varias identificaciones docentes válidas; se conserva sin docente asignado.",
+          details: {
+            teacherCount: validIds.length,
+            sampleRows: affectedRows.slice(0, 5),
+            additionalRows: Math.max(0, affectedRows.length - 5)
+          }
         },
-        rowNumber: affectedRows[0] ?? null,
-        affectedRows: affectedRows.length,
-        code: "GROUP_TEACHER_CONFLICT",
-        message: "El grupo tiene varias identificaciones docentes válidas; se conserva sin docente asignado.",
-        details: {
-          teacherCount: validIds.length,
-          sampleRows: affectedRows.slice(0, 5),
-          additionalRows: Math.max(0, affectedRows.length - 5)
-        }
-      }, `group-teachers:${groupIdentity}`);
+        `group-teachers:${groupIdentity}`
+      );
     }
   }
 
   for (const bucket of groups.values()) {
     if (bucket.warnings.size === 0) continue;
-    addIssue({
-      severity: "warning",
-      scope: "entity",
-      entityType: "group",
-      entityKey: bucket.entityKey,
-      rowNumber: bucket.rowNumbers[0] ?? null,
-      affectedRows: bucket.rowNumbers.length,
-      code: "GROUP_METADATA_VARIATION",
-      message: `Las filas informan datos complementarios distintos (${describeFields(bucket.warnings)}); se conserva el primer valor no vacío.`,
-      details: {
-        fields: [...bucket.warnings],
-        sampleRows: bucket.rowNumbers.slice(0, 5),
-        additionalRows: Math.max(0, bucket.rowNumbers.length - 5)
-      }
-    }, `group-metadata:${bucket.key}`);
+    addIssue(
+      {
+        severity: "warning",
+        scope: "entity",
+        entityType: "group",
+        entityKey: bucket.entityKey,
+        rowNumber: bucket.rowNumbers[0] ?? null,
+        affectedRows: bucket.rowNumbers.length,
+        code: "GROUP_METADATA_VARIATION",
+        message: `Las filas informan datos complementarios distintos (${describeFields(bucket.warnings)}); se conserva el primer valor no vacío.`,
+        details: {
+          fields: [...bucket.warnings],
+          sampleRows: bucket.rowNumbers.slice(0, 5),
+          additionalRows: Math.max(0, bucket.rowNumbers.length - 5)
+        }
+      },
+      `group-metadata:${bucket.key}`
+    );
   }
 
   for (const bucket of enrollments.values()) {
     if (bucket.conflicts.size > 0) {
       for (const rowNumber of bucket.rowNumbers) rejectedRowNumbers.add(rowNumber);
-      addIssue({
-        severity: "error",
-        scope: "entity",
-        entityType: "enrollment",
-        entityKey: bucket.entityKey,
-        rowNumber: bucket.rowNumbers[0] ?? null,
-        affectedRows: bucket.rowNumbers.length,
-        code: "ENROLLMENT_STATUS_CONFLICT",
-        message: "La misma matrícula del estudiante en el mismo grupo y período tiene estados distintos.",
-        details: { sampleRows: bucket.rowNumbers.slice(0, 5) }
-      }, `enrollment-status:${bucket.key}`);
+      addIssue(
+        {
+          severity: "error",
+          scope: "entity",
+          entityType: "enrollment",
+          entityKey: bucket.entityKey,
+          rowNumber: bucket.rowNumbers[0] ?? null,
+          affectedRows: bucket.rowNumbers.length,
+          code: "ENROLLMENT_STATUS_CONFLICT",
+          message: "La misma matrícula del estudiante en el mismo grupo y período tiene estados distintos.",
+          details: { sampleRows: bucket.rowNumbers.slice(0, 5) }
+        },
+        `enrollment-status:${bucket.key}`
+      );
     } else if (bucket.rowNumbers.length > 1) {
       duplicateRows += bucket.rowNumbers.length - 1;
-      addIssue({
-        severity: "warning",
-        scope: "entity",
-        entityType: "enrollment",
-        entityKey: bucket.entityKey,
-        rowNumber: bucket.rowNumbers[0] ?? null,
-        affectedRows: bucket.rowNumbers.length,
-        code: "DUPLICATE_ENROLLMENT_ROWS",
-        message: "La matrícula aparece repetida con el mismo estado; se procesa una sola vez.",
-        details: { duplicateRows: bucket.rowNumbers.length - 1, sampleRows: bucket.rowNumbers.slice(0, 5) }
-      }, `duplicate-enrollment:${bucket.key}`);
+      addIssue(
+        {
+          severity: "warning",
+          scope: "entity",
+          entityType: "enrollment",
+          entityKey: bucket.entityKey,
+          rowNumber: bucket.rowNumbers[0] ?? null,
+          affectedRows: bucket.rowNumbers.length,
+          code: "DUPLICATE_ENROLLMENT_ROWS",
+          message: "La matrícula aparece repetida con el mismo estado; se procesa una sola vez.",
+          details: { duplicateRows: bucket.rowNumbers.length - 1, sampleRows: bucket.rowNumbers.slice(0, 5) }
+        },
+        `duplicate-enrollment:${bucket.key}`
+      );
     }
   }
 
@@ -663,21 +715,24 @@ export const buildAcademicLoadPlan = async (
   };
 
   if (sourceRows === 0) {
-    addIssue({
-      severity: "error",
-      scope: "file",
-      entityType: "file",
-      entityKey: {},
-      rowNumber: null,
-      affectedRows: 0,
-      code: "CSV_EMPTY",
-      message: "El archivo no contiene filas académicas.",
-      details: {}
-    }, "empty-file");
+    addIssue(
+      {
+        severity: "error",
+        scope: "file",
+        entityType: "file",
+        entityKey: {},
+        rowNumber: null,
+        affectedRows: 0,
+        code: "CSV_EMPTY",
+        message: "El archivo no contiene filas académicas.",
+        details: {}
+      },
+      "empty-file"
+    );
   }
 
   return {
-    periodId: periodIds.length === 1 ? periodIds[0] ?? null : null,
+    periodId: periodIds.length === 1 ? (periodIds[0] ?? null) : null,
     periodIds,
     sourceRows,
     acceptedRows: Math.max(0, sourceRows - rejectedRowNumbers.size),

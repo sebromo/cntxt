@@ -3,20 +3,55 @@ import { parse as parseCsv } from "csv-parse";
 import { parse as parseCsvSync } from "csv-parse/sync";
 
 export const ACADEMIC_CSV_HEADERS = [
-  "Periodo", "CodigoEstudiante", "TipoDeIdentificacion", "Identificacion",
-  "ApellidosDeEstudiante", "NombresDeEstudiante", "Email", "EmailInstitucional",
-  "TelefonoEstudiante", "CelularEstudiante", "DireccionEstudiante", "EstadoDeEstudiante",
-  "Programa", "Convenio", "Departamento", "CodigoInterno", "Asignatura",
-  "AsignaturaSinonimo", "Grupo", "Jornada", "EstadoDeAsignatura", "Horario",
-  "IdentificacionDocente", "ApellidosDeDocente", "NombresDeDocente", "EmailDocente",
+  "Periodo",
+  "CodigoEstudiante",
+  "TipoDeIdentificacion",
+  "Identificacion",
+  "ApellidosDeEstudiante",
+  "NombresDeEstudiante",
+  "Email",
+  "EmailInstitucional",
+  "TelefonoEstudiante",
+  "CelularEstudiante",
+  "DireccionEstudiante",
+  "EstadoDeEstudiante",
+  "Programa",
+  "Convenio",
+  "Departamento",
+  "CodigoInterno",
+  "Asignatura",
+  "AsignaturaSinonimo",
+  "Grupo",
+  "Jornada",
+  "EstadoDeAsignatura",
+  "Horario",
+  "IdentificacionDocente",
+  "ApellidosDeDocente",
+  "NombresDeDocente",
+  "EmailDocente",
   "EmailInstitucionalDocente"
 ] as const;
 
 export const ACADEMIC_CSV_IMPORT_HEADERS = [
-  "Periodo", "CodigoEstudiante", "Identificacion", "ApellidosDeEstudiante", "NombresDeEstudiante",
-  "EmailInstitucional", "Programa", "Departamento", "CodigoInterno", "Asignatura", "AsignaturaSinonimo", "Grupo", "Jornada",
-  "EstadoDeAsignatura", "Horario", "IdentificacionDocente", "ApellidosDeDocente",
-  "NombresDeDocente", "EmailInstitucionalDocente"
+  "Periodo",
+  "CodigoEstudiante",
+  "Identificacion",
+  "ApellidosDeEstudiante",
+  "NombresDeEstudiante",
+  "EmailInstitucional",
+  "Programa",
+  "Departamento",
+  "CodigoInterno",
+  "Asignatura",
+  "AsignaturaSinonimo",
+  "Grupo",
+  "Jornada",
+  "EstadoDeAsignatura",
+  "Horario",
+  "IdentificacionDocente",
+  "ApellidosDeDocente",
+  "NombresDeDocente",
+  "EmailInstitucionalDocente"
 ] as const;
 
 export type AcademicCsvRow = Record<string, string>;
@@ -53,8 +88,10 @@ const detectDelimiter = (sample: string): string => {
         skip_empty_lines: true,
         to_line: 1
       }) as string[][];
-      return records[0]?.length === ACADEMIC_CSV_HEADERS.length &&
-        records[0].every((value, index) => value?.trim() === ACADEMIC_CSV_HEADERS[index]);
+      return (
+        records[0]?.length === ACADEMIC_CSV_HEADERS.length &&
+        records[0].every((value, index) => value?.trim() === ACADEMIC_CSV_HEADERS[index])
+      );
     } catch {
       return false;
     }
@@ -69,23 +106,27 @@ const detectDelimiter = (sample: string): string => {
 export async function* readAcademicCsv(path: string): AsyncGenerator<AcademicCsvRow> {
   const sample = await readHeaderSample(path);
   const delimiter = detectDelimiter(sample);
-  const parser = createReadStream(path).pipe(parseCsv({
-    bom: true,
-    columns: (headers) => {
-      if (headers.length !== ACADEMIC_CSV_HEADERS.length ||
-          headers.some((value, index) => value.trim() !== ACADEMIC_CSV_HEADERS[index])) {
-        throw new Error("El archivo cambió mientras se procesaba o sus encabezados no coinciden.");
-      }
-      return headers.map((header) => {
-        const name = header.trim();
-        return importHeaders.has(name) ? name : false;
-      });
-    },
-    delimiter,
-    max_record_size: MAX_RECORD_BYTES,
-    skip_empty_lines: true,
-    trim: true
-  }));
+  const parser = createReadStream(path).pipe(
+    parseCsv({
+      bom: true,
+      columns: (headers) => {
+        if (
+          headers.length !== ACADEMIC_CSV_HEADERS.length ||
+          headers.some((value, index) => value.trim() !== ACADEMIC_CSV_HEADERS[index])
+        ) {
+          throw new Error("El archivo cambió mientras se procesaba o sus encabezados no coinciden.");
+        }
+        return headers.map((header) => {
+          const name = header.trim();
+          return importHeaders.has(name) ? name : false;
+        });
+      },
+      delimiter,
+      max_record_size: MAX_RECORD_BYTES,
+      skip_empty_lines: true,
+      trim: true
+    })
+  );
 
   let rows = 0;
   try {
@@ -95,7 +136,7 @@ export async function* readAcademicCsv(path: string): AsyncGenerator<AcademicCsv
     }
   } catch (error) {
     const detail = error instanceof Error ? error.message : "Error de formato CSV.";
-    throw new Error(`No se pudo leer el CSV cerca de la fila ${rows + 2}: ${detail}`);
+    throw new Error(`No se pudo leer el CSV cerca de la fila ${rows + 2}: ${detail}`, { cause: error });
   }
   if (rows === 0) throw new Error("El CSV no contiene filas académicas.");
 }

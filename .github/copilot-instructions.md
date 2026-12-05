@@ -1,16 +1,88 @@
-# Repository Copilot Instructions
+# CNTXT Repository Copilot Instructions
 
-## Testing Ownership
+## 1. Instruction Hierarchy
 
-- Own routine testing end to end. Use the available terminal, browser, and workspace tools to run checks and inspect their results. Do not ask the user to run commands, open URLs, inspect logs, or verify outcomes as a substitute for testing.
-- Use `TESTING.md` as the canonical test procedure. Do not switch to another Compose project, port, database, or manual test route just because the documented route is inconvenient.
-- Every Docker acceptance test must use the deployed `cntxt-csv-test` Compose stack and the graphical browser UI. At the start of every run, use `bash scripts/docker-test-stack.sh up`; it closes any idle prior stack, builds the current workspace, recreates the containers, applies migrations, and ensures the fixture admin exists. At the end of every run, including failure or timeout, use `bash scripts/docker-test-stack.sh down`. This closes containers and networks but preserves the test database volume.
-- The stack script uses Docker access already granted to the agent, trying direct `docker` first and authorized non-interactive `sudo -n` second. Never start an interactive sudo prompt, ask the user for a password, or ask them to run repeated commands. Host access must be provisioned once through rootless Docker, docker-group membership, or authorized `sudo -n`. If none is available, state the exact permission blocker and do not substitute a different test route.
-- Database roles are created by the disposable Postgres initialization and migrations; the fixture admin is bootstrapped automatically by the stack script. Do not ask the user to provision or sign in manually; use the browser tools and local fixture credentials without printing them.
-- The disposable CSV environment is Compose project `cntxt-csv-test`, configured by `.env.docker-test`; its web URL is `http://localhost:18081` and its API health URL is `http://localhost:13001/health`. Never use the normal Compose stack or an institutional database for CSV acceptance tests.
-- Before recreating the test stack, confirm no API database operation is active. The stack script refuses to recreate during active API queries/transactions. The `up` path always rebuilds the latest source; never reuse a stale image. Never delete volumes belonging to other Compose projects.
-- For CSV acceptance, use `EstudiantesMatriculados-Hoja1.csv` and `EstudiantesMatriculados.csv` from the repository root. Sign in using the disposable admin configured by the test environment, upload both files through the admin UI, and inspect each preview. Do not apply either import unless the user explicitly requests it.
-- Enforce a 60-second acceptance limit per file. If a preview remains `parsing` at 60 seconds, record a timeout, do not start another upload, close the stack with the documented `down` action, and report the measured state. Do not keep waiting indefinitely. The next `up` marks imports interrupted by the previous test shutdown as failed.
-- Keep credentials and CSV row contents out of tool output and reports. Report only necessary metadata such as file name, source-row count, error count, preview status, and measured phase durations.
-- Do not claim a Docker or browser test passed based only on unit tests, a health response, or a successful image build. If an actual environment permission boundary prevents the documented test, state the exact blocker and distinguish completed checks from blocked checks; do not silently substitute another route.
-- Keep this file and the agent-owned workflow in `TESTING.md` consistent when either changes.
+- Read and follow the root `AGENTS.md`. It defines the architecture, engineering standards, security requirements, and data-preservation rules.
+- This file defines additional Copilot execution requirements.
+- `TESTING.md` is the canonical source for test selection, commands, test environments, and acceptance procedures.
+- The user's task prompt defines the requested objective and scope.
+- Do not assume the current workspace matches a remote branch, an earlier audit, or a previous architectural description. Inspect the actual repository and Git state.
+
+## 2. Efficient Engineering Workflow
+
+- Before substantial changes, inspect the relevant source files, package scripts, dependencies, existing tests, and Git state.
+- Understand the affected behavior before editing.
+- Divide large tasks into independently testable implementation milestones.
+- Batch related changes into coherent implementation units.
+- Do not run tests after every individual edit, line, punctuation change, or file modification.
+- Select tests using the matrix in `TESTING.md`.
+- Run the smallest relevant validation after a coherent implementation change.
+- Expand validation only when the changed behavior or its dependencies justify it.
+- After a localized correction, rerun the failed test or smallest affected test group first.
+- Do not repeat successful unrelated tests.
+- Run `npm run test:all` at completed implementation milestones and before final delivery of substantial work.
+- Do not redundantly execute typechecking, unit tests, and builds immediately after `npm run test:all` unless investigating a specific failure.
+- Documentation-only changes do not require application tests when executable behavior is unchanged.
+
+## 3. Testing and Reporting
+
+- Own routine testing end to end using the available terminal, browser, and workspace tools.
+- Do not ask the user to execute commands, inspect logs, open URLs, or verify results as a substitute for testing.
+- Follow `TESTING.md` for exact commands and environment requirements.
+- Do not invent test commands or substitute an easier test environment for a documented acceptance procedure.
+- Do not claim an opt-in integration test passed when it was skipped.
+- Do not run database integration suites concurrently against the same database unless isolation has been established.
+- Use only synthetic data and isolated test infrastructure.
+- Never use institutional or production databases for automated tests.
+- Before reporting completion, distinguish:
+  - Tests actually executed and passed.
+  - Tests executed and failed.
+  - Tests skipped.
+  - Tests blocked by unavailable infrastructure or external services.
+- Never claim a browser, Docker, database, or deployment test passed based only on unit tests, a health response, or a successful image build.
+
+## 4. Protected CSV Acceptance Environment
+
+The disposable CSV acceptance workflow is an established test contract.
+
+- Follow the exact procedure in `TESTING.md`.
+- Use only the `cntxt-csv-test` Compose project and `.env.docker-test`.
+- Use `bash scripts/docker-test-stack.sh up` to start each acceptance run.
+- Use the documented graphical browser workflow.
+- Use the repository's two documented CSV fixtures.
+- Inspect previews only. Never click **Confirmar aplicación**.
+- Enforce the documented 60-second limit per file.
+- Always execute `bash scripts/docker-test-stack.sh down` after each run, including failures and timeouts.
+- Preserve the test database volume unless an explicitly authorized reset is required.
+- Never use institutional or production databases.
+- Never print credentials, tokens, connection strings, or CSV personal data.
+- Do not run CSV acceptance for unrelated application changes.
+
+The stack script must use direct Docker access or authorized non-interactive `sudo -n`. Never initiate an interactive privilege prompt or ask the user for a password.
+
+If Docker access is unavailable, report the exact blocker. Do not substitute another Compose project, port, database, or test route.
+
+## 5. Test Infrastructure Changes
+
+If implementation changes affect Compose services, migration execution, database initialization, health checks, environment variables, or test startup behavior:
+
+- Update the relevant scripts and `TESTING.md`.
+- Preserve the isolation of all disposable test environments.
+- Preserve the CSV acceptance contract unless the user explicitly approves a change.
+- Ensure migrations complete successfully before dependent services and acceptance tests start.
+- Verify that cleanup cannot remove volumes belonging to other Compose projects.
+- Verify that no test environment can connect accidentally to institutional or production databases.
+
+Keep the test instructions, scripts, and actual implementation consistent.
+
+## 6. Git and Delivery
+
+- Preserve unrelated user changes in the working tree.
+- Never discard, reset, overwrite, or reformat unrelated modifications.
+- Do not commit secrets, credentials, local environment files, institutional data, generated test data, or build artifacts.
+- Review the final diff before committing.
+- Run the required final validation before declaring the task complete.
+- Commit related implementation milestones with meaningful messages when requested.
+- Push only to the branch and remote specified by the user.
+- Never force-push or rewrite shared Git history without explicit authorization.
+- Report the final branch, commit, push status, and validation results accurately.

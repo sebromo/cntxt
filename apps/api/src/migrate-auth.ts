@@ -26,10 +26,12 @@ try {
   const migrations = await getMigrations(auth.options);
   await migrations.runMigrations();
   await revokeMigrationLedgerAccess(pool, applicationRole);
-  console.info(JSON.stringify({
-    created: migrations.toBeCreated.map((item) => item.table),
-    updated: migrations.toBeAdded.map((item) => item.table)
-  }));
+  console.info(
+    JSON.stringify({
+      created: migrations.toBeCreated.map((item) => item.table),
+      updated: migrations.toBeAdded.map((item) => item.table)
+    })
+  );
 } catch (error) {
   console.error("Better Auth schema migration failed.", error);
   process.exitCode = 1;

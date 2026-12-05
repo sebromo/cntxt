@@ -35,16 +35,29 @@ export const isEmailInAllowedDomains = (
 };
 
 const isDraftTeam = (value: unknown): value is ProyectoPayload["listaProyectos"][number] => {
-  if (!isRecord(value) || !Number.isInteger(value.numeroProyecto) || typeof value.titulo !== "string" ||
-      typeof value.esPia !== "boolean" || !isStringArray(value.contexto) ||
-      !Array.isArray(value.integraciones) || !Array.isArray(value.estudiantes)) return false;
-  return value.integraciones.every((integration) =>
-    isRecord(integration) && typeof integration.idGrupo === "string" &&
-    typeof integration.nombreCurso === "string" && typeof integration.nombreDocente === "string" &&
-    typeof integration.apellidoDocente === "string"
-  ) && value.estudiantes.every((student) =>
-    isRecord(student) && typeof student.identificacion === "string" &&
-    Number.isInteger(student.equipoNumero)
+  if (
+    !isRecord(value) ||
+    !Number.isInteger(value.numeroProyecto) ||
+    typeof value.titulo !== "string" ||
+    typeof value.esPia !== "boolean" ||
+    !isStringArray(value.contexto) ||
+    !Array.isArray(value.integraciones) ||
+    !Array.isArray(value.estudiantes)
+  )
+    return false;
+  return (
+    value.integraciones.every(
+      (integration) =>
+        isRecord(integration) &&
+        typeof integration.idGrupo === "string" &&
+        typeof integration.nombreCurso === "string" &&
+        typeof integration.nombreDocente === "string" &&
+        typeof integration.apellidoDocente === "string"
+    ) &&
+    value.estudiantes.every(
+      (student) =>
+        isRecord(student) && typeof student.identificacion === "string" && Number.isInteger(student.equipoNumero)
+    )
   );
 };
 
@@ -90,12 +103,7 @@ export const normalizeProjectDraftPayload = (value: unknown, expectedGroupId: st
     : { ...payload, listaProyectos: payload.listaProyectos.map((team) => ({ ...team, estudiantes: [] })) };
 };
 
-const requireCatalogIds = (
-  values: string[],
-  allowed: { id: string }[],
-  label: string,
-  errors: string[]
-): void => {
+const requireCatalogIds = (values: string[], allowed: { id: string }[], label: string, errors: string[]): void => {
   if (values.length === 0) {
     errors.push(`Debe seleccionarse al menos una ${label}.`);
     return;
@@ -170,15 +178,20 @@ export const validateProjectPayload = (
     if (new Set(project.contexto.map(text)).size !== project.contexto.length) {
       errors.push(`El equipo ${project.numeroProyecto} tiene contextos repetidos.`);
     }
-    if (new Set(project.integraciones.map((integration) => text(integration.idGrupo))).size !== project.integraciones.length) {
+    if (
+      new Set(project.integraciones.map((integration) => text(integration.idGrupo))).size !==
+      project.integraciones.length
+    ) {
       errors.push(`El equipo ${project.numeroProyecto} tiene grupos de integración repetidos.`);
     }
     if (!project.estudiantes.length) errors.push(`El equipo ${project.numeroProyecto} debe tener estudiantes.`);
     for (const student of project.estudiantes) {
       const identificacion = text(student.identificacion);
       if (!identificacion) errors.push("Existe un estudiante sin identificación válida.");
-      if (!enrolledIds.has(identificacion)) errors.push(`El estudiante ${identificacion} no está matriculado en el grupo.`);
-      if (studentTeams.has(identificacion)) errors.push(`El estudiante ${identificacion} pertenece a más de un equipo.`);
+      if (!enrolledIds.has(identificacion))
+        errors.push(`El estudiante ${identificacion} no está matriculado en el grupo.`);
+      if (studentTeams.has(identificacion))
+        errors.push(`El estudiante ${identificacion} pertenece a más de un equipo.`);
       if (student.equipoNumero !== project.numeroProyecto) {
         errors.push(`El estudiante ${identificacion} no pertenece al equipo indicado.`);
       }

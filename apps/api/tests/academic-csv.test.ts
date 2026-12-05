@@ -9,9 +9,8 @@ let directory = "";
 const makeRow = (values: Partial<Record<(typeof ACADEMIC_CSV_HEADERS)[number], string>>): string[] =>
   ACADEMIC_CSV_HEADERS.map((header) => values[header] ?? "");
 
-const encode = (row: string[], delimiter: string): string => row.map((value) =>
-  /["\r\n,;]/.test(value) ? `"${value.replaceAll('"', '""')}"` : value
-).join(delimiter);
+const encode = (row: string[], delimiter: string): string =>
+  row.map((value) => (/["\r\n,;]/.test(value) ? `"${value.replaceAll('"', '""')}"` : value)).join(delimiter);
 
 const writeCsv = async (content: string): Promise<string> => {
   directory = await mkdtemp(join(tmpdir(), "cntxt-csv-test-"));
@@ -42,7 +41,9 @@ describe("institutional CSV parser", () => {
       Asignatura: "Diseño; análisis avanzado",
       Grupo: "001"
     });
-    const path = await writeCsv(`\uFEFF${encode([...ACADEMIC_CSV_HEADERS], delimiter)}\r\n${encode(row, delimiter)}\r\n`);
+    const path = await writeCsv(
+      `\uFEFF${encode([...ACADEMIC_CSV_HEADERS], delimiter)}\r\n${encode(row, delimiter)}\r\n`
+    );
     const records: Array<Record<string, string>> = [];
     for await (const record of readAcademicCsv(path)) records.push(record);
 

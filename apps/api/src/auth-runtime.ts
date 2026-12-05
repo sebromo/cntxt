@@ -15,7 +15,10 @@ export interface AuthRuntimeSnapshot {
 export class AuthRuntime {
   private active: AuthRuntimeSnapshot;
 
-  constructor(private readonly pool: Pool, initialConfig: AuthConfig) {
+  constructor(
+    private readonly pool: Pool,
+    initialConfig: AuthConfig
+  ) {
     this.active = this.createSnapshot(initialConfig, 1);
   }
 

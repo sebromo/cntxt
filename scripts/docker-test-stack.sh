@@ -146,7 +146,7 @@ verify_database_initialization() {
           RAISE EXCEPTION \$\$CNTXT application/migrator roles are missing or overprivileged\$\$;
         END IF;
         IF NOT has_database_privilege(\$\$${CNTXT_APP_USER}\$\$, current_database(), \$\$CONNECT\$\$)
-          OR NOT has_database_privilege(\$\$${CNTXT_APP_USER}\$\$, current_database(), \$\$TEMPORARY\$\$)
+          OR has_database_privilege(\$\$${CNTXT_APP_USER}\$\$, current_database(), \$\$TEMPORARY\$\$)
           OR has_database_privilege(\$\$${CNTXT_APP_USER}\$\$, current_database(), \$\$CREATE\$\$) THEN
           RAISE EXCEPTION \$\$CNTXT application database privileges are incorrect\$\$;
         END IF;
@@ -172,6 +172,12 @@ verify_database_initialization() {
           OR to_regclass(\$\$cntxt.academic_import_rows\$\$) IS NULL THEN
           RAISE EXCEPTION \$\$CNTXT academic import schema is missing\$\$;
         END IF;
+        IF NOT has_table_privilege(\$\$${CNTXT_APP_USER}\$\$, \$\$cntxt.periods\$\$, \$\$SELECT\$\$)
+          OR NOT has_table_privilege(\$\$${CNTXT_APP_USER}\$\$, \$\$cntxt.periods\$\$, \$\$INSERT\$\$)
+          OR NOT has_table_privilege(\$\$${CNTXT_APP_USER}\$\$, \$\$cntxt.periods\$\$, \$\$UPDATE\$\$)
+          OR NOT has_table_privilege(\$\$${CNTXT_APP_USER}\$\$, \$\$cntxt.periods\$\$, \$\$DELETE\$\$) THEN
+          RAISE EXCEPTION \$\$CNTXT runtime table DML privileges are incomplete\$\$;
+        END IF;
       END
       \$verify\$;"
 
@@ -183,19 +189,35 @@ verify_database_initialization() {
 
     PGPASSWORD="$CNTXT_APP_PASSWORD" psql -h 127.0.0.1 -U "$CNTXT_APP_USER" -d "$CNTXT_DB_NAME" -v ON_ERROR_STOP=1 -c "
       BEGIN;
-      CREATE TEMP TABLE cntxt_runtime_permission_probe (value integer);
-      INSERT INTO cntxt_runtime_permission_probe VALUES (1);
+      WITH probe AS (
+        INSERT INTO cntxt.periods (period_id)
+        VALUES ('CNTXT-PERMISSION-PROBE-' || txid_current())
+        RETURNING period_id
+      )
+      UPDATE cntxt.periods AS period
+      SET active = false
+      FROM probe
+      WHERE period.period_id = probe.period_id;
+      DELETE FROM cntxt.periods
+      WHERE period_id = 'CNTXT-PERMISSION-PROBE-' || txid_current();
       SELECT count(*) FROM cntxt.academic_loads;
-      SELECT count(*) FROM cntxt_runtime_permission_probe;
       ROLLBACK;"
-    echo "Database initialization verified for the application role."
+    echo "Runtime database permissions verified."
+  '
+}
+
+prepare_database_roles() {
+  "${compose[@]}" exec -T db sh -ec '
+    psql -U "$POSTGRES_USER" -d "$CNTXT_DB_NAME" -v ON_ERROR_STOP=1 -f /opt/cntxt/prepare-existing.sql >/dev/null
   '
 }
 
 start_stack() {
   "${compose[@]}" config --quiet
   "${compose[@]}" build
-  "${compose[@]}" up --detach --force-recreate --wait db api
+  "${compose[@]}" up --detach --force-recreate --wait db
+  prepare_database_roles
+  "${compose[@]}" up --detach --force-recreate --wait api
   verify_database_initialization
   mark_interrupted_imports
   ensure_test_admin

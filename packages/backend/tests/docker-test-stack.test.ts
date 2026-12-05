@@ -2,54 +2,47 @@ import { spawnSync } from "node:child_process";
 import { readFile } from "node:fs/promises";
 import { describe, expect, it } from "vitest";
 
-const rolesSql = readFile(
-  new URL("../../../docker/postgres/init/10-cntxt-roles.sql", import.meta.url),
-  "utf8"
-);
-const stackScript = readFile(
-  new URL("../../../scripts/docker-test-stack.sh", import.meta.url),
-  "utf8"
-);
-const guardLibrary = new URL(
-  "../../../scripts/docker-test-stack-guards.sh",
-  import.meta.url
-).pathname;
+const rolesSql = readFile(new URL("../../../docker/postgres/init/10-cntxt-roles.sql", import.meta.url), "utf8");
+const stackScript = readFile(new URL("../../../scripts/docker-test-stack.sh", import.meta.url), "utf8");
+const guardLibrary = new URL("../../../scripts/docker-test-stack-guards.sh", import.meta.url).pathname;
 
-const importReason = (lockBusy: string, legacyActive: string) => spawnSync(
-  "bash",
-  [
-    "-c",
-    'source "$1"; active_import_reason "$2" "$3"',
-    "test",
-    guardLibrary,
-    lockBusy,
-    legacyActive
-  ],
-  { encoding: "utf8" }
-);
+const importReason = (lockBusy: string, legacyActive: string) =>
+  spawnSync(
+    "bash",
+    ["-c", 'source "$1"; active_import_reason "$2" "$3"', "test", guardLibrary, lockBusy, legacyActive],
+    { encoding: "utf8" }
+  );
 
 describe("Docker test PostgreSQL permissions", () => {
-  it("grants CONNECT and TEMPORARY to the app role without granting CREATE", async () => {
+  it("grants CONNECT but denies TEMPORARY and CREATE to the app role", async () => {
     const sql = await rolesSql;
 
-    expect(sql).toContain(
-      'GRANT CONNECT ON DATABASE :"cntxt_database" TO :"cntxt_migrator_user", :"cntxt_app_user";'
-    );
-    expect(sql).toContain(
-      'GRANT TEMPORARY ON DATABASE :"cntxt_database" TO :"cntxt_app_user";'
-    );
+    expect(sql).toContain('GRANT CONNECT ON DATABASE :"cntxt_database" TO :"cntxt_migrator_user", :"cntxt_app_user";');
+    expect(sql).toContain('REVOKE CONNECT, TEMPORARY ON DATABASE :"cntxt_database" FROM PUBLIC;');
+    expect(sql).not.toMatch(/GRANT\s+TEMPORARY\b/i);
     expect(sql).not.toMatch(/GRANT\s+CREATE\b[^;]*cntxt_app_user/i);
   });
 
-  it("keeps the runtime permission check for TEMPORARY and rejects CREATE", async () => {
+  it("rejects TEMPORARY and CREATE privileges on the runtime role", async () => {
     const script = await stackScript;
 
     expect(script).toContain(
-      'has_database_privilege(\\$\\$${CNTXT_APP_USER}\\$\\$, current_database(), \\$\\$TEMPORARY\\$\\$)'
+      "OR has_database_privilege(\\$\\$${CNTXT_APP_USER}\\$\\$, current_database(), \\$\\$TEMPORARY\\$\\$)"
     );
     expect(script).toContain(
-      'has_database_privilege(\\$\\$${CNTXT_APP_USER}\\$\\$, current_database(), \\$\\$CREATE\\$\\$)'
+      "has_database_privilege(\\$\\$${CNTXT_APP_USER}\\$\\$, current_database(), \\$\\$CREATE\\$\\$)"
     );
+    expect(script).not.toContain("CREATE TEMP TABLE cntxt_runtime_permission_probe");
+    expect(script).toContain(
+      "has_table_privilege(\\$\\$${CNTXT_APP_USER}\\$\\$, \\$\\$cntxt.periods\\$\\$, \\$\\$INSERT\\$\\$)"
+    );
+  });
+
+  it("reconciles database grants on the preserved CSV-test volume before migrations", async () => {
+    const script = await stackScript;
+
+    expect(script).toContain("prepare_database_roles");
+    expect(script).toContain("/opt/cntxt/prepare-existing.sql");
   });
 
   it("requires the course-alias migration before accepting the test stack", async () => {
@@ -63,10 +56,8 @@ describe("Docker test PostgreSQL permissions", () => {
   it("pins reset to the repository Compose file and disposable CSV project", async () => {
     const script = await stackScript;
 
-    expect(script).toContain(
-      'compose=("${docker_command[@]}" compose --file "$root_dir/docker-compose.yml"'
-    );
-    expect(script).toContain('--project-name cntxt-csv-test');
+    expect(script).toContain('compose=("${docker_command[@]}" compose --file "$root_dir/docker-compose.yml"');
+    expect(script).toContain("--project-name cntxt-csv-test");
     expect(script).toContain('"${compose[@]}" down --timeout 60 --volumes --remove-orphans');
   });
 });

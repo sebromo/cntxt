@@ -1,7 +1,11 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { isAllowedGoogleIdentity, LOCAL_AUTH_DEFAULTS } from "../src/auth";
 import { loadConfig } from "../src/config";
-import { assertDedicatedDatabaseUrl, assertSameDatabaseDifferentRoles, isLoopbackPostgresUrl } from "../src/database-safety";
+import {
+  assertDedicatedDatabaseUrl,
+  assertSameDatabaseDifferentRoles,
+  isLoopbackPostgresUrl
+} from "../src/database-safety";
 
 afterEach(() => vi.unstubAllEnvs());
 
@@ -15,49 +19,89 @@ const stubPasswordEnvironment = (): void => {
   vi.stubEnv("GOOGLE_ALLOWED_DOMAIN", "example.test");
   vi.stubEnv("BETTER_AUTH_URL", "http://localhost:3000");
   vi.stubEnv("BETTER_AUTH_SECRET", "cntxt-local-auth-secret-with-more-than-32-characters");
-}
+};
 
 describe("Google identity policy", () => {
   it("allows verified addresses from the exact institutional domain", () => {
-    expect(isAllowedGoogleIdentity({
-      email: "Teacher@Example.test",
-      emailVerified: true
-    }, "example.test")).toBe(true);
+    expect(
+      isAllowedGoogleIdentity(
+        {
+          email: "Teacher@Example.test",
+          emailVerified: true
+        },
+        "example.test"
+      )
+    ).toBe(true);
   });
 
   it("rejects unverified addresses and domain lookalikes", () => {
-    expect(isAllowedGoogleIdentity({
-      email: "teacher@example.test",
-      emailVerified: false
-    }, "example.test")).toBe(false);
-    expect(isAllowedGoogleIdentity({
-      email: "teacher@sub.example.test",
-      emailVerified: true
-    }, "example.test")).toBe(false);
-    expect(isAllowedGoogleIdentity({
-      email: "teacher@example.test.attacker.example",
-      emailVerified: true
-    }, "example.test")).toBe(false);
+    expect(
+      isAllowedGoogleIdentity(
+        {
+          email: "teacher@example.test",
+          emailVerified: false
+        },
+        "example.test"
+      )
+    ).toBe(false);
+    expect(
+      isAllowedGoogleIdentity(
+        {
+          email: "teacher@sub.example.test",
+          emailVerified: true
+        },
+        "example.test"
+      )
+    ).toBe(false);
+    expect(
+      isAllowedGoogleIdentity(
+        {
+          email: "teacher@example.test.attacker.example",
+          emailVerified: true
+        },
+        "example.test"
+      )
+    ).toBe(false);
   });
 
   it("allows exact matches from multiple configured domains", () => {
     const allowedDomains = "example.test, partner.edu";
-    expect(isAllowedGoogleIdentity({
-      email: "teacher@example.test",
-      emailVerified: true
-    }, allowedDomains)).toBe(true);
-    expect(isAllowedGoogleIdentity({
-      email: "teacher@PARTNER.edu",
-      emailVerified: true
-    }, allowedDomains)).toBe(true);
-    expect(isAllowedGoogleIdentity({
-      email: "teacher@sub.example.edu",
-      emailVerified: true
-    }, allowedDomains)).toBe(false);
-    expect(isAllowedGoogleIdentity({
-      email: "teacher@example.edu.attacker.test",
-      emailVerified: true
-    }, allowedDomains)).toBe(false);
+    expect(
+      isAllowedGoogleIdentity(
+        {
+          email: "teacher@example.test",
+          emailVerified: true
+        },
+        allowedDomains
+      )
+    ).toBe(true);
+    expect(
+      isAllowedGoogleIdentity(
+        {
+          email: "teacher@PARTNER.edu",
+          emailVerified: true
+        },
+        allowedDomains
+      )
+    ).toBe(true);
+    expect(
+      isAllowedGoogleIdentity(
+        {
+          email: "teacher@sub.example.edu",
+          emailVerified: true
+        },
+        allowedDomains
+      )
+    ).toBe(false);
+    expect(
+      isAllowedGoogleIdentity(
+        {
+          email: "teacher@example.edu.attacker.test",
+          emailVerified: true
+        },
+        allowedDomains
+      )
+    ).toBe(false);
   });
 });
 
@@ -74,26 +118,32 @@ describe("authentication mode policy", () => {
   it("requires a separate test database", () => {
     expect(() => assertDedicatedDatabaseUrl("postgres://localhost/cntxt_test", "test")).not.toThrow();
     expect(() => assertDedicatedDatabaseUrl("postgres://localhost/cntxt", "test")).toThrow(/suffix/);
-    expect(() => assertDedicatedDatabaseUrl(
-      "postgres://localhost/cntxt_test",
-      "test",
-      ["postgres://other-user@localhost:5432/cntxt_test"]
-    )).toThrow(/separate/);
+    expect(() =>
+      assertDedicatedDatabaseUrl("postgres://localhost/cntxt_test", "test", [
+        "postgres://other-user@localhost:5432/cntxt_test"
+      ])
+    ).toThrow(/separate/);
   });
 
   it("requires separate migration and runtime roles on the same test database", () => {
-    expect(() => assertSameDatabaseDifferentRoles(
-      "postgres://migrator@localhost/cntxt_test",
-      "postgres://runtime@localhost:5432/cntxt_test"
-    )).not.toThrow();
-    expect(() => assertSameDatabaseDifferentRoles(
-      "postgres://migrator@localhost/cntxt_test",
-      "postgres://runtime@localhost/cntxt_other_test"
-    )).toThrow(/same isolated database/);
-    expect(() => assertSameDatabaseDifferentRoles(
-      "postgres://runtime@localhost/cntxt_test",
-      "postgres://runtime@localhost/cntxt_test"
-    )).toThrow(/different PostgreSQL roles/);
+    expect(() =>
+      assertSameDatabaseDifferentRoles(
+        "postgres://migrator@localhost/cntxt_test",
+        "postgres://runtime@localhost:5432/cntxt_test"
+      )
+    ).not.toThrow();
+    expect(() =>
+      assertSameDatabaseDifferentRoles(
+        "postgres://migrator@localhost/cntxt_test",
+        "postgres://runtime@localhost/cntxt_other_test"
+      )
+    ).toThrow(/same isolated database/);
+    expect(() =>
+      assertSameDatabaseDifferentRoles(
+        "postgres://runtime@localhost/cntxt_test",
+        "postgres://runtime@localhost/cntxt_test"
+      )
+    ).toThrow(/different PostgreSQL roles/);
   });
 
   it("loads password auth on the application database without Google credentials", () => {

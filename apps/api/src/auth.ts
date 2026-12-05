@@ -29,11 +29,7 @@ export const isAllowedInstitutionalEmail = (
   allowedDomain: string | readonly string[]
 ): boolean => isEmailInAllowedDomains(email, allowedDomain);
 
-export const createAuth = (
-  pool: Pool,
-  config: AuthConfig,
-  plugins: BetterAuthOptions["plugins"] = []
-) => {
+export const createAuth = (pool: Pool, config: AuthConfig, plugins: BetterAuthOptions["plugins"] = []) => {
   const secureCookies = new URL(config.baseURL).protocol === "https:";
   const trustedOrigins = [...new Set([new URL(config.baseURL).origin, ...config.allowedOrigins])];
   const googleEnabled = config.mode === "google" || config.mode === "both";
@@ -61,7 +57,8 @@ export const createAuth = (
     user: {
       validateUserInfo: ({ user, source }) => {
         const allowedEmail = isAllowedInstitutionalEmail(user.email, allowedDomains);
-        const verifiedGoogleEmail = source.oauth?.providerId !== "google" || isAllowedGoogleIdentity(user, allowedDomains);
+        const verifiedGoogleEmail =
+          source.oauth?.providerId !== "google" || isAllowedGoogleIdentity(user, allowedDomains);
         if (!allowedEmail || !verifiedGoogleEmail) {
           return {
             error: "email_not_allowed",
@@ -70,18 +67,20 @@ export const createAuth = (
         }
       }
     },
-    ...(googleEnabled ? {
-      socialProviders: {
-        google: {
-          clientId: config.googleClientId!,
-          clientSecret: config.googleClientSecret!,
-          hd: allowedDomains.length === 1 ? allowedDomains[0] : undefined,
-          prompt: "select_account",
-          requireEmailVerification: true,
-          disableIdTokenSignIn: true
+    ...(googleEnabled
+      ? {
+          socialProviders: {
+            google: {
+              clientId: config.googleClientId!,
+              clientSecret: config.googleClientSecret!,
+              hd: allowedDomains.length === 1 ? allowedDomains[0] : undefined,
+              prompt: "select_account",
+              requireEmailVerification: true,
+              disableIdTokenSignIn: true
+            }
+          }
         }
-      },
-    } : {}),
+      : {}),
     session: {
       expiresIn: 60 * 60 * 24 * 7,
       updateAge: 60 * 60 * 24
