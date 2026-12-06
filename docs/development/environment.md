@@ -4,6 +4,10 @@ The standard deployment settings are listed in the root `.env.example`.
 Keep `.env`, connection URLs, passwords, OAuth client secrets, and auth
 secrets out of Git and browser builds.
 
+CNTXT requires PostgreSQL 19 for development and deployment. The standard
+Compose service uses the official `postgres:19.0-alpine3.24` image with the
+PostgreSQL 19 data directory `/var/lib/postgresql/19/docker`.
+
 | Variable                                                           | Consumer                               | Purpose                                                                                                     |
 | ------------------------------------------------------------------ | -------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
 | `POSTGRES_DB`                                                      | Default Compose PostgreSQL service     | Database initialized on an empty data volume; use `cntxt`.                                                  |

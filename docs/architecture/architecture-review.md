@@ -27,7 +27,7 @@ Next.js or Drizzle stack.
 | `packages/backend/src/access-control.ts`                                 | Site roles, permission rules, authorization queries, identity-link operations, and role persistence                                                                                                                   |
 | `packages/backend/src/academic-loads/plan.ts` and `service.ts`           | Import planning/validation and the staged PostgreSQL import workflow, including persistence and transactional apply                                                                                                   |
 | `packages/backend/src/team-evaluation.ts`                                | Team eligibility, selection/submission/evaluation rules, authorization, and PostgreSQL operations                                                                                                                     |
-| `packages/backend/src/infrastructure/postgres/repositories/cntxt.ts`     | SQL-backed academic catalog, group, student, project, and draft operations. The class remains broad despite being placed under infrastructure                                                                         |
+| `packages/backend/src/infrastructure/postgres/repositories/cntxt.ts`     | SQL-backed academic catalog, group, and student operations; project and draft persistence now has a focused adapter                                                                                                   |
 | `packages/shared/src/domain.ts`                                          | Shared serializable DTOs and API data shapes                                                                                                                                                                          |
 | `packages/shared/src/validation.ts`                                      | Browser-safe institutional email-domain normalization and matching; project business validation was moved to backend domain                                                                                           |
 
@@ -73,12 +73,13 @@ Implemented behavior:
   normalization, project validation, permission checks, group conflicts,
   HTTP error mapping, and response behavior.
 
-The project PostgreSQL adapter currently delegates to the still-broad
-`CntxtRepository`. Thus this slice establishes the correct port and layer
-direction, and places SQL within infrastructure, but it does **not** complete
-the extraction of a focused project-only SQL repository. It also still uses
-shared DTO types as the project transport representation. These are explicit
-follow-up items, not claims of complete backend separation.
+`PostgresProjectRepository` now owns project and draft SQL operations directly:
+group authorization, transactional saves, advisory locks, validation queries,
+version conflicts, audit/bulk writes, and draft deletion. It shares only
+focused PostgreSQL query helpers for catalog and authorized-group lookup with
+the academic repository. `CntxtRepository` no longer contains project or
+draft persistence methods. The project transport still uses shared DTO types,
+and most other backend capabilities remain in the legacy structure.
 
 ## Preserved behavior and scope
 
@@ -165,7 +166,8 @@ tests.
      run the relevant browser workflows.
 
 7. **Repository and transport completion**
-   - Current: broad `CntxtRepository`, non-project operations in the Fetch
+   - Current: broad `CntxtRepository` for academic catalog/group/student
+     operations, non-project operations in the Fetch
      router, and mixed SQL/business logic in several backend services.
    - Target: cohesive academic, project, import, access-control,
      team/evaluation, and audit repositories; direct Express endpoints; remove

@@ -3,8 +3,8 @@
 CNTXT is a TypeScript modular monolith: one React/Vite web application, one
 Express/Node API, one PostgreSQL database, and npm workspaces for the API,
 backend, and browser-safe shared contracts. Better Auth provides sessions.
-Docker Compose supports both an owned PostgreSQL service and an external
-PostgreSQL connection. No queue, cache, ORM, or distributed services are
+Docker Compose supports both an owned PostgreSQL 19 service and an external
+PostgreSQL 19 connection. No queue, cache, ORM, or distributed services are
 required.
 
 ```text
@@ -40,10 +40,11 @@ from its shared-contract imports; it does not import server implementations.
   checks the actor's project permission, applies domain normalization, and
   coordinates reads and writes without HTTP or SQL.
 - `packages/backend/src/infrastructure/postgres/repositories/` contains the
-  PostgreSQL implementation boundary. `PostgresProjectRepository` implements
-  the project ports and currently delegates to `CntxtRepository`; that
-  repository has been relocated here but still owns multiple academic and
-  project persistence responsibilities and is a known extraction target.
+  PostgreSQL implementation boundary. `PostgresProjectRepository` owns
+  project/draft SQL, transactions, locks, academic validation, and version
+  handling. It shares focused catalog and authorized-group query helpers;
+  `CntxtRepository` remains responsible for academic catalog, curriculum,
+  group, and student operations.
 - The project/draft endpoints are Express routes in
   `apps/api/src/http/routes/projects.ts`. They authenticate through the
   existing Better Auth integration, invoke the application service, and map
@@ -64,11 +65,10 @@ The backend router continues to coordinate HTTP-shaped workflows for
 academic administration, access control, academic imports, evaluations, and
 results. These endpoints are not yet direct Express controllers.
 
-Project SQL still resides in the broad `CntxtRepository` implementation,
-although it is now inside the PostgreSQL infrastructure directory and behind
-the application-owned project port. Splitting academic records, projects,
-imports, access control, teams/evaluations, and audit persistence into
-cohesive repositories is subsequent work. `academic-admin.ts`,
+The broad `CntxtRepository` still handles academic catalog, curriculum,
+group, and student persistence. Splitting academic records, imports, access
+control, teams/evaluations, and audit persistence into cohesive repositories
+is subsequent work. `academic-admin.ts`,
 `access-control.ts`, `team-evaluation.ts`, and `academic-loads/` still mix
 business decisions and persistence to varying degrees.
 

@@ -131,6 +131,12 @@ verify_database_initialization() {
     psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -v ON_ERROR_STOP=1 -c "
       DO \$verify\$
       BEGIN
+        IF current_setting(\$\$server_version_num\$\$)::integer / 10000 <> 19 THEN
+          RAISE EXCEPTION \$\$CNTXT test database must use PostgreSQL 19\$\$;
+        END IF;
+        IF current_setting(\$\$data_directory\$\$) <> \$\$/var/lib/postgresql/19/docker\$\$ THEN
+          RAISE EXCEPTION \$\$PostgreSQL 19 data directory is not configured as expected\$\$;
+        END IF;
         IF current_database() <> \$\$cntxt\$\$ OR current_user <> \$\$cntxt\$\$ THEN
           RAISE EXCEPTION \$\$CNTXT database or database account is not cntxt\$\$;
         END IF;
@@ -142,8 +148,8 @@ verify_database_initialization() {
           OR NOT has_schema_privilege(current_user, \$\$cntxt\$\$, \$\$CREATE\$\$) THEN
           RAISE EXCEPTION \$\$CNTXT database account does not own its database and schema\$\$;
         END IF;
-        IF (SELECT count(*) FROM cntxt.schema_migrations) <> 15
-          OR (SELECT max(version) FROM cntxt.schema_migrations) <> 15 THEN
+        IF (SELECT count(*) FROM cntxt.schema_migrations) <> 16
+          OR (SELECT max(version) FROM cntxt.schema_migrations) <> 16 THEN
           RAISE EXCEPTION \$\$CNTXT migrations are incomplete\$\$;
         END IF;
         IF to_regclass(\$\$cntxt.academic_loads\$\$) IS NULL

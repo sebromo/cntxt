@@ -27,8 +27,14 @@ describe("Docker PostgreSQL configuration", () => {
     expect(databaseSettings).toMatch(/^POSTGRES_USER=cntxt$/m);
     expect(databaseSettings).toMatch(/^DATABASE_URL=postgresql:\/\/cntxt:.*@db:5432\/cntxt$/m);
     expect(env).not.toMatch(/MIGRATION_DATABASE_URL|CNTXT_DB_NAME|CNTXT_MIGRATOR_|CNTXT_APP_/);
+    expect(databaseService).toContain("image: cntxt-postgres:local");
+    const postgresDockerfile = await readFile(new URL("../../../Dockerfile.postgres", import.meta.url), "utf8");
+    expect(postgresDockerfile).toContain(
+      "postgres:19.0-alpine3.24@sha256:cac45fb483caee3668946088a1c0532db89d5285c28dbfeac889b4068296e06f"
+    );
     expect(databaseService).toContain("POSTGRES_INITDB_ARGS: --encoding=UTF8");
-    expect(databaseService).toContain("cntxt-postgres:/var/lib/postgresql/data");
+    expect(databaseService).toContain("PGDATA: /var/lib/postgresql/19/docker");
+    expect(databaseService).toContain("cntxt-postgres:/var/lib/postgresql");
     expect(databaseService).not.toContain("ports:");
     expect(compose).not.toMatch(/CNTXT_DB_NAME|CNTXT_MIGRATOR|CNTXT_APP_|MIGRATION_DATABASE_URL/);
   });
@@ -42,6 +48,10 @@ describe("Docker PostgreSQL configuration", () => {
     expect(compose).toContain("node apps/api/dist/migrate.js && node apps/api/dist/migrate-auth.js");
     expect(compose).toContain("condition: service_healthy");
     expect(script).toContain('psql -U "$POSTGRES_USER" -d "$POSTGRES_DB"');
+    expect(script).toContain("current_setting(\\$\\$server_version_num\\$\\$)::integer / 10000 <> 19");
+    expect(script).toContain(
+      "current_setting(\\$\\$data_directory\\$\\$) <> \\$\\$/var/lib/postgresql/19/docker\\$\\$"
+    );
     expect(script).toContain('if [[ "$runtime_user" != "cntxt" ]]');
     expect(script).toContain("VALUES (\\$\\$CNTXT-PERMISSION-PROBE-\\$\\$ || txid_current())");
     expect(script).toContain("WHERE period_id = \\$\\$CNTXT-PERMISSION-PROBE-\\$\\$ || txid_current();");
@@ -50,8 +60,8 @@ describe("Docker PostgreSQL configuration", () => {
   it("requires the course-alias migration before accepting the test stack", async () => {
     const script = await stackScript;
 
-    expect(script).toContain("count(*) FROM cntxt.schema_migrations) <> 15");
-    expect(script).toContain("max(version) FROM cntxt.schema_migrations) <> 15");
+    expect(script).toContain("count(*) FROM cntxt.schema_migrations) <> 16");
+    expect(script).toContain("max(version) FROM cntxt.schema_migrations) <> 16");
     expect(script).toContain("to_regclass(\\$\\$cntxt.course_aliases\\$\\$) IS NULL");
     expect(script).toContain("to_regclass(\\$\\$cntxt.team_evaluations\\$\\$) IS NULL");
   });

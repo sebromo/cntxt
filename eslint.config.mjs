@@ -90,6 +90,31 @@ export default tseslint.config(
     }
   },
   {
+    files: ["packages/backend/src/infrastructure/postgres/repositories/project-repository.ts"],
+    rules: {
+      "no-restricted-imports": [
+        "error",
+        {
+          paths: [
+            "express",
+            "react",
+            "react-dom",
+            {
+              name: "./cntxt",
+              message: "Project persistence must not delegate to the broad legacy repository."
+            }
+          ],
+          patterns: [
+            {
+              group: ["@cntxt/api/**", "@cntxt/web/**", "**/apps/api/**", "**/apps/web/**"],
+              message: "Infrastructure cannot depend on the API transport or frontend."
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
     files: ["apps/api/src/http/**/*.ts"],
     rules: {
       "no-restricted-imports": [

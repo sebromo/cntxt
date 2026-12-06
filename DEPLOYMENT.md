@@ -3,7 +3,13 @@
 CNTXT is a single-instance, self-hosted application. The default Docker
 deployment uses one PostgreSQL database (`cntxt`), one database account
 (`cntxt`), and one connection URL (`DATABASE_URL`) shared by the API and its
-one-shot migration service.
+one-shot migration service. PostgreSQL 19 is the required database major
+version. The self-contained Compose deployment builds a hardened image from
+the official `postgres:19.0-alpine3.24` image, pinned to
+`sha256:cac45fb483caee3668946088a1c0532db89d5285c28dbfeac889b4068296e06f`.
+The build pins available Alpine security-fixed package revisions and replaces
+the embedded Go-based `gosu` binary with Alpine's `su-exec` compatibility
+command; PostgreSQL itself, its entrypoint, and its data format are unchanged.
 
 ## Standard Docker installation
 
@@ -52,6 +58,14 @@ preserves uploaded site branding, and `cntxt-auth-secret` preserves the
 generated Better Auth signing/encryption secret. `docker compose down`
 preserves these volumes. Never use `docker compose down -v` unless you
 intentionally want to delete all three.
+
+The PostgreSQL 19 volume is mounted at `/var/lib/postgresql`; the image's
+`PGDATA` is `/var/lib/postgresql/19/docker`. This is the official image layout
+for PostgreSQL 18 and later. A new empty `cntxt-postgres` volume initializes a
+fresh PostgreSQL 19 cluster and database. The one-shot deployment migration
+service then applies CNTXT's existing application SQL migrations and Better
+Auth schema migrations using the configured `DATABASE_URL`. CNTXT has no
+legacy PostgreSQL 17 data migration or volume-compatibility workflow.
 
 On first API startup, CNTXT atomically generates a cryptographically random
 Better Auth secret in `cntxt-auth-secret`. API and bootstrap processes share
@@ -138,13 +152,15 @@ setting. Fresh installations do not need a separate encryption key.
 
 ## Externally managed PostgreSQL
 
-Use `docker-compose.external.yml` when PostgreSQL is managed separately. Set
-the same `DATABASE_URL` for the migration and API services. From inside the
-container, `localhost` refers to the container; use a hostname reachable from
-the Compose network (on Linux, `host.docker.internal` is mapped to the host
-gateway). The configured database account must own the CNTXT database/schema
-or have equivalent schema-creation and DDL privileges. Protect the database
-with a private network and firewall; never expose its port publicly.
+Use `docker-compose.external.yml` when PostgreSQL is managed separately.
+Externally managed PostgreSQL 19.x is required and supported; the server must
+be reachable from the Compose network. Set the same `DATABASE_URL` for the
+migration and API services. From inside the container, `localhost` refers to
+the container; use a hostname reachable from the Compose network (on Linux,
+`host.docker.internal` is mapped to the host gateway). The configured
+database account must own the CNTXT database/schema or have equivalent
+schema-creation and DDL privileges. Protect the database with a private
+network and firewall; never expose its port publicly.
 
 ```bash
 docker compose --file docker-compose.external.yml up --build -d
@@ -157,7 +173,7 @@ database. Ensure `DATABASE_URL` targets a database dedicated to CNTXT.
 
 ## Source development
 
-Install Node.js 26 and npm, set `DATABASE_URL` to a reachable PostgreSQL
+Install Node.js 26 and npm, set `DATABASE_URL` to a reachable PostgreSQL 19
 database (use `localhost` when Node runs on the host), and provide
 `BETTER_AUTH_SECRET` or configure `CNTXT_AUTH_SECRET_FILE` to persist one
 outside the database. Development uses a fixed local-only secret when neither

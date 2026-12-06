@@ -12,8 +12,11 @@ backup with the same controls as the database dump.
 
 ## Create a logical backup
 
-For the self-contained Compose deployment, write the dump outside the
-repository and restrict its permissions:
+PostgreSQL 19 is the supported database version. Use PostgreSQL 19-compatible
+`pg_dump` and `pg_restore` clients for backups and restores. For the
+self-contained Compose deployment, write the dump outside the repository and
+restrict its permissions; the commands below use the PostgreSQL 19 container's
+client tools:
 
 ```bash
 umask 077
@@ -23,16 +26,17 @@ docker compose exec -T db sh -ec \
   > "$HOME/secure-backups/cntxt-$(date +%Y%m%d-%H%M%S).dump"
 ```
 
-For external PostgreSQL, use the approved `pg_dump` client and credential
-mechanism against the dedicated CNTXT database. Keep credentials out of
-command history and logs. Verify that the dump exists and has a nonzero size,
-then transfer and encrypt it according to the operator's policy.
+For external PostgreSQL 19, use the approved PostgreSQL 19-compatible
+`pg_dump` client and credential mechanism against the dedicated CNTXT
+database. Keep credentials out of command history and logs. Verify that the
+dump exists and has a nonzero size, then transfer and encrypt it according to
+the operator's policy.
 
 ## Restore to a disposable database
 
-Never use an active database as a restore-verification target. The following
-example creates a separate `cntxt_restore_verify` database in the local
-Compose PostgreSQL service:
+Never use an active database as a restore-verification target. Use PostgreSQL
+19-compatible `pg_restore`; the following example creates a separate
+`cntxt_restore_verify` database in the local Compose PostgreSQL 19 service:
 
 ```bash
 docker compose exec -T db sh -ec \

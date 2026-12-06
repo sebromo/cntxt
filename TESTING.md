@@ -265,6 +265,19 @@ Passing these tests does not establish that a deployed Node API, PostgreSQL sche
 
 ## 5. PostgreSQL Integration Testing
 
+PostgreSQL 19 is the required baseline for development, CI, and deployment.
+The standard Compose service and CI PostgreSQL service build the same
+hardened image from the official `postgres:19.0-alpine3.24` image, pinned to
+its verified manifest digest. `Dockerfile.postgres` pins the available
+security-fixed Alpine package revisions and uses Alpine's `su-exec` for the
+official entrypoint's user-switch operation instead of its embedded Go
+`gosu` binary. CI scans this same derived image without changing the
+HIGH/CRITICAL threshold.
+PostgreSQL 19 stores its data below `/var/lib/postgresql/19/docker`; Compose
+mounts the named CNTXT volume at `/var/lib/postgresql`. Test the current code
+against a fresh PostgreSQL 19 database, not an earlier major-version data
+directory.
+
 The Node API and its migration commands use the same PostgreSQL `DATABASE_URL`.
 
 The database account owns the isolated test database and can create and alter its CNTXT schema.
@@ -285,6 +298,16 @@ Once both URLs are configured, run:
 ```bash
 npm run test:integration
 ```
+
+CI checks the server major version before running the migration and
+authentication/integration checks. Its isolated databases are initialized
+fresh on PostgreSQL 19; application SQL migrations and Better Auth schema
+setup are then exercised against that server. PostgreSQL 19 [release notes](https://www.postgresql.org/docs/19/release-19.html)
+change locale-aware character classification in full-text search and
+`pg_trgm`, and change `fuzzystrmatch` behavior. CNTXT currently installs or
+uses none of `pg_trgm`, `fuzzystrmatch`, or full-text search indexes or
+`tsvector` values, so those upgrade/reindex compatibility notes do not apply
+to its fresh database. No PostgreSQL 17-to-19 data migration is part of CNTXT.
 
 Do not point import integration tests at the development, staging, or production database.
 

@@ -8,6 +8,7 @@ const { withClient } = vi.hoisted(() => ({ withClient: vi.fn() }));
 vi.mock("../src/db/postgres", () => ({ withClient }));
 
 import { CntxtRepository } from "../src/infrastructure/postgres/repositories/cntxt";
+import { PostgresProjectRepository } from "../src/infrastructure/postgres/repositories/project-repository";
 
 const env = {
   PERIODO_MATRICULAS: "20262",
@@ -26,6 +27,7 @@ const groupRow = {
   email_docente_institucional: "ana@example.test"
 };
 const user = { email: "ana@example.test", subject: "google-sub-1" };
+const projectActor = { id: user.subject, email: user.email };
 
 describe("CNTXT PostgreSQL repository", () => {
   beforeEach(() => {
@@ -89,7 +91,7 @@ describe("CNTXT PostgreSQL repository", () => {
       listaProyectos: []
     };
 
-    const saved = await new CntxtRepository(env).saveDraft(payload, user);
+    const saved = await new PostgresProjectRepository(env).saveDraft(payload, projectActor);
 
     expect(saved).toMatchObject({ estado: "Borrador", version: 1, payload });
     expect(query).toHaveBeenCalledWith(expect.stringContaining("INSERT INTO cntxt.project_drafts"), expect.any(Array));
@@ -104,7 +106,7 @@ describe("CNTXT PostgreSQL repository", () => {
     );
     withClient.mockImplementation(async (_env, operation) => operation({ query } as unknown as Client));
 
-    const drafts = await new CntxtRepository(env).projectDraftsForUser(user);
+    const drafts = await new PostgresProjectRepository(env).projectDraftsForUser(projectActor);
 
     expect(query).toHaveBeenCalledWith(expect.stringContaining("matching_teachers"), ["ana@example.test", "20262"]);
     expect(query).toHaveBeenCalledWith(expect.stringContaining("ANY($3::text[])"), ["20262", "20262", ["DOCENTE-1"]]);
@@ -176,7 +178,7 @@ describe("CNTXT PostgreSQL repository", () => {
     });
     withClient.mockImplementation(async (_env, operation) => operation({ query } as unknown as Client));
 
-    const result = await new CntxtRepository(env).saveProject(payload, user);
+    const result = await new PostgresProjectRepository(env).saveProject(payload, projectActor);
 
     const deleteDraftIndex = query.mock.calls.findIndex(([sql]) => sql.includes("DELETE FROM cntxt.project_drafts"));
     const commitIndex = query.mock.calls.findIndex(([sql]) => sql === "COMMIT");

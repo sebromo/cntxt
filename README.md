@@ -11,7 +11,7 @@ CNTXT is built as a TypeScript monorepo:
 
 - **Web:** React, TypeScript, and Vite.
 - **API:** Node.js 26 LTS and Express with TypeScript, backed by `packages/backend`.
-- **Database:** One PostgreSQL database (`cntxt`) and account (`cntxt`); the API and one-shot migration service use the same `DATABASE_URL`.
+- **Database:** PostgreSQL 19; one database (`cntxt`) and account (`cntxt`); the API and one-shot migration service use the same `DATABASE_URL`.
 - **Authentication:** Better Auth supports institutional email/password, Google OAuth, or both on one account.
 - **Institutional data:** PostgreSQL is the operational source. Administrators stage and confirm institutional CSV imports.
 - **Shared package:** Common contracts and validation rules.
@@ -71,7 +71,7 @@ cp apps/web/.env.example apps/web/.env
 npm ci
 ```
 
-For source development, set `DATABASE_URL` to a reachable PostgreSQL database. The example uses Docker's `db` hostname; when running Node directly on the host, change it to `localhost` (or the address of the database). Development uses a local-only authentication secret unless `BETTER_AUTH_SECRET` is supplied. The web app discovers enabled login methods from the API at runtime; `VITE_AUTH_MODE` is no longer used. Apply the schemas explicitly using the same URL, then run both development servers:
+For source development, set `DATABASE_URL` to a reachable PostgreSQL 19 database. The example uses Docker's `db` hostname; when running Node directly on the host, change it to `localhost` (or the address of the database). Development uses a local-only authentication secret unless `BETTER_AUTH_SECRET` is supplied. The web app discovers enabled login methods from the API at runtime; `VITE_AUTH_MODE` is no longer used. Apply the schemas explicitly using the same URL, then run both development servers:
 
 ```bash
 npm run db:migrate -w @cntxt/api

@@ -2,6 +2,7 @@ import type { AuthUser } from "@cntxt/shared";
 import type { BackendEnv } from "./env";
 import { errorResponse, HttpError, json } from "./errors";
 import { CntxtRepository } from "./infrastructure/postgres/repositories/cntxt";
+import { PostgresProjectRepository } from "./infrastructure/postgres/repositories/project-repository";
 import { applyMigrations } from "./db/migrations";
 import {
   academicIdentityOptions,
@@ -134,6 +135,7 @@ const handleApi = async (request: Request, env: BackendEnv, trustedUser?: AuthUs
   if (!trustedUser) throw new HttpError(401, "AUTH_REQUIRED", "Se requiere autenticación.");
   const user = trustedUser;
   const repository = new CntxtRepository(env);
+  const projectRepository = new PostgresProjectRepository(env);
 
   const requirePermission = async (permission: SitePermission): Promise<void> => {
     if (!(await hasSitePermission(env, user.subject, permission))) {
@@ -355,7 +357,13 @@ const handleApi = async (request: Request, env: BackendEnv, trustedUser?: AuthUs
       throw new HttpError(400, "INVALID_TEAM", "El equipo no es válido.");
     }
     const access = await siteAccessForUser(env, user.subject);
-    if (!access.isAdmin) await repository.projectForGroup(groupId, user);
+    if (!access.isAdmin) {
+      await projectRepository.projectForGroup(groupId, {
+        id: user.subject,
+        email: user.email,
+        ...(user.name === undefined ? {} : { name: user.name })
+      });
+    }
     if (request.method === "GET" && teamNumber === undefined) {
       return json({ teams: await teacherTeamSubmissions(env, groupId) }, 200, origin);
     }

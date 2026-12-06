@@ -1,0 +1,29 @@
+FROM postgres:19.0-alpine3.24@sha256:cac45fb483caee3668946088a1c0532db89d5285c28dbfeac889b4068296e06f AS hardened
+
+RUN apk add --no-cache --upgrade \
+  busybox=1.37.0-r32 \
+  libcrypto3=3.5.10-r0 \
+  libssl3=3.5.10-r0 \
+  libxml2=2.13.9-r5 \
+  su-exec=0.3-r0 \
+  && rm /usr/local/bin/gosu \
+  && cp /sbin/su-exec /usr/local/bin/gosu
+
+FROM scratch
+COPY --from=hardened / /
+ENV PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \
+  GOSU_VERSION=1.20 \
+  LANG=en_US.utf8 \
+  PG_MAJOR=19 \
+  PG_VERSION=19.0 \
+  PG_SHA256=a89fd70efbad6a08c7dbed8d4872e3af30170d9e5ca9dc7906523be95b4e692d \
+  DOCKER_PG_LLVM_DEPS="llvm21-dev \t\tclang21" \
+  PGDATA=/var/lib/postgresql/19/docker
+LABEL org.opencontainers.image.base.name="postgres:19.0-alpine3.24" \
+  org.opencontainers.image.base.digest="sha256:cac45fb483caee3668946088a1c0532db89d5285c28dbfeac889b4068296e06f"
+VOLUME ["/var/lib/postgresql"]
+EXPOSE 5432
+WORKDIR /
+ENTRYPOINT ["docker-entrypoint.sh"]
+STOPSIGNAL SIGINT
+CMD ["postgres"]
