@@ -79,7 +79,7 @@ jobs:
       - name: Build web image
         run: docker build --file Dockerfile.web --tag cntxt-web:ci .
       - name: Scan API image
-        uses: aquasecurity/trivy-action@0.36.0
+        uses: aquasecurity/trivy-action@v0.36.0
         with:
           image-ref: cntxt-api:ci
           format: table
@@ -88,7 +88,7 @@ jobs:
           vuln-type: os,library
           severity: CRITICAL,HIGH
       - name: Scan web image
-        uses: aquasecurity/trivy-action@0.36.0
+        uses: aquasecurity/trivy-action@v0.36.0
         with:
           image-ref: cntxt-web:ci
           format: table
