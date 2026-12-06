@@ -3,14 +3,21 @@ import multer from "multer";
 import { createHash, randomUUID } from "node:crypto";
 import { mkdtempSync } from "node:fs";
 import { createReadStream } from "node:fs";
-import { rm } from "node:fs/promises";
+import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fromNodeHeaders, toNodeHandler } from "better-auth/node";
 import pinoHttp from "pino-http";
 import type { Logger } from "pino";
 import { normalizeEmailDomains, type AuthUser } from "@cntxt/shared";
-import { fetchApi, isAcademicAdmin, prepareAcademicImport, type BackendEnv } from "@cntxt/backend";
+import {
+  fetchApi,
+  hasSitePermission,
+  isAcademicAdmin,
+  prepareAcademicImport,
+  recordSiteBrandingChange,
+  type BackendEnv
+} from "@cntxt/backend";
 import { isAllowedGoogleIdentity, type createAuth } from "./auth";
 import type { AuthRuntimeSnapshot } from "./auth-runtime";
 import { readAcademicCsv } from "./academic-csv";
@@ -23,6 +30,43 @@ type AuthSnapshot = Pick<
   "auth" | "allowedOrigins" | "allowedDomains" | "passwordEnabled" | "googleEnabled"
 >;
 type AuthSource = AuthInstance | { snapshot: () => AuthSnapshot };
+
+interface BrandingMetadata {
+  fileName: string;
+  mimeType: "image/png" | "image/jpeg" | "image/webp";
+}
+
+const brandingDirectory = (): string => process.env.CNTXT_BRANDING_DIR ?? "/var/lib/cntxt/branding";
+const brandingMetadataPath = (): string => join(brandingDirectory(), "logo.json");
+
+const readBrandingMetadata = async (): Promise<BrandingMetadata | null> => {
+  try {
+    const raw = await readFile(brandingMetadataPath(), "utf8");
+    const value: unknown = JSON.parse(raw);
+    if (
+      typeof value !== "object" ||
+      value === null ||
+      !("fileName" in value) ||
+      !("mimeType" in value) ||
+      typeof value.fileName !== "string" ||
+      !/^logo-[a-f0-9-]+$/.test(value.fileName) ||
+      !["image/png", "image/jpeg", "image/webp"].includes(String(value.mimeType))
+    ) {
+      throw new Error("The persisted CNTXT logo metadata is invalid.");
+    }
+    return { fileName: value.fileName, mimeType: value.mimeType as BrandingMetadata["mimeType"] };
+  } catch (error) {
+    if (typeof error === "object" && error !== null && "code" in error && error.code === "ENOENT") return null;
+    throw error;
+  }
+};
+
+const imageMimeType = (file: Buffer): BrandingMetadata["mimeType"] | null => {
+  if (file.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))) return "image/png";
+  if (file.subarray(0, 3).equals(Buffer.from([0xff, 0xd8, 0xff]))) return "image/jpeg";
+  if (file.toString("ascii", 0, 4) === "RIFF" && file.toString("ascii", 8, 12) === "WEBP") return "image/webp";
+  return null;
+};
 
 const staticAuthSnapshot = (auth: AuthInstance, env: BackendEnv): AuthSnapshot => {
   const mode = process.env.AUTH_MODE ?? "password";
@@ -96,9 +140,11 @@ export const createApp = (env: BackendEnv, logger: Logger, auth?: AuthSource, oa
   });
   app.get("/api/auth/options", (request, response) => {
     const snapshot = snapshotFor(request);
+    const googleDomains = snapshot?.googleEnabled ? snapshot.allowedDomains : [];
     response.json({
       passwordEnabled: snapshot?.passwordEnabled ?? false,
-      googleEnabled: snapshot?.googleEnabled ?? false
+      googleEnabled: googleDomains.length > 0,
+      googleDomains
     });
   });
   app.all("/api/auth/*splat", (request, response, next) => {
@@ -139,10 +185,10 @@ export const createApp = (env: BackendEnv, logger: Logger, auth?: AuthSource, oa
         response.status(401).json({ error: { code: "AUTH_REQUIRED", message: "Se requiere una sesión verificada." } });
         return;
       }
-      if (!(await isAcademicAdmin(env, user.id))) {
+      if (!(await hasSitePermission(env, user.id, "academic.import"))) {
         response
           .status(403)
-          .json({ error: { code: "ADMIN_REQUIRED", message: "Se requiere autorización administrativa." } });
+          .json({ error: { code: "PERMISSION_REQUIRED", message: "No tienes permiso para importar datos." } });
         return;
       }
       if (request.method === "GET") {
@@ -161,6 +207,131 @@ export const createApp = (env: BackendEnv, logger: Logger, auth?: AuthSource, oa
   };
   app.get("/api/admin/auth-settings", handleAuthSettings);
   app.put("/api/admin/auth-settings", express.json({ limit: "16kb" }), handleAuthSettings);
+  app.get("/api/site/branding", (_request, response, next) => {
+    void readBrandingMetadata()
+      .then((metadata) => response.json({ logoUrl: metadata ? "/api/site/branding/logo" : null }))
+      .catch(next);
+  });
+  app.get("/api/site/branding/logo", (_request, response, next) => {
+    void (async () => {
+      const metadata = await readBrandingMetadata();
+      if (!metadata) {
+        response.status(404).json({ error: { code: "LOGO_NOT_FOUND", message: "No hay un logo configurado." } });
+        return;
+      }
+      const image = await readFile(join(brandingDirectory(), metadata.fileName));
+      response.setHeader("Content-Type", metadata.mimeType);
+      response.setHeader("X-Content-Type-Options", "nosniff");
+      response.setHeader("Cache-Control", "no-cache");
+      response.status(200).send(image);
+    })().catch(next);
+  });
+  const uploadLogo = multer({
+    storage: multer.memoryStorage(),
+    limits: { fileSize: 2 * 1024 * 1024, files: 1, fields: 0, parts: 1, fieldNameSize: 32 }
+  }).single("file");
+  const handleBrandingLogo = async (
+    request: Request,
+    response: Response,
+    next: (error?: unknown) => void,
+    remove = false
+  ): Promise<void> => {
+    const snapshot = snapshotFor(request);
+    const allowedOrigins =
+      snapshot?.allowedOrigins ??
+      env.ALLOWED_ORIGIN.split(",")
+        .map((value) => value.trim())
+        .filter(Boolean);
+    const origin = request.get("origin");
+    if (origin && !allowedOrigins.includes(origin)) {
+      response.status(403).json({ error: { code: "ORIGIN_NOT_ALLOWED", message: "El origen no está autorizado." } });
+      return;
+    }
+    if (!snapshot) {
+      response.status(401).json({ error: { code: "AUTH_REQUIRED", message: "Se requiere autenticación." } });
+      return;
+    }
+    try {
+      const session = await snapshot.auth.api.getSession({ headers: fromNodeHeaders(request.headers) });
+      const user = session?.user;
+      if (
+        !user ||
+        !isAllowedGoogleIdentity({ email: user.email, emailVerified: user.emailVerified }, snapshot.allowedDomains)
+      ) {
+        response.status(401).json({ error: { code: "AUTH_REQUIRED", message: "Se requiere una sesión verificada." } });
+        return;
+      }
+      if (!(await isAcademicAdmin(env, user.id))) {
+        response
+          .status(403)
+          .json({ error: { code: "ADMIN_REQUIRED", message: "Se requiere autorización administrativa." } });
+        return;
+      }
+      if (remove) {
+        const previous = await readBrandingMetadata();
+        if (previous) {
+          await Promise.all([
+            rm(join(brandingDirectory(), previous.fileName), { force: true }),
+            rm(brandingMetadataPath(), { force: true })
+          ]);
+          await recordSiteBrandingChange(env, user.id, "site_logo_removed", null);
+        }
+        response.json({ logoUrl: null });
+        return;
+      }
+      uploadLogo(request, response, (uploadError) => {
+        if (uploadError) {
+          const tooLarge = uploadError instanceof multer.MulterError && uploadError.code === "LIMIT_FILE_SIZE";
+          response.status(tooLarge ? 413 : 400).json({
+            error: {
+              code: tooLarge ? "UPLOAD_TOO_LARGE" : "INVALID_UPLOAD",
+              message: tooLarge ? "El logo no puede superar 2 MiB." : "No se pudo recibir el archivo de imagen."
+            }
+          });
+          return;
+        }
+        const file = request.file;
+        const mimeType = file ? imageMimeType(file.buffer) : null;
+        if (!file || !mimeType) {
+          response.status(422).json({
+            error: {
+              code: "INVALID_LOGO",
+              message: "El logo debe ser una imagen PNG, JPEG o WebP válida."
+            }
+          });
+          return;
+        }
+        void (async () => {
+          const previous = await readBrandingMetadata();
+          await mkdir(brandingDirectory(), { recursive: true, mode: 0o750 });
+          const fileName = `logo-${randomUUID()}`;
+          const metadataTemp = join(brandingDirectory(), `logo-${randomUUID()}.tmp`);
+          await writeFile(join(brandingDirectory(), fileName), file.buffer, { mode: 0o640 });
+          try {
+            await writeFile(metadataTemp, JSON.stringify({ fileName, mimeType }), { mode: 0o640 });
+            await rename(metadataTemp, brandingMetadataPath());
+          } catch (error) {
+            await Promise.all([
+              rm(join(brandingDirectory(), fileName), { force: true }),
+              rm(metadataTemp, { force: true })
+            ]);
+            throw error;
+          }
+          if (previous) await rm(join(brandingDirectory(), previous.fileName), { force: true });
+          await recordSiteBrandingChange(env, user.id, "site_logo_updated", { mimeType });
+          response.json({ logoUrl: "/api/site/branding/logo" });
+        })().catch(next);
+      });
+    } catch (error) {
+      next(error);
+    }
+  };
+  app.put("/api/admin/branding/logo", (request, response, next) => {
+    void handleBrandingLogo(request, response, next);
+  });
+  app.delete("/api/admin/branding/logo", (request, response, next) => {
+    void handleBrandingLogo(request, response, next, true);
+  });
   const uploadDirectories = new WeakMap<Request, string>();
   const uploadCsv = multer({
     storage: multer.diskStorage({

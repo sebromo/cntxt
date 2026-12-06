@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { isAllowedGoogleIdentity, LOCAL_AUTH_DEFAULTS } from "../src/auth";
+import { googleHostedDomainHint, isAllowedGoogleIdentity, LOCAL_AUTH_DEFAULTS } from "../src/auth";
 import { loadConfig } from "../src/config";
 import {
   assertDedicatedDatabaseUrl,
@@ -22,6 +22,13 @@ const stubPasswordEnvironment = (): void => {
 };
 
 describe("Google identity policy", () => {
+  it("uses hosted-domain hints for a single configured domain except consumer Gmail", () => {
+    expect(googleHostedDomainHint(["example.test"])).toBe("example.test");
+    expect(googleHostedDomainHint(["gmail.com"])).toBeUndefined();
+    expect(googleHostedDomainHint(["googlemail.com"])).toBeUndefined();
+    expect(googleHostedDomainHint(["gmail.com", "example.test"])).toBeUndefined();
+  });
+
   it("allows verified addresses from the exact institutional domain", () => {
     expect(
       isAllowedGoogleIdentity(

@@ -5,21 +5,26 @@ This document describes authentication and authorization for the Node API and id
 ## 1. Authentication
 
 - The Node frontend uses Better Auth sessions stored with users and accounts in PostgreSQL under the `cntxt` schema. An installation settings row controls password/Google login, canonical URL, frontend origins, and allowed email domains; new settings activate in-process without rebuilding the frontend or restarting the API.
-- Google sign-in requires a verified email whose domain exactly matches one of the configured domains. Google's `hd` parameter is only a hint; CNTXT enforces the allowlist server-side both during OAuth and on API sessions.
+- Google sign-in requires a verified email whose domain exactly matches one of the configured domains. The `hd` parameter can guide Google account selection, but CNTXT enforces the allowlist server-side during OAuth and on API sessions. Gmail consumer accounts do not use a hosted-domain hint.
 - Public password sign-up is disabled. The one-time `admin:bootstrap` CLI creates the first administrator without requiring an active teacher row. The `auth:provision` CLI remains available for active teachers; neither command creates teacher identity links.
 - The institutional email is verified contact metadata, not an authorization key. Administrators explicitly link a Better Auth user ID and provider subject to a teacher ID; email matching never auto-claims an academic identity.
+- Student identity is also linked explicitly by an administrator from a verified Better Auth account to a student record; matching email or identification text alone never grants access.
 - Google implicit sign-up is disabled. A verified institutional Google account may link to the pre-provisioned Better Auth user with the same email; a different or unverified email is rejected.
 - The frontend reads enabled login methods from `/api/auth/options`; `VITE_AUTH_MODE` is no longer the source of truth. The Google Client Secret is encrypted in PostgreSQL with `AUTH_SETTINGS_ENCRYPTION_KEY`, never returned by the settings API, and never included in the frontend bundle.
+- The login page shows Google sign-in and its configured-domain selector only when the active auth runtime has Google credentials and at least one allowed domain. Password login remains available whenever enabled, independent of Google configuration. The selector sends `hd` as an account-selection hint for non-Gmail domains; the server still validates the verified email against the configured allowlist.
 - The API accepts Better Auth's HttpOnly, SameSite=Lax session cookie; cookies are Secure when `BETTER_AUTH_URL` uses HTTPS. The API rechecks the persisted user's verified email and domain before creating the trusted identity passed to the shared route handler.
 - The Node browser client does not store or send identity tokens. It uses the Better Auth session and sends cookies with API requests.
+- The site administrator role is backed by the existing `admin_users` allowlist and always retains full control. Administrators can assign the administrative and guest roles and configure the supported permissions for teacher, student, administrative, and guest roles.
 
 ## 2. Resource-Level Authorization
 
 - The application context must list only active groups assigned to the teacher explicitly linked to the authenticated Better Auth user ID or verified Google issuer/subject for the configured academic period.
 - Reading enrollment data or a project requires verification of the teacher–group assignment in PostgreSQL.
 - Saving a project must repeat the same authorization check within the database transaction.
-- Integration-course searches must return only the fields required to identify groups and teachers.
-- Curricula and integration-course searches are shared read-only resources for authenticated teachers in the current API. Group enrollment and project records remain teacher-scoped.
+- Integration-course searches and curricula require project-registration permission and return only the fields needed by that workflow.
+- Student team selection and submission access require an explicit student link plus an active enrollment in the project group. Evaluation access requires the evaluator to be assigned to that group, except for a site administrator.
+- Student results are limited to published evaluations for their selected teams. Teacher and administrative result access is permission-gated; publication freezes the team submission. Guest access is limited to administrator-assigned public summaries.
+- Logo upload/removal requires site-administrator access. The public logo endpoint serves only validated PNG, JPEG, or WebP content from the persistent branding volume.
 
 Authorization must be enforced server-side for every relevant endpoint. Hiding data or restricting navigation in the frontend is not sufficient.
 

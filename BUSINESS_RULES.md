@@ -6,9 +6,12 @@ This document describes business rules implemented by the backend and intended b
 
 - Node authenticates users through Better Auth sessions and enforces configured institutional email domains. When Google OAuth is enabled, the provider must return a verified institutional email.
 - A teacher account must be explicitly linked by an administrator to an academic teacher ID. The link uses a Better Auth user ID and verified provider identity; email equality alone never grants group access.
+- Student accounts are linked manually by a site administrator to an existing student identification. No email match automatically grants student access.
+- Administrators retain full site control. The administrator panel can assign administrative-data or guest roles and edit the supported permissions for teacher, student, administrative, and guest roles. Server routes enforce those permissions; navigation visibility is not an authorization boundary.
+- Administrative users may import and manage academic records and consult published results, but cannot administer site security. Guests see only assigned project summaries, without student identities, team submissions, or evaluations.
 - Groups and enrollments are retrieved for the configured academic period.
-- Every student or project read/write operation must verify that the linked teacher is assigned to the relevant group. Local teacher/group corrections affect effective authorization while persisted foreign keys retain imported identifiers.
-- A teacher without assigned groups receives `NO_GROUPS`. The application must not fall back to a general, unrestricted query.
+- Teacher reads and writes must verify that the linked teacher is assigned to the relevant group. Student reads and writes must verify an explicit student link, active enrollment, and current team membership as appropriate. Local teacher/group corrections affect effective authorization while persisted foreign keys retain imported identifiers.
+- A teacher without assigned groups receives an empty group list and cannot access group-scoped data. The application must not fall back to a general, unrestricted query.
 
 ## 2. Classroom Projects
 
@@ -22,6 +25,11 @@ This document describes business rules implemented by the backend and intended b
 - Every team must have a title.
 - Project types are `PA` and `PIA`. A `PIA` requires valid integrations with groups from the configured academic period.
 - Every assigned student must be enrolled in the relevant group and may belong to no more than one team within the project.
+- Student-selected team memberships are stored separately from the teacher's proposal and its versioned roster. An enrolled, explicitly linked student may select or change to an available team until an evaluation is published.
+- Each team has one shared final submission with a title (150 characters maximum), summary (3,000 maximum), and conclusions (2,000 maximum). Any current team member may update it until its evaluation is published.
+- Teachers evaluate teams in groups assigned to them. Four integer criteria (learning-outcome alignment, contextual relevance, feasibility, and evidence quality) use equal weight on a 0–5 scale. The displayed total is their arithmetic mean, from 0 to 5.
+- Saving an evaluation does not publish it. Explicit publication makes the result visible only to students linked to current team members, locks the team's submission and membership, and makes the evaluation immutable.
+- Guests may view only the assigned public project summary and team titles. Their response excludes student names, submissions, rubric scores, and observations.
 
 ### Persistence and concurrency
 
@@ -61,6 +69,7 @@ This document describes business rules implemented by the backend and intended b
 ## 4. Migration and Data Handling
 
 - Administrative record creation, local overrides, teacher identity links, import confirmation, and allowlist changes are auditable. Admin access is granted by verified Better Auth user ID, not email.
+- Site-role, role-permission, student-link, and guest-project changes are audited. The final site administrator cannot be removed.
 - Historical data provisioning is managed separately from this application's runtime and source-data flow.
 - The pre-import inspection reports counts and conflicts only. It must not expose personal data or write database records.
 
@@ -76,6 +85,6 @@ In particular, verify the following before relying on these guarantees:
 - **CSV import:** headers, row validation, preview, transactional apply, idempotence, stale-preview rejection, overrides, and absent-enrollment retention are covered by the isolated PostgreSQL integration suite.
 - **CSV import:** source headers, row validation, preview, transactional apply, idempotence, stale-preview rejection, overrides, and absent-enrollment retention are covered by the isolated PostgreSQL integration suite.
 - **Teacher assignment recovery:** synchronization correctly resolves institutional teacher identities and repopulates the corresponding teacher and group records.
-- **Migration state:** project-draft functionality and any associated schema changes are verified separately; the presence of rules here does not establish that those features are deployed.
+- **Student access and evaluation:** verify manual account linking, active enrollment, team selection, shared submission limits, assigned-teacher evaluation, publication visibility, immutability, and guest-summary privacy against the isolated PostgreSQL integration environment before deployment.
 
 See [DEPLOYMENT.md](DEPLOYMENT.md) for deployment and database operations, and [TESTING.md](TESTING.md) for automated, integration, and manual tests.

@@ -78,10 +78,13 @@ services:
       PERIODO_MATRICULAS: ${PERIODO_MATRICULAS:-20262}
       PERIODO_OPERATIVO: ${PERIODO_OPERATIVO:-20262}
       JSON_BODY_LIMIT: ${JSON_BODY_LIMIT:-1mb}
+      CNTXT_BRANDING_DIR: /var/lib/cntxt/branding
     ports:
       - "127.0.0.1:${PORT:-3000}:3000"
     expose:
       - "3000"
+    volumes:
+      - cntxt-branding:/var/lib/cntxt/branding
     depends_on:
       db:
         condition: service_healthy
@@ -120,3 +123,4 @@ services:
 
 volumes:
   cntxt-postgres:
+  cntxt-branding:

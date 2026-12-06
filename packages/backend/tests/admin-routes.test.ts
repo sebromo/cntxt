@@ -20,11 +20,36 @@ const adminMocks = vi.hoisted(() => ({
   applyAcademicImport: vi.fn()
 }));
 
+const accessMocks = vi.hoisted(() => ({
+  hasSitePermission: vi.fn(),
+  siteAccessForUser: vi.fn(),
+  siteAccessOptions: vi.fn(),
+  siteRoleSettings: vi.fn(),
+  updateSiteRolePermissions: vi.fn(),
+  updateSiteUserRole: vi.fn(),
+  linkStudentAuthIdentity: vi.fn(),
+  unlinkStudentAuthIdentity: vi.fn(),
+  updateGuestProjectAccess: vi.fn()
+}));
+
+const teamMocks = vi.hoisted(() => ({
+  guestProjectSummaries: vi.fn(),
+  publishedTeamResults: vi.fn(),
+  saveStudentTeamSubmission: vi.fn(),
+  saveTeacherTeamEvaluation: vi.fn(),
+  selectStudentTeam: vi.fn(),
+  studentTeamOptions: vi.fn(),
+  studentTeamSubmission: vi.fn(),
+  teacherTeamSubmissions: vi.fn()
+}));
+
 vi.mock("../src/db/migrations", () => ({ applyMigrations: vi.fn() }));
 vi.mock("../src/academic-admin", () => ({
   ...adminMocks,
   isAcademicEntity: (value: string) => ["teacher", "student", "course", "group", "enrollment"].includes(value)
 }));
+vi.mock("../src/access-control", () => accessMocks);
+vi.mock("../src/team-evaluation", () => teamMocks);
 vi.mock("../src/academic-loads/service", () => ({
   prepareAcademicImport: adminMocks.prepareAcademicImport,
   listAcademicImports: adminMocks.listAcademicImports,
@@ -53,15 +78,15 @@ describe("academic admin route authorization", () => {
   beforeEach(() => vi.clearAllMocks());
 
   it("rejects non-admin users before running admin operations", async () => {
-    adminMocks.isAcademicAdmin.mockResolvedValue(false);
+    accessMocks.hasSitePermission.mockResolvedValue(false);
     const response = await fetchApi(request("/api/admin/imports"), env, user);
     expect(response.status).toBe(403);
-    await expect(response.json()).resolves.toMatchObject({ error: { code: "ADMIN_REQUIRED" } });
+    await expect(response.json()).resolves.toMatchObject({ error: { code: "PERMISSION_REQUIRED" } });
     expect(adminMocks.listAcademicImports).not.toHaveBeenCalled();
   });
 
   it("allows an allowlisted user to list staged imports", async () => {
-    adminMocks.isAcademicAdmin.mockResolvedValue(true);
+    accessMocks.hasSitePermission.mockResolvedValue(true);
     adminMocks.listAcademicImports.mockResolvedValue([{ importId: "batch-1", status: "ready" }]);
     const response = await fetchApi(request("/api/admin/imports"), env, user);
     expect(response.status).toBe(200);
@@ -70,7 +95,7 @@ describe("academic admin route authorization", () => {
   });
 
   it("allows admins to request grouped warnings from an import preview", async () => {
-    adminMocks.isAcademicAdmin.mockResolvedValue(true);
+    accessMocks.hasSitePermission.mockResolvedValue(true);
     adminMocks.listAcademicImportRows.mockResolvedValue({ total: 1, rows: [{ code: "GROUP_SCHEDULE_VARIATION" }] });
     const response = await fetchApi(
       request("/api/admin/imports/123e4567-e89b-12d3-a456-426614174000/rows?kind=warnings"),
@@ -88,19 +113,19 @@ describe("academic admin route authorization", () => {
   });
 
   it("rejects import deletion for users without admin access", async () => {
-    adminMocks.isAcademicAdmin.mockResolvedValue(false);
+    accessMocks.hasSitePermission.mockResolvedValue(false);
     const response = await fetchApi(
       request("/api/admin/imports/123e4567-e89b-12d3-a456-426614174000", "DELETE"),
       env,
       user
     );
     expect(response.status).toBe(403);
-    await expect(response.json()).resolves.toMatchObject({ error: { code: "ADMIN_REQUIRED" } });
+    await expect(response.json()).resolves.toMatchObject({ error: { code: "PERMISSION_REQUIRED" } });
     expect(adminMocks.deleteAcademicImport).not.toHaveBeenCalled();
   });
 
   it("allows admins to delete one import and its staged history", async () => {
-    adminMocks.isAcademicAdmin.mockResolvedValue(true);
+    accessMocks.hasSitePermission.mockResolvedValue(true);
     adminMocks.deleteAcademicImport.mockResolvedValue(undefined);
     const response = await fetchApi(
       request("/api/admin/imports/123e4567-e89b-12d3-a456-426614174000", "DELETE"),
@@ -117,9 +142,45 @@ describe("academic admin route authorization", () => {
   });
 
   it("reports allowlist access without exposing other admin operations", async () => {
-    adminMocks.isAcademicAdmin.mockResolvedValue(true);
+    accessMocks.siteAccessForUser.mockResolvedValue({
+      isAdmin: true,
+      roles: ["administrator"],
+      permissions: ["academic.import"]
+    });
     const response = await fetchApi(request("/api/admin/access"), env, user);
     expect(response.status).toBe(200);
-    await expect(response.json()).resolves.toEqual({ isAdmin: true });
+    await expect(response.json()).resolves.toEqual({
+      isAdmin: true,
+      roles: ["administrator"],
+      permissions: ["academic.import"]
+    });
+  });
+
+  it("denies role management to non-administrators", async () => {
+    accessMocks.siteAccessForUser.mockResolvedValue({ isAdmin: false, roles: ["administrative"], permissions: [] });
+    const response = await fetchApi(request("/api/admin/roles"), env, user);
+    expect(response.status).toBe(403);
+    expect(accessMocks.siteRoleSettings).not.toHaveBeenCalled();
+  });
+
+  it("allows a student with team-selection permission to list available teams", async () => {
+    accessMocks.siteAccessForUser.mockResolvedValue({
+      isAdmin: false,
+      roles: ["student"],
+      permissions: ["team.choose"]
+    });
+    teamMocks.studentTeamOptions.mockResolvedValue([{ projectId: "project-1", teamNumber: 1 }]);
+    const response = await fetchApi(request("/api/student/teams"), env, user);
+    expect(response.status).toBe(200);
+    await expect(response.json()).resolves.toEqual([{ projectId: "project-1", teamNumber: 1 }]);
+    expect(teamMocks.studentTeamOptions).toHaveBeenCalledWith(env, user.subject);
+  });
+
+  it("denies student submission reads when the team-submission permission is absent", async () => {
+    accessMocks.siteAccessForUser.mockResolvedValue({ isAdmin: false, roles: ["student"], permissions: [] });
+    accessMocks.hasSitePermission.mockResolvedValue(false);
+    const response = await fetchApi(request("/api/student/submissions"), env, user);
+    expect(response.status).toBe(403);
+    expect(teamMocks.studentTeamSubmission).not.toHaveBeenCalled();
   });
 });

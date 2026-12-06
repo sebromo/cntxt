@@ -53,7 +53,7 @@ The disposable CSV acceptance workflow is an established test contract.
 - Inspect previews only. Never click **Confirmar aplicación**.
 - Enforce the documented 60-second limit per file.
 - Always execute `bash scripts/docker-test-stack.sh down` after each run, including failures and timeouts.
-- Preserve the test database volume unless an explicitly authorized reset is required.
+- Preserve the test database and branding volumes unless an explicitly authorized reset is required.
 - Never use institutional or production databases.
 - Never print credentials, tokens, connection strings, or CSV personal data.
 - Do not run CSV acceptance for unrelated application changes.

@@ -204,7 +204,7 @@ Do not substitute a direct API call, another port, another Compose project, or a
    bash scripts/docker-test-stack.sh down
    ```
 
-`down` removes only containers and networks; it preserves the `cntxt-csv-test` database volume. On the next `up`, any `parsing` imports left by the previous shutdown are marked failed as interrupted.
+`down` removes only containers and networks; it preserves the `cntxt-csv-test` database and branding volumes. On the next `up`, any `parsing` imports left by the previous shutdown are marked failed as interrupted.
 
 PostgreSQL roles are initialized automatically, the one-shot migration service must complete before the API server starts, and the admin is bootstrapped automatically if absent. No manual database/admin setup is part of a test run.
 
@@ -247,6 +247,9 @@ Automated E2E cleanup must be restricted to its own pinned test infrastructure. 
 Current automated tests use synthetic data. Coverage includes:
 
 - Shared validation rules and contracts.
+- Role-capability resolution, administrator-only role configuration, and denied student/team access without the required permission.
+- Additive schema constraints for manual student links, team membership, submission length limits, rubric bounds, and publication state.
+- Team-submission length validation, required evaluation scores before publication, and rejection of team changes after publication.
 - Repeated IRA labels under different ERA parents.
 - First-occurrence student/teacher identity, supplemental course aliases by program, and unassigned groups with ambiguous teachers.
 - Expected constraints in versioned database migrations.

@@ -15,6 +15,31 @@ import {
   writeAcademicRecord
 } from "./academic-admin";
 import {
+  hasSitePermission,
+  linkStudentAuthIdentity,
+  recordSiteBrandingChange,
+  siteAccessForUser,
+  siteAccessOptions,
+  siteRoleSettings,
+  unlinkStudentAuthIdentity,
+  updateGuestProjectAccess,
+  updateSiteRolePermissions,
+  updateSiteUserRole,
+  type ConfigurableSiteRole,
+  type SitePermission
+} from "./access-control";
+import {
+  guestProjectSummaries,
+  publishedTeamResults,
+  saveStudentTeamSubmission,
+  saveTeacherTeamEvaluation,
+  selectStudentTeam,
+  studentTeamOptions,
+  studentTeamSubmission,
+  teacherTeamSubmissions,
+  type EvaluationInput
+} from "./team-evaluation";
+import {
   applyAcademicImport,
   deleteAcademicImport,
   getAcademicImport,
@@ -55,6 +80,13 @@ const requirePathId = (url: URL, prefix: string): string => {
 
 const requireAdminBody = (value: unknown): Record<string, unknown> => {
   if (!isRecord(value)) throw new HttpError(400, "INVALID_ADMIN_BODY", "El cuerpo administrativo no es válido.");
+  return value;
+};
+
+const stringArray = (value: unknown): string[] => {
+  if (!Array.isArray(value) || value.some((field) => typeof field !== "string")) {
+    throw new HttpError(422, "INVALID_FIELDS", "La lista de valores no es válida.");
+  }
   return value;
 };
 
@@ -103,12 +135,78 @@ const handleApi = async (request: Request, env: BackendEnv, trustedUser?: AuthUs
   const user = trustedUser;
   const repository = new CntxtRepository(env);
 
+  const requirePermission = async (permission: SitePermission): Promise<void> => {
+    if (!(await hasSitePermission(env, user.subject, permission))) {
+      throw new HttpError(403, "PERMISSION_REQUIRED", "No tienes permiso para realizar esta acción.");
+    }
+  };
+  const requireAnyPermission = async (...permissions: SitePermission[]): Promise<void> => {
+    const access = await siteAccessForUser(env, user.subject);
+    if (!access.isAdmin && !permissions.some((permission) => access.permissions.includes(permission))) {
+      throw new HttpError(403, "PERMISSION_REQUIRED", "No tienes permiso para realizar esta acción.");
+    }
+  };
+
   if (url.pathname === "/api/admin/access" && request.method === "GET") {
-    return json({ isAdmin: await isAcademicAdmin(env, user.subject) }, 200, origin);
+    return json(await siteAccessForUser(env, user.subject), 200, origin);
   }
   if (url.pathname.startsWith("/api/admin/")) {
-    if (!(await isAcademicAdmin(env, user.subject))) {
-      throw new HttpError(403, "ADMIN_REQUIRED", "Se requiere autorización administrativa.");
+    const importPath = url.pathname === "/api/admin/imports" || url.pathname.startsWith("/api/admin/imports/");
+    const academicDataPath = url.pathname === "/api/admin/records" || url.pathname === "/api/admin/overrides";
+    if (importPath) {
+      await requirePermission("academic.import");
+    } else if (academicDataPath) {
+      await requirePermission("academic.manage");
+    } else if (!(await siteAccessForUser(env, user.subject)).isAdmin) {
+      throw new HttpError(403, "ADMIN_REQUIRED", "Se requiere autorización de administrador del sitio.");
+    }
+    if (url.pathname === "/api/admin/roles" && request.method === "GET") {
+      return json({ roles: await siteRoleSettings(env) }, 200, origin);
+    }
+    const rolePermissionRoute = url.pathname.match(/^\/api\/admin\/roles\/([^/]+)$/);
+    if (rolePermissionRoute?.[1] && request.method === "PUT") {
+      const role = decodeURIComponent(rolePermissionRoute[1]);
+      if (!["teacher", "student", "administrative", "guest"].includes(role)) {
+        throw new HttpError(422, "INVALID_ROLE", "El rol no es configurable.");
+      }
+      const body = requireAdminBody(await bodyAsJson<unknown>(request));
+      await updateSiteRolePermissions(env, user.subject, role as ConfigurableSiteRole, stringArray(body.permissions));
+      return json({ saved: true }, 200, origin);
+    }
+    if (url.pathname === "/api/admin/access-options" && request.method === "GET") {
+      return json(await siteAccessOptions(env), 200, origin);
+    }
+    const userRoleRoute = url.pathname.match(/^\/api\/admin\/users\/([^/]+)\/roles\/([^/]+)$/);
+    if (userRoleRoute?.[1] && userRoleRoute[2] && ["PUT", "DELETE"].includes(request.method)) {
+      const authUserId = decodeURIComponent(userRoleRoute[1]);
+      const role = decodeURIComponent(userRoleRoute[2]);
+      await updateSiteUserRole(env, user.subject, authUserId, role, request.method === "PUT");
+      return json({ updated: true }, 200, origin);
+    }
+    if (url.pathname === "/api/admin/student-links" && request.method === "POST") {
+      const body = requireAdminBody(await bodyAsJson<unknown>(request));
+      if (typeof body.studentId !== "string" || typeof body.authUserId !== "string") {
+        throw new HttpError(422, "INVALID_STUDENT_LINK", "Indica el registro y la cuenta institucional.");
+      }
+      await linkStudentAuthIdentity(env, user.subject, body.studentId, body.authUserId);
+      return json({ linked: true }, 200, origin);
+    }
+    if (url.pathname.startsWith("/api/admin/student-links/") && request.method === "DELETE") {
+      const studentId = requirePathId(url, "/api/admin/student-links/");
+      await unlinkStudentAuthIdentity(env, user.subject, studentId);
+      return json({ unlinked: true }, 200, origin);
+    }
+    if (url.pathname === "/api/admin/guest-access" && request.method === "PUT") {
+      const body = requireAdminBody(await bodyAsJson<unknown>(request));
+      if (
+        typeof body.authUserId !== "string" ||
+        typeof body.projectId !== "string" ||
+        typeof body.assigned !== "boolean"
+      ) {
+        throw new HttpError(422, "INVALID_GUEST_ACCESS", "La asignación del invitado no es válida.");
+      }
+      await updateGuestProjectAccess(env, user.subject, body.authUserId, body.projectId, body.assigned);
+      return json({ updated: true }, 200, origin);
     }
     if (url.pathname === "/api/admin/imports" && request.method === "GET") {
       return json(
@@ -209,10 +307,127 @@ const handleApi = async (request: Request, env: BackendEnv, trustedUser?: AuthUs
     throw new HttpError(404, "NOT_FOUND", "La ruta administrativa no existe.");
   }
 
+  if (url.pathname === "/api/student/teams" && request.method === "GET") {
+    await requireAnyPermission("team.choose", "team.submit");
+    return json(await studentTeamOptions(env, user.subject), 200, origin);
+  }
+  if (url.pathname === "/api/student/teams" && request.method === "PUT") {
+    await requirePermission("team.choose");
+    const body = requireAdminBody(await bodyAsJson<unknown>(request));
+    if (
+      typeof body.projectId !== "string" ||
+      typeof body.teamNumber !== "number" ||
+      !Number.isInteger(body.teamNumber) ||
+      body.teamNumber < 1 ||
+      body.teamNumber > 999
+    ) {
+      throw new HttpError(422, "INVALID_TEAM_SELECTION", "Selecciona un equipo disponible.");
+    }
+    await selectStudentTeam(env, user.subject, body.projectId, body.teamNumber);
+    return json({ selected: true }, 200, origin);
+  }
+  if (url.pathname === "/api/student/submissions" && request.method === "GET") {
+    await requirePermission("team.submit");
+    return json(await studentTeamSubmission(env, user.subject), 200, origin);
+  }
+  if (url.pathname.startsWith("/api/student/submissions/") && request.method === "PUT") {
+    await requirePermission("team.submit");
+    const projectId = requirePathId(url, "/api/student/submissions/");
+    const body = requireAdminBody(await bodyAsJson<unknown>(request));
+    if (typeof body.title !== "string" || typeof body.summary !== "string" || typeof body.conclusions !== "string") {
+      throw new HttpError(422, "INVALID_SUBMISSION", "Completa los campos de la entrega.");
+    }
+    const saved = await saveStudentTeamSubmission(env, user.subject, projectId, {
+      title: body.title,
+      summary: body.summary,
+      conclusions: body.conclusions
+    });
+    return json(saved, 200, origin);
+  }
+  if (url.pathname.startsWith("/api/teacher/evaluations/")) {
+    await requirePermission("project.evaluate");
+    const evaluationRoute = url.pathname.match(/^\/api\/teacher\/evaluations\/([^/]+)(?:\/([0-9]+))?$/);
+    if (!evaluationRoute?.[1])
+      throw new HttpError(400, "INVALID_EVALUATION_ROUTE", "La ruta de evaluación no es válida.");
+    const groupId = decodeURIComponent(evaluationRoute[1]);
+    const teamNumber = evaluationRoute[2] ? Number(evaluationRoute[2]) : undefined;
+    if (teamNumber !== undefined && (!Number.isInteger(teamNumber) || teamNumber < 1 || teamNumber > 999)) {
+      throw new HttpError(400, "INVALID_TEAM", "El equipo no es válido.");
+    }
+    const access = await siteAccessForUser(env, user.subject);
+    if (!access.isAdmin) await repository.projectForGroup(groupId, user);
+    if (request.method === "GET" && teamNumber === undefined) {
+      return json({ teams: await teacherTeamSubmissions(env, groupId) }, 200, origin);
+    }
+    if (request.method === "PUT" && teamNumber !== undefined) {
+      const body = requireAdminBody(await bodyAsJson<unknown>(request));
+      const score = (name: string): number | null => {
+        const value = body[name];
+        if (value === null) return null;
+        if (typeof value !== "number" || !Number.isInteger(value) || value < 0 || value > 5) {
+          throw new HttpError(422, "INVALID_EVALUATION", "Los criterios deben tener puntajes enteros de 0 a 5.");
+        }
+        return value;
+      };
+      if (
+        typeof body.projectId !== "string" ||
+        typeof body.observations !== "string" ||
+        typeof body.publish !== "boolean"
+      ) {
+        throw new HttpError(422, "INVALID_EVALUATION", "Completa los campos de evaluación.");
+      }
+      const input: EvaluationInput = {
+        alignmentScore: score("alignmentScore"),
+        contextScore: score("contextScore"),
+        feasibilityScore: score("feasibilityScore"),
+        evidenceScore: score("evidenceScore"),
+        observations: body.observations,
+        publish: body.publish
+      };
+      return json(
+        await saveTeacherTeamEvaluation(env, user.subject, groupId, body.projectId, teamNumber, input),
+        200,
+        origin
+      );
+    }
+    throw new HttpError(404, "NOT_FOUND", "La ruta de evaluación no existe.");
+  }
+  if (url.pathname === "/api/guest/projects" && request.method === "GET") {
+    await requirePermission("guest.summary");
+    return json(await guestProjectSummaries(env, user.subject), 200, origin);
+  }
+  if (url.pathname === "/api/results" && request.method === "GET") {
+    const access = await siteAccessForUser(env, user.subject);
+    if (access.isAdmin || access.permissions.includes("results.view_all")) {
+      return json(await publishedTeamResults(env), 200, origin);
+    }
+    if (access.permissions.includes("results.view_assigned")) {
+      const groups = await repository.groupsForUser(user);
+      return json(
+        await publishedTeamResults(
+          env,
+          groups.map((group) => group.idGrupo)
+        ),
+        200,
+        origin
+      );
+    }
+    if (access.permissions.includes("results.view_own")) {
+      const results = await studentTeamSubmission(env, user.subject);
+      return json(
+        results.filter((result) => result.evaluation !== null),
+        200,
+        origin
+      );
+    }
+    throw new HttpError(403, "PERMISSION_REQUIRED", "No tienes permiso para consultar resultados.");
+  }
+
   if (url.pathname === "/api/proyectos/borradores" && request.method === "GET") {
     return json(await repository.projectDraftsForUser(user), 200, origin);
   }
   if (url.pathname === "/api/contexto" && request.method === "GET") {
+    await requireAnyPermission("project.register", "project.evaluate");
     const groups = await repository.groupsForUser(user);
     const first = groups[0];
     return json(
@@ -230,21 +445,25 @@ const handleApi = async (request: Request, env: BackendEnv, trustedUser?: AuthUs
     );
   }
   if (url.pathname === "/api/catalogos" && request.method === "GET") {
+    await requirePermission("project.register");
     return json(await repository.catalogs(), 200, origin);
   }
   if (url.pathname.startsWith("/api/curriculos/") && request.method === "GET") {
+    await requirePermission("project.register");
     const code = requirePathId(url, "/api/curriculos/");
     const curriculum = await repository.curriculum(code);
     if (!curriculum) throw new HttpError(404, "CURRICULUM_NOT_FOUND", "No existe el currículo solicitado.");
     return json(curriculum, 200, origin);
   }
   if (url.pathname.startsWith("/api/grupos/") && url.pathname.endsWith("/estudiantes") && request.method === "GET") {
+    await requirePermission("project.register");
     const idGrupo = decodeURIComponent(url.pathname.slice("/api/grupos/".length, -"/estudiantes".length));
     if (!idGrupo) throw new HttpError(400, "INVALID_GROUP", "El grupo no es válido.");
     return json({ estudiantes: await repository.studentsForGroup(idGrupo, user) }, 200, origin);
   }
   const draftSuffix = "/proyecto/borrador";
   if (url.pathname.startsWith("/api/grupos/") && url.pathname.endsWith(draftSuffix) && request.method === "PUT") {
+    await requirePermission("project.register");
     const idGrupo = decodeURIComponent(url.pathname.slice("/api/grupos/".length, -draftSuffix.length));
     if (!idGrupo || idGrupo.includes("/")) throw new HttpError(400, "INVALID_GROUP", "El grupo no es válido.");
     const body = await bodyAsJson<unknown>(request);
@@ -271,6 +490,7 @@ const handleApi = async (request: Request, env: BackendEnv, trustedUser?: AuthUs
     url.pathname.endsWith("/proyecto") &&
     (request.method === "GET" || request.method === "PUT" || request.method === "POST")
   ) {
+    await requirePermission("project.register");
     const idGrupo = decodeURIComponent(url.pathname.slice("/api/grupos/".length, -"/proyecto".length));
     if (!idGrupo) throw new HttpError(400, "INVALID_GROUP", "El grupo no es válido.");
     if (request.method === "GET") {
@@ -280,6 +500,7 @@ const handleApi = async (request: Request, env: BackendEnv, trustedUser?: AuthUs
       ]);
       return json({ existe: project !== null, proyecto: project, borrador: draft }, 200, origin);
     }
+    await requirePermission("project.register");
     const payload = await bodyAsJson<ProyectoPayload>(request);
     if (payload.idGrupo !== idGrupo)
       throw new HttpError(409, "GROUP_MISMATCH", "El grupo del cuerpo no coincide con la ruta.");
@@ -296,6 +517,7 @@ const handleApi = async (request: Request, env: BackendEnv, trustedUser?: AuthUs
     );
   }
   if (url.pathname === "/api/cursos/integracion" && request.method === "GET") {
+    await requirePermission("project.register");
     const criterion = (url.searchParams.get("q") ?? "").trim();
     if (criterion.length < 2)
       throw new HttpError(422, "QUERY_TOO_SHORT", "El criterio debe tener al menos dos caracteres.");
@@ -319,4 +541,4 @@ export async function fetchApi(request: Request, env: BackendEnv, trustedUser?: 
 }
 
 export type { BackendEnv } from "./env";
-export { applyMigrations, isAcademicAdmin, prepareAcademicImport };
+export { applyMigrations, hasSitePermission, isAcademicAdmin, prepareAcademicImport, recordSiteBrandingChange };

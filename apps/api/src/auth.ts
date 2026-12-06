@@ -29,12 +29,19 @@ export const isAllowedInstitutionalEmail = (
   allowedDomain: string | readonly string[]
 ): boolean => isEmailInAllowedDomains(email, allowedDomain);
 
+export const googleHostedDomainHint = (allowedDomains: readonly string[]): string | undefined => {
+  if (allowedDomains.length !== 1) return undefined;
+  const [domain] = allowedDomains;
+  return domain && !["gmail.com", "googlemail.com"].includes(domain) ? domain : undefined;
+};
+
 export const createAuth = (pool: Pool, config: AuthConfig, plugins: BetterAuthOptions["plugins"] = []) => {
   const secureCookies = new URL(config.baseURL).protocol === "https:";
   const trustedOrigins = [...new Set([new URL(config.baseURL).origin, ...config.allowedOrigins])];
   const googleEnabled = config.mode === "google" || config.mode === "both";
   const passwordEnabled = config.mode === "password" || config.mode === "both";
   const allowedDomains = normalizeEmailDomains(config.allowedDomain);
+  const googleHostedDomain = googleHostedDomainHint(allowedDomains);
 
   return betterAuth({
     baseURL: config.baseURL,
@@ -73,7 +80,7 @@ export const createAuth = (pool: Pool, config: AuthConfig, plugins: BetterAuthOp
             google: {
               clientId: config.googleClientId!,
               clientSecret: config.googleClientSecret!,
-              hd: allowedDomains.length === 1 ? allowedDomains[0] : undefined,
+              hd: googleHostedDomain,
               prompt: "select_account",
               requireEmailVerification: true,
               disableIdTokenSignIn: true

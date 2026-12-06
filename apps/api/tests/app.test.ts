@@ -128,18 +128,19 @@ describe.skipIf(!databaseUrl)("Better Auth Express sessions", () => {
     const validLogin = await context.test.login({ userId });
     const activeHeaders = new Headers(validLogin.headers);
     activeHeaders.set("origin", allowedOrigin);
-    const activeResponse = await fetch(`${baseUrl}/api/contexto`, { headers: activeHeaders });
+    const activeResponse = await fetch(`${baseUrl}/api/admin/access`, { headers: activeHeaders });
     expect(activeResponse.status).toBe(200);
     await expect(activeResponse.json()).resolves.toMatchObject({
-      docente: { idDocente: "", emailDocenteInstitucional: expect.stringMatching(/@example\.test$/) },
-      grupos: []
+      isAdmin: false,
+      roles: [],
+      permissions: []
     });
 
     await fetch(`${baseUrl}/api/auth/sign-out`, {
       method: "POST",
       headers: activeHeaders
     });
-    const signedOutResponse = await fetch(`${baseUrl}/api/contexto`, { headers: activeHeaders });
+    const signedOutResponse = await fetch(`${baseUrl}/api/admin/access`, { headers: activeHeaders });
     expect(signedOutResponse.status).toBe(401);
 
     const expiredLogin = await context.test.login({ userId });
@@ -150,7 +151,7 @@ describe.skipIf(!databaseUrl)("Better Auth Express sessions", () => {
     });
     const expiredHeaders = new Headers(expiredLogin.headers);
     expiredHeaders.set("origin", allowedOrigin);
-    const expiredResponse = await fetch(`${baseUrl}/api/contexto`, { headers: expiredHeaders });
+    const expiredResponse = await fetch(`${baseUrl}/api/admin/access`, { headers: expiredHeaders });
     expect(expiredResponse.status).toBe(401);
   });
 
@@ -277,11 +278,27 @@ describe("Express API adapter", () => {
     const baseUrl = await startServer(authRuntime);
 
     const before = await fetch(`${baseUrl}/api/auth/options`, { headers: { origin: env.ALLOWED_ORIGIN } });
-    await expect(before.json()).resolves.toEqual({ passwordEnabled: true, googleEnabled: false });
+    await expect(before.json()).resolves.toEqual({
+      passwordEnabled: true,
+      googleEnabled: false,
+      googleDomains: []
+    });
 
     activeSnapshot = { ...activeSnapshot, passwordEnabled: false, googleEnabled: true };
     const after = await fetch(`${baseUrl}/api/auth/options`, { headers: { origin: env.ALLOWED_ORIGIN } });
-    await expect(after.json()).resolves.toEqual({ passwordEnabled: false, googleEnabled: true });
+    await expect(after.json()).resolves.toEqual({
+      passwordEnabled: false,
+      googleEnabled: true,
+      googleDomains: ["example.test"]
+    });
+
+    activeSnapshot = { ...activeSnapshot, allowedDomains: [] };
+    const unavailable = await fetch(`${baseUrl}/api/auth/options`, { headers: { origin: env.ALLOWED_ORIGIN } });
+    await expect(unavailable.json()).resolves.toEqual({
+      passwordEnabled: false,
+      googleEnabled: false,
+      googleDomains: []
+    });
   });
 
   it("requires a verified session before reading administrative auth settings", async () => {

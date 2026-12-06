@@ -1,7 +1,8 @@
 import { useEffect, useState, type FormEvent } from "react";
-import { api, type AdminAuthSettings, type AdminEntity, type AdminImport } from "./api";
+import { api, type AdminAuthSettings, type AdminEntity, type AdminImport, type SitePermission } from "./api";
+import { BrandingWorkspace, RolePermissionsWorkspace } from "./SiteSettingsPanel";
 
-type AdminTab = "imports" | "records" | "identities" | "audit" | "auth";
+type AdminTab = "imports" | "records" | "identities" | "audit" | "auth" | "roles" | "branding";
 type Row = Record<string, unknown>;
 
 const entityLabels: Record<AdminEntity, string> = {
@@ -96,10 +97,32 @@ const valueOf = (row: Row, key: string): string => String(row[key] ?? "");
 const errorMessage = (error: unknown): string =>
   error instanceof Error ? error.message : "No fue posible completar la operación.";
 
-export function AdminPanel({ onClose }: { onClose?: () => void }) {
-  const [tab, setTab] = useState<AdminTab>("imports");
+export function AdminPanel({
+  onClose,
+  isSiteAdmin = true,
+  permissions = []
+}: {
+  onClose?: () => void;
+  isSiteAdmin?: boolean;
+  permissions?: SitePermission[];
+}) {
+  const [tab, setTab] = useState<AdminTab>(() =>
+    isSiteAdmin || permissions.includes("academic.import")
+      ? "imports"
+      : permissions.includes("academic.manage")
+        ? "records"
+        : "identities"
+  );
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const tabs: AdminTab[] = [
+    ...(permissions.includes("academic.import") || isSiteAdmin ? (["imports"] as const) : []),
+    ...(permissions.includes("academic.manage") || isSiteAdmin ? (["records"] as const) : []),
+    ...(isSiteAdmin ? (["identities", "audit", "auth", "roles", "branding"] as const) : [])
+  ];
+  useEffect(() => {
+    if (!tabs.includes(tab)) setTab(tabs[0] ?? "imports");
+  }, [tab, tabs]);
   return (
     <section className="admin-panel" aria-labelledby="admin-title">
       <div className="admin-heading">
@@ -114,7 +137,7 @@ export function AdminPanel({ onClose }: { onClose?: () => void }) {
         )}
       </div>
       <nav className="admin-tabs" aria-label="Administración">
-        {(["imports", "records", "identities", "audit", "auth"] as const).map((item) => (
+        {tabs.map((item) => (
           <button
             key={item}
             className={tab === item ? "active" : ""}
@@ -132,7 +155,11 @@ export function AdminPanel({ onClose }: { onClose?: () => void }) {
                   ? "Vínculos docentes"
                   : item === "audit"
                     ? "Auditoría"
-                    : "Autenticación"}
+                    : item === "auth"
+                      ? "Autenticación"
+                      : item === "roles"
+                        ? "Roles y accesos"
+                        : "Marca del sitio"}
           </button>
         ))}
       </nav>
@@ -151,6 +178,8 @@ export function AdminPanel({ onClose }: { onClose?: () => void }) {
       {tab === "identities" && <IdentityWorkspace setError={setError} setNotice={setNotice} />}
       {tab === "audit" && <AuditWorkspace setError={setError} />}
       {tab === "auth" && <AuthSettingsWorkspace setError={setError} setNotice={setNotice} />}
+      {tab === "roles" && <RolePermissionsWorkspace />}
+      {tab === "branding" && <BrandingWorkspace />}
     </section>
   );
 }

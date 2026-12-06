@@ -18,7 +18,9 @@ RUN apt-get update \
   && apt-get upgrade -y --no-install-recommends \
   && rm -rf /var/lib/apt/lists/* \
   && rm -rf /usr/local/lib/node_modules/npm \
-  && rm -f /usr/local/bin/npm /usr/local/bin/npx
+  && rm -f /usr/local/bin/npm /usr/local/bin/npx \
+  && mkdir -p /var/lib/cntxt/branding \
+  && chown node:node /var/lib/cntxt/branding
 COPY --from=build /app/node_modules ./node_modules
 COPY --from=build /app/apps/api/package.json ./apps/api/package.json
 COPY --from=build /app/apps/api/dist ./apps/api/dist

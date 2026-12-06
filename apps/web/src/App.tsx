@@ -22,10 +22,11 @@ import type {
   ProyectoEquipo,
   ProyectoPayload
 } from "@cntxt/shared";
-import { api, ApiClientError } from "./api";
+import { api, ApiClientError, type AuthOptions, type SiteAccess, type SitePermission } from "./api";
 import { authClient } from "./auth";
 import { FORM_HELP } from "./formHelp";
 import { AdminPanel } from "./AdminPanel";
+import { GuestWorkspace, ResultsWorkspace, StudentWorkspace, TeacherEvaluationWorkspace } from "./PortalViews";
 
 const blankTeam = (number: number): ProyectoEquipo => ({
   numeroProyecto: number,
@@ -35,6 +36,9 @@ const blankTeam = (number: number): ProyectoEquipo => ({
   integraciones: [],
   estudiantes: []
 });
+
+type PortalView =
+  "home" | "site-admin" | "academic-admin" | "register" | "evaluate" | "student-work" | "results" | "guest";
 
 const DropdownContext = createContext<{
   openId: string | null;
@@ -54,21 +58,44 @@ export function App() {
   const [draftVersion, setDraftVersion] = useState<number | null>(null);
   const [drafts, setDrafts] = useState<ProyectoBorradorResumen[]>([]);
   const [draftsLoading, setDraftsLoading] = useState(false);
-  const [isAdmin, setIsAdmin] = useState(false);
-  const [adminOpen, setAdminOpen] = useState(false);
+  const [siteAccess, setSiteAccess] = useState<SiteAccess | null>(null);
+  const [logoUrl, setLogoUrl] = useState<string | null>(null);
+  const [activeView, setActiveView] = useState<PortalView>("home");
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
 
   useEffect(() => {
     if (!authenticated) return;
-    setIsAdmin(false);
+    setSiteAccess(null);
     void api
       .adminAccess()
-      .then(({ isAdmin: allowed }) => setIsAdmin(allowed))
-      .catch(() => setIsAdmin(false));
+      .then(setSiteAccess)
+      .catch((reason: unknown) =>
+        setError(reason instanceof Error ? reason.message : "No fue posible consultar tus permisos.")
+      );
+    void api
+      .siteBranding()
+      .then(({ logoUrl: currentLogo }) => setLogoUrl(currentLogo))
+      .catch((reason: unknown) =>
+        setError(reason instanceof Error ? reason.message : "No fue posible cargar la identidad visual.")
+      );
+  }, [authenticated]);
+
+  useEffect(() => {
+    if (!authenticated || !siteAccess) return;
+    const needsTeacherContext =
+      siteAccess.permissions.includes("project.register") || siteAccess.permissions.includes("project.evaluate");
+    if (!needsTeacherContext) {
+      setContext(null);
+      setCatalogs(null);
+      return;
+    }
     setBusy(true);
-    Promise.all([api.context(), api.catalogs()])
+    Promise.all([
+      api.context(),
+      siteAccess.permissions.includes("project.register") ? api.catalogs() : Promise.resolve(null)
+    ])
       .then(([loadedContext, loadedCatalogs]) => {
         setContext(loadedContext);
         setCatalogs(loadedCatalogs);
@@ -77,6 +104,10 @@ export function App() {
         setError(reason instanceof Error ? reason.message : "No fue posible cargar el contexto.")
       )
       .finally(() => setBusy(false));
+  }, [authenticated, siteAccess]);
+
+  useEffect(() => {
+    if (!authenticated || !siteAccess?.permissions.includes("project.register")) return;
     setDraftsLoading(true);
     api
       .drafts()
@@ -85,7 +116,7 @@ export function App() {
         setError(reason instanceof Error ? reason.message : "No fue posible cargar los borradores.")
       )
       .finally(() => setDraftsLoading(false));
-  }, [authenticated]);
+  }, [authenticated, siteAccess]);
 
   const chooseGroup = async (selected: Grupo) => {
     if (!authenticated || !catalogs) return;
@@ -192,114 +223,182 @@ export function App() {
       </Shell>
     );
   if (!authenticated) return <Login error={error} />;
-  if (isAdmin && (!context || !catalogs))
+  if (!siteAccess)
     return (
       <Shell>
-        <header className="topbar">
-          <div>
-            <span className="eyebrow">CNTXT / REGISTRO ACADÉMICO</span>
-            <h1>Administración académica</h1>
-          </div>
-          <button className="button subtle" onClick={logout}>
-            Cerrar sesión
-          </button>
-        </header>
-        <AdminPanel />
-      </Shell>
-    );
-  if (!context || !catalogs)
-    return (
-      <Shell>
-        <Loading text={busy ? "Cargando contexto institucional..." : "Sin contexto"} error={error} onLogout={logout} />
+        <Loading text="Cargando permisos y perfil..." error={error} onLogout={logout} />
       </Shell>
     );
 
+  const permissions: SitePermission[] = siteAccess.permissions;
+  const canRegister = permissions.includes("project.register");
+  const canEvaluate = permissions.includes("project.evaluate");
+  const canSeeResults =
+    permissions.includes("results.view_own") ||
+    permissions.includes("results.view_assigned") ||
+    permissions.includes("results.view_all");
+  const canManageAcademicData = permissions.includes("academic.import") || permissions.includes("academic.manage");
+  const navItems: Array<{ view: PortalView; label: string }> = [
+    { view: "home", label: "Inicio" },
+    ...(siteAccess.isAdmin
+      ? [{ view: "site-admin" as const, label: "Administración del sitio" }]
+      : canManageAcademicData
+        ? [{ view: "academic-admin" as const, label: "Administración académica" }]
+        : []),
+    ...(canRegister ? [{ view: "register" as const, label: "Registrar proyecto" }] : []),
+    ...(canEvaluate ? [{ view: "evaluate" as const, label: "Evaluar proyectos" }] : []),
+    ...(!siteAccess.isAdmin && (permissions.includes("team.choose") || permissions.includes("team.submit"))
+      ? [{ view: "student-work" as const, label: "Equipos y entrega" }]
+      : []),
+    ...(canSeeResults ? [{ view: "results" as const, label: "Consultar resultados" }] : []),
+    ...(!siteAccess.isAdmin && permissions.includes("guest.summary")
+      ? [{ view: "guest" as const, label: "Resúmenes asignados" }]
+      : [])
+  ];
+  const adminView = activeView === "site-admin" || activeView === "academic-admin";
+
   return (
     <Shell>
-      <header className="topbar">
-        <div>
-          <span className="eyebrow">CNTXT / REGISTRO ACADÉMICO</span>
-          <h1>Proyectos de aula</h1>
-        </div>
-        <div className="topbar-actions">
-          {isAdmin && (
-            <button className="button subtle" onClick={() => setAdminOpen(!adminOpen)}>
-              {adminOpen ? "Volver a proyectos" : "Administración"}
+      <header className="portal-header">
+        <button className="portal-brand" onClick={() => setActiveView("home")} aria-label="CNTXT, ir al inicio">
+          {logoUrl ? <img src={logoUrl} alt="" /> : <strong>CNTXT</strong>}
+          <span>Proyectos de aula</span>
+        </button>
+        <nav className="portal-nav" aria-label="Navegación principal">
+          {navItems.map((item) => (
+            <button
+              key={item.view}
+              className={activeView === item.view ? "active" : ""}
+              aria-current={activeView === item.view ? "page" : undefined}
+              onClick={() => setActiveView(item.view)}
+            >
+              {item.label}
             </button>
-          )}
+          ))}
+        </nav>
+        <div className="portal-account">
+          <span>{session?.user.name || session?.user.email}</span>
           <button className="button subtle" onClick={logout}>
             Cerrar sesión
           </button>
         </div>
       </header>
-      {adminOpen ? (
-        <AdminPanel onClose={() => setAdminOpen(false)} />
-      ) : (
-        <>
-          <section className="identity">
-            <div>
-              <span className="label">Nombre</span>
-              <strong>
-                {`${context.docente.nombreDocente} ${context.docente.apellidoDocente}`.trim() ||
-                  "Usuario institucional"}
-              </strong>
-            </div>
-            <div>
-              <span className="label">Cuenta</span>
-              <strong>{context.docente.emailDocenteInstitucional}</strong>
-            </div>
-          </section>
-          <main className="workspace">
-            <aside className="group-list">
-              <div className="section-heading">
-                <span className="eyebrow">MIS GRUPOS</span>
-                <span className="count">{context.grupos.length}</span>
+      {adminView && (
+        <AdminPanel isSiteAdmin={siteAccess.isAdmin} permissions={permissions} onClose={() => setActiveView("home")} />
+      )}
+      {activeView === "register" &&
+        (context && catalogs ? (
+          <>
+            <section className="identity">
+              <div>
+                <span className="label">Nombre</span>
+                <strong>
+                  {`${context.docente.nombreDocente} ${context.docente.apellidoDocente}`.trim() ||
+                    "Usuario institucional"}
+                </strong>
               </div>
-              {context.grupos.map((item) => (
-                <button
-                  key={item.idGrupo}
-                  className={`group-card ${group?.idGrupo === item.idGrupo ? "selected" : ""}`}
-                  onClick={() => void chooseGroup(item)}
-                >
-                  <span>{item.codigoCurso}</span>
-                  <strong>{item.nombreCurso || "Curso sin nombre"}</strong>
-                  <small>Grupo {item.numeroGrupo}</small>
-                  {drafts.some((draft) => draft.idGrupo === item.idGrupo) && (
-                    <small className="draft-badge">Borrador guardado</small>
-                  )}
-                </button>
-              ))}
-            </aside>
-            <section className="editor">
-              {!group ? (
-                <EmptyState
-                  drafts={drafts}
-                  groups={context.grupos}
-                  loading={draftsLoading}
-                  message={message}
-                  error={error}
-                  onOpenDraft={(selected) => void chooseGroup(selected)}
-                />
-              ) : (
-                <ProjectEditorWithFeatures
-                  project={project}
-                  setProject={setProject}
-                  group={group}
-                  students={students}
-                  catalogs={catalogs}
-                  curriculum={curriculum}
-                  existing={existingProject}
-                  isDraft={draftVersion !== null}
-                  busy={busy}
-                  message={message}
-                  error={error}
-                  onSave={() => void save()}
-                  onSaveDraft={() => void saveDraft()}
-                />
-              )}
+              <div>
+                <span className="label">Cuenta</span>
+                <strong>{context.docente.emailDocenteInstitucional}</strong>
+              </div>
             </section>
-          </main>
-        </>
+            <main className="workspace">
+              <aside className="group-list">
+                <div className="section-heading">
+                  <span className="eyebrow">MIS GRUPOS</span>
+                  <span className="count">{context.grupos.length}</span>
+                </div>
+                {context.grupos.map((item) => (
+                  <button
+                    key={item.idGrupo}
+                    className={`group-card ${group?.idGrupo === item.idGrupo ? "selected" : ""}`}
+                    onClick={() => void chooseGroup(item)}
+                  >
+                    <span>{item.codigoCurso}</span>
+                    <strong>{item.nombreCurso || "Curso sin nombre"}</strong>
+                    <small>Grupo {item.numeroGrupo}</small>
+                    {drafts.some((draft) => draft.idGrupo === item.idGrupo) && (
+                      <small className="draft-badge">Borrador guardado</small>
+                    )}
+                  </button>
+                ))}
+              </aside>
+              <section className="editor">
+                {!group ? (
+                  <EmptyState
+                    drafts={drafts}
+                    groups={context.grupos}
+                    loading={draftsLoading}
+                    message={message}
+                    error={error}
+                    onOpenDraft={(selected) => void chooseGroup(selected)}
+                  />
+                ) : (
+                  <ProjectEditorWithFeatures
+                    project={project}
+                    setProject={setProject}
+                    group={group}
+                    students={students}
+                    catalogs={catalogs}
+                    curriculum={curriculum}
+                    existing={existingProject}
+                    isDraft={draftVersion !== null}
+                    busy={busy}
+                    message={message}
+                    error={error}
+                    onSave={() => void save()}
+                    onSaveDraft={() => void saveDraft()}
+                  />
+                )}
+              </section>
+            </main>
+          </>
+        ) : (
+          <Loading text="Cargando los grupos asignados..." error={error} onLogout={logout} />
+        ))}
+      {activeView === "evaluate" &&
+        (context ? (
+          <TeacherEvaluationWorkspace groups={context.grupos} />
+        ) : (
+          <Loading text="Cargando grupos..." error={error} onLogout={logout} />
+        ))}
+      {activeView === "student-work" && (
+        <StudentWorkspace
+          canChoose={permissions.includes("team.choose")}
+          canSubmit={permissions.includes("team.submit")}
+        />
+      )}
+      {activeView === "results" && <ResultsWorkspace />}
+      {activeView === "guest" && <GuestWorkspace />}
+      {activeView === "home" && (
+        <section className="portal-home" aria-labelledby="portal-home-title">
+          <span className="eyebrow">CNTXT · ESPACIO DE TRABAJO</span>
+          <h1 id="portal-home-title">Bienvenido{session?.user.name ? `, ${session.user.name}` : ""}</h1>
+          <p>
+            Accede a las herramientas disponibles para tus roles: {siteAccess.roles.join(", ") || "sin rol asignado"}.
+          </p>
+          <img
+            className="institution-banner"
+            src="https://lh3.googleusercontent.com/d/1hUwddEefG1UiQgir6NPqTWfjC77BH8-H"
+            alt="Banner institucional de la Institución Universitaria Pascual Bravo"
+          />
+          {navItems.length === 1 ? (
+            <div className="alert">
+              Tu cuenta aún no tiene permisos de trabajo asignados. Contacta al administrador del sitio.
+            </div>
+          ) : (
+            <div className="portal-shortcuts">
+              {navItems
+                .filter((item) => item.view !== "home")
+                .map((item) => (
+                  <button className="portal-shortcut" key={item.view} onClick={() => setActiveView(item.view)}>
+                    <strong>{item.label}</strong>
+                    <span>Ir al espacio</span>
+                  </button>
+                ))}
+            </div>
+          )}
+        </section>
       )}
     </Shell>
   );
@@ -344,7 +443,9 @@ function Login({ error }: { error: string }) {
   const [localError, setLocalError] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [authOptions, setAuthOptions] = useState<{ passwordEnabled: boolean; googleEnabled: boolean } | null>(null);
+  const [googleDomain, setGoogleDomain] = useState("");
+  const [authOptions, setAuthOptions] = useState<AuthOptions | null>(null);
+  const [siteLogoUrl, setSiteLogoUrl] = useState<string | null>(null);
   useEffect(() => {
     void api
       .authOptions()
@@ -352,81 +453,129 @@ function Login({ error }: { error: string }) {
       .catch((reason: unknown) => {
         setLocalError(reason instanceof Error ? reason.message : "No fue posible cargar los métodos de acceso.");
       });
+    void api
+      .siteBranding()
+      .then(({ logoUrl }) => setSiteLogoUrl(logoUrl))
+      .catch((reason: unknown) =>
+        setLocalError(reason instanceof Error ? reason.message : "No fue posible cargar el logo del sitio.")
+      );
   }, []);
   const passwordLoginEnabled = authOptions?.passwordEnabled === true;
-  const googleLoginEnabled = authOptions?.googleEnabled === true;
+  const googleDomains = authOptions?.googleEnabled ? authOptions.googleDomains : [];
+  const googleLoginEnabled = googleDomains.length > 0;
+  const selectedGoogleDomain = googleDomains.includes(googleDomain) ? googleDomain : (googleDomains[0] ?? "");
   return (
     <main className="login">
+      <aside className="login-visual" aria-label="CNTXT, proyectos de aula">
+        <div className="login-visual-brand">
+          {siteLogoUrl ? <img src={siteLogoUrl} alt="CNTXT" /> : <strong>CNTXT</strong>}
+          <span>PROYECTOS DE AULA</span>
+        </div>
+        <div className="login-visual-copy">
+          <span>APRENDIZAJE CON CONTEXTO</span>
+          <h2>Conecta el currículo con cada proyecto.</h2>
+          <p>Un espacio para integrar matrícula, currículo y experiencias de aula.</p>
+        </div>
+        <small>Institución Universitaria Pascual Bravo</small>
+      </aside>
       <section className="login-panel" aria-labelledby="login-title">
-        <span className="eyebrow">CNTXT</span>
-        <h1 id="login-title">Registra el contexto de tu curso.</h1>
-        <p className="login-intro">Una única vista para conectar currículo, matrícula y proyecto de aula.</p>
+        <div className="login-brand-mark" aria-label="CNTXT">
+          {siteLogoUrl ? <img src={siteLogoUrl} alt="" /> : "CNTXT"}
+        </div>
+        <span className="login-kicker">ACCESO A CNTXT</span>
+        <h1 id="login-title">Le damos la bienvenida!</h1>
+        <p className="login-intro">Ingresa para continuar con tus proyectos de aula.</p>
+        <div className="login-access-note">
+          <strong>Acceso restringido</strong>
+          <span>Solo pueden ingresar cuentas con dominios autorizados para esta instalación.</span>
+        </div>
         <div className="login-actions">
           {passwordLoginEnabled && (
-            <form
-              className="login-form"
-              onSubmit={(event) => {
-                event.preventDefault();
-                setBusy(true);
-                setLocalError("");
-                void authClient.signIn
-                  .email({ email, password, callbackURL: window.location.origin })
-                  .then(({ error: signInError }) => {
-                    if (signInError) setLocalError(signInError.message ?? "No fue posible iniciar sesión.");
-                  })
-                  .catch((reason: unknown) =>
-                    setLocalError(reason instanceof Error ? reason.message : "No fue posible iniciar sesión.")
-                  )
-                  .finally(() => setBusy(false));
-              }}
-            >
-              <label className="field-label">
-                Correo institucional
-                <input
-                  type="email"
-                  autoComplete="username"
-                  required
-                  value={email}
-                  onChange={(event) => setEmail(event.target.value)}
-                  placeholder="nombre@institucion.edu"
-                />
-              </label>
-              <label className="field-label">
-                Contraseña
-                <input
-                  type="password"
-                  autoComplete="current-password"
-                  required
-                  value={password}
-                  onChange={(event) => setPassword(event.target.value)}
-                />
-              </label>
-              <button className="button primary" type="submit" disabled={busy}>
-                {busy ? "Ingresando..." : "Ingresar con correo y contraseña"}
-              </button>
-            </form>
+            <>
+              <h2 className="login-method-heading">Cuenta local</h2>
+              <form
+                className="login-form"
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  setBusy(true);
+                  setLocalError("");
+                  void authClient.signIn
+                    .email({ email, password, callbackURL: window.location.origin })
+                    .then(({ error: signInError }) => {
+                      if (signInError) setLocalError(signInError.message ?? "No fue posible iniciar sesión.");
+                    })
+                    .catch((reason: unknown) =>
+                      setLocalError(reason instanceof Error ? reason.message : "No fue posible iniciar sesión.")
+                    )
+                    .finally(() => setBusy(false));
+                }}
+              >
+                <label className="field-label">
+                  Correo institucional
+                  <input
+                    type="email"
+                    autoComplete="username"
+                    required
+                    value={email}
+                    onChange={(event) => setEmail(event.target.value)}
+                    placeholder="nombre@institucion.edu"
+                  />
+                </label>
+                <label className="field-label">
+                  Contraseña
+                  <input
+                    type="password"
+                    autoComplete="current-password"
+                    required
+                    value={password}
+                    onChange={(event) => setPassword(event.target.value)}
+                  />
+                </label>
+                <button className="button primary" type="submit" disabled={busy}>
+                  {busy ? "Ingresando..." : "Ingresar con correo y contraseña"}
+                </button>
+              </form>
+            </>
           )}
           {passwordLoginEnabled && googleLoginEnabled && <div className="login-divider">o</div>}
           {googleLoginEnabled && (
-            <button
-              className="button subtle"
-              disabled={busy}
-              onClick={() => {
-                setBusy(true);
-                setLocalError("");
-                void authClient.signIn
-                  .social({ provider: "google", callbackURL: window.location.origin })
-                  .then(({ error: signInError }) => {
-                    if (signInError) setLocalError(signInError.message ?? "No fue posible iniciar sesión.");
-                  })
-                  .catch((reason: unknown) =>
-                    setLocalError(reason instanceof Error ? reason.message : "No fue posible iniciar sesión.")
-                  )
-                  .finally(() => setBusy(false));
-              }}
-            >
-              {busy ? "Abriendo Google..." : "Continuar con Google"}
-            </button>
+            <>
+              <label className="field-label login-domain-select">
+                Dominio autorizado
+                <select value={selectedGoogleDomain} onChange={(event) => setGoogleDomain(event.target.value)}>
+                  {googleDomains.map((domain) => (
+                    <option key={domain} value={domain}>
+                      @{domain}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <button
+                className="button login-google"
+                disabled={busy}
+                onClick={() => {
+                  setBusy(true);
+                  setLocalError("");
+                  const isConsumerGoogleDomain = ["gmail.com", "googlemail.com"].includes(selectedGoogleDomain);
+                  void authClient.signIn
+                    .social({
+                      provider: "google",
+                      callbackURL: window.location.origin,
+                      ...(!isConsumerGoogleDomain ? { additionalParams: { hd: selectedGoogleDomain } } : {})
+                    })
+                    .then(({ error: signInError }) => {
+                      if (signInError) setLocalError(signInError.message ?? "No fue posible iniciar sesión.");
+                    })
+                    .catch((reason: unknown) =>
+                      setLocalError(reason instanceof Error ? reason.message : "No fue posible iniciar sesión.")
+                    )
+                    .finally(() => setBusy(false));
+                }}
+              >
+                {busy ? "Abriendo Google..." : `Continuar con Google · @${selectedGoogleDomain}`}
+              </button>
+              <small>La selección orienta el acceso; el servidor valida el dominio del correo verificado.</small>
+            </>
           )}
           {!authOptions && !localError && <small role="status">Cargando métodos de acceso…</small>}
           {(error || localError) && (
@@ -434,7 +583,6 @@ function Login({ error }: { error: string }) {
               {error || localError}
             </div>
           )}
-          <small>El acceso está limitado a los dominios configurados para esta instalación.</small>
         </div>
       </section>
     </main>
@@ -443,14 +591,7 @@ function Login({ error }: { error: string }) {
 function Shell({ children }: { children: ReactNode }) {
   return (
     <div className="app-shell">
-      <div className="page-frame">
-        <img
-          className="institution-banner"
-          src="https://lh3.googleusercontent.com/d/1hUwddEefG1UiQgir6NPqTWfjC77BH8-H"
-          alt="Banner institucional de la Institución Universitaria Pascual Bravo"
-        />
-        {children}
-      </div>
+      <div className="page-frame">{children}</div>
     </div>
   );
 }

@@ -48,6 +48,10 @@ const courseProgramAliasesSql = readFile(
   new URL("../src/db/migrations/014_course_program_aliases.sql", import.meta.url),
   "utf8"
 );
+const rolesTeamEvaluationSql = readFile(
+  new URL("../src/db/migrations/015_roles_team_evaluation.sql", import.meta.url),
+  "utf8"
+);
 
 describe("initial CNTXT PostgreSQL migration", () => {
   it("creates the relational entities in the isolated schema", async () => {
@@ -180,6 +184,27 @@ describe("initial CNTXT PostgreSQL migration", () => {
     expect(sql).toContain("PRIMARY KEY (course_code, program, department, course_alias)");
     expect(sql).toContain("CREATE TABLE cntxt.academic_load_course_aliases");
     expect(sql).toContain("ON CONFLICT DO NOTHING");
+    expect(sql).not.toMatch(/\b(DROP|TRUNCATE)\b/i);
+  });
+
+  it("adds role permissions, student team work, evaluation and guest access additively", async () => {
+    const sql = await rolesTeamEvaluationSql;
+    for (const table of [
+      "site_user_roles",
+      "site_role_permissions",
+      "student_auth_links",
+      "project_team_memberships",
+      "team_submissions",
+      "team_evaluations",
+      "guest_project_access"
+    ]) {
+      expect(sql).toContain(`CREATE TABLE cntxt.${table}`);
+    }
+    expect(sql).toContain("char_length(title) <= 150");
+    expect(sql).toContain("char_length(summary) <= 3000");
+    expect(sql).toContain("char_length(conclusions) <= 2000");
+    expect(sql).toContain("alignment_score BETWEEN 0 AND 5");
+    expect(sql).toContain("published_at IS NOT NULL AND published_by IS NOT NULL");
     expect(sql).not.toMatch(/\b(DROP|TRUNCATE)\b/i);
   });
 

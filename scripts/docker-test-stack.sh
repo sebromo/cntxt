@@ -155,8 +155,8 @@ verify_database_initialization() {
           OR has_schema_privilege(\$\$${CNTXT_APP_USER}\$\$, \$\$cntxt\$\$, \$\$CREATE\$\$) THEN
           RAISE EXCEPTION \$\$CNTXT schema/database ownership or privileges are incorrect\$\$;
         END IF;
-        IF (SELECT count(*) FROM cntxt.schema_migrations) <> 14
-          OR (SELECT max(version) FROM cntxt.schema_migrations) <> 14 THEN
+        IF (SELECT count(*) FROM cntxt.schema_migrations) <> 15
+          OR (SELECT max(version) FROM cntxt.schema_migrations) <> 15 THEN
           RAISE EXCEPTION \$\$CNTXT migrations are incomplete\$\$;
         END IF;
         IF to_regclass(\$\$cntxt.academic_loads\$\$) IS NULL
@@ -171,6 +171,12 @@ verify_database_initialization() {
         IF to_regclass(\$\$cntxt.academic_imports\$\$) IS NULL
           OR to_regclass(\$\$cntxt.academic_import_rows\$\$) IS NULL THEN
           RAISE EXCEPTION \$\$CNTXT academic import schema is missing\$\$;
+        END IF;
+        IF to_regclass(\$\$cntxt.site_role_permissions\$\$) IS NULL
+          OR to_regclass(\$\$cntxt.student_auth_links\$\$) IS NULL
+          OR to_regclass(\$\$cntxt.team_submissions\$\$) IS NULL
+          OR to_regclass(\$\$cntxt.team_evaluations\$\$) IS NULL THEN
+          RAISE EXCEPTION \$\$CNTXT roles and team evaluation schema is missing\$\$;
         END IF;
         IF NOT has_table_privilege(\$\$${CNTXT_APP_USER}\$\$, \$\$cntxt.periods\$\$, \$\$SELECT\$\$)
           OR NOT has_table_privilege(\$\$${CNTXT_APP_USER}\$\$, \$\$cntxt.periods\$\$, \$\$INSERT\$\$)
@@ -191,7 +197,7 @@ verify_database_initialization() {
       BEGIN;
       WITH probe AS (
         INSERT INTO cntxt.periods (period_id)
-        VALUES ('CNTXT-PERMISSION-PROBE-' || txid_current())
+        VALUES (\$\$CNTXT-PERMISSION-PROBE-\$\$ || txid_current())
         RETURNING period_id
       )
       UPDATE cntxt.periods AS period
@@ -199,7 +205,7 @@ verify_database_initialization() {
       FROM probe
       WHERE period.period_id = probe.period_id;
       DELETE FROM cntxt.periods
-      WHERE period_id = 'CNTXT-PERMISSION-PROBE-' || txid_current();
+      WHERE period_id = \$\$CNTXT-PERMISSION-PROBE-\$\$ || txid_current();
       SELECT count(*) FROM cntxt.academic_loads;
       ROLLBACK;"
     echo "Runtime database permissions verified."

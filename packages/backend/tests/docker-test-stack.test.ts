@@ -36,6 +36,8 @@ describe("Docker test PostgreSQL permissions", () => {
     expect(script).toContain(
       "has_table_privilege(\\$\\$${CNTXT_APP_USER}\\$\\$, \\$\\$cntxt.periods\\$\\$, \\$\\$INSERT\\$\\$)"
     );
+    expect(script).toContain("VALUES (\\$\\$CNTXT-PERMISSION-PROBE-\\$\\$ || txid_current())");
+    expect(script).toContain("WHERE period_id = \\$\\$CNTXT-PERMISSION-PROBE-\\$\\$ || txid_current();");
   });
 
   it("reconciles database grants on the preserved CSV-test volume before migrations", async () => {
@@ -48,9 +50,10 @@ describe("Docker test PostgreSQL permissions", () => {
   it("requires the course-alias migration before accepting the test stack", async () => {
     const script = await stackScript;
 
-    expect(script).toContain("count(*) FROM cntxt.schema_migrations) <> 14");
-    expect(script).toContain("max(version) FROM cntxt.schema_migrations) <> 14");
+    expect(script).toContain("count(*) FROM cntxt.schema_migrations) <> 15");
+    expect(script).toContain("max(version) FROM cntxt.schema_migrations) <> 15");
     expect(script).toContain("to_regclass(\\$\\$cntxt.course_aliases\\$\\$) IS NULL");
+    expect(script).toContain("to_regclass(\\$\\$cntxt.team_evaluations\\$\\$) IS NULL");
   });
 
   it("pins reset to the repository Compose file and disposable CSV project", async () => {
