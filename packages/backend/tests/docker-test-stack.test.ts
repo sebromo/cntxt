@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest";
 const stackScript = readFile(new URL("../../../scripts/docker-test-stack.sh", import.meta.url), "utf8");
 const guardLibrary = new URL("../../../scripts/docker-test-stack-guards.sh", import.meta.url).pathname;
 const composeFile = readFile(new URL("../../../docker-compose.yml", import.meta.url), "utf8");
+const csvTestComposeFile = readFile(new URL("../../../docker-compose.csv-test.yml", import.meta.url), "utf8");
 const envExample = readFile(new URL("../../../.env.example", import.meta.url), "utf8");
 
 const importReason = (lockBusy: string, legacyActive: string) =>
@@ -68,10 +69,13 @@ describe("Docker PostgreSQL configuration", () => {
 
   it("pins reset to the repository Compose file and disposable CSV project", async () => {
     const script = await stackScript;
+    const csvTestCompose = await csvTestComposeFile;
 
     expect(script).toContain('compose=("${docker_command[@]}" compose --file "$root_dir/docker-compose.yml"');
+    expect(script).toContain('--file "$root_dir/docker-compose.csv-test.yml"');
     expect(script).toContain("--project-name cntxt-csv-test");
     expect(script).toContain('"${compose[@]}" down --timeout 60 --volumes --remove-orphans');
+    expect(csvTestCompose).toContain("name: cntxt-csv-test-postgres19");
   });
 });
 

@@ -22,6 +22,7 @@ if ! docker info >/dev/null 2>&1; then
 fi
 
 compose=("${docker_command[@]}" compose --file "$root_dir/docker-compose.yml" \
+  --file "$root_dir/docker-compose.csv-test.yml" \
   --env-file "$root_dir/.env.docker-test" --project-name cntxt-csv-test)
 
 check_no_active_import() {

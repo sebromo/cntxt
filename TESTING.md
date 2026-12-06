@@ -209,7 +209,11 @@ Do not substitute a direct API call, another port, another Compose project, or a
    bash scripts/docker-test-stack.sh down
    ```
 
-`down` removes only containers and networks; it preserves the `cntxt-csv-test` database and branding volumes. On the next `up`, any `parsing` imports left by the previous shutdown are marked failed as interrupted.
+`down` removes only containers and networks; it preserves the dedicated
+`cntxt-csv-test-postgres19` database volume and branding volume. The existing
+default-project database volume is not mounted or modified by this workflow.
+On the next `up`, any `parsing` imports left by the previous shutdown are
+marked failed as interrupted.
 
 The `cntxt` database and its single owner account are initialized automatically on a fresh test volume. The one-shot migration service must complete before the API server starts, and the admin is bootstrapped automatically if absent. No manual database/admin setup is part of a test run.
 
@@ -227,9 +231,12 @@ bash scripts/docker-test-stack.sh reset
 
 only when a clean test database is required.
 
-This explicitly deletes the database volume for the pinned `docker-compose.yml` / `cntxt-csv-test` project and recreates it.
+This explicitly deletes and recreates only the dedicated
+`cntxt-csv-test-postgres19` database volume configured by
+`docker-compose.csv-test.yml` for the pinned `cntxt-csv-test` project.
 
-The script pins both the Compose file and project so a host `COMPOSE_FILE` override cannot redirect the reset to another database.
+The script pins both Compose files and the project so a host `COMPOSE_FILE`
+override cannot redirect the reset to another database.
 
 It does not touch `cntxt-first-install-test`, `cntxt-integrated-test-postgres-v1`, or the normal Compose project.
 
@@ -321,7 +328,8 @@ change locale-aware character classification in full-text search and
 `pg_trgm`, and change `fuzzystrmatch` behavior. CNTXT currently installs or
 uses none of `pg_trgm`, `fuzzystrmatch`, or full-text search indexes or
 `tsvector` values, so those upgrade/reindex compatibility notes do not apply
-to its fresh database. No PostgreSQL 17-to-19 data migration is part of CNTXT.
+to its fresh database. CNTXT does not automatically migrate existing
+PostgreSQL data directories between major versions.
 
 Do not point import integration tests at the development, staging, or production database.
 
