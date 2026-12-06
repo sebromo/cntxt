@@ -72,6 +72,10 @@ jobs:
           CREATE DATABASE cntxt_auth_test OWNER cntxt;
           \connect cntxt_auth_test
           CREATE SCHEMA cntxt AUTHORIZATION cntxt;
+          \connect cntxt
+          CREATE DATABASE cntxt_csv_e2e_test OWNER cntxt;
+          \connect cntxt_csv_e2e_test
+          CREATE SCHEMA cntxt AUTHORIZATION cntxt;
           SQL
       - name: Apply application migrations to isolated import database
         env:
@@ -97,6 +101,87 @@ jobs:
         run: |
           npm run test -w @cntxt/api -- tests/app.test.ts
           npm run test -w @cntxt/api -- tests/academic-admin-postgres.test.ts
+          npm run test -w @cntxt/api -- tests/postgres-settings.test.ts
+      - name: Prepare isolated CSV browser fixtures
+        env:
+          AUTH_TEST_DATABASE_URL: postgresql://cntxt:cntxt-ci-only-password@127.0.0.1:5432/cntxt_csv_e2e_test
+          BETTER_AUTH_SECRET: cntxt-ci-csv-e2e-secret-with-at-least-32-characters
+          ALLOWED_ORIGIN: http://localhost:5173
+          GOOGLE_ALLOWED_DOMAINS: example.test
+        run: npm run db:setup-test -w @cntxt/api
+      - name: Bootstrap isolated CSV preview administrator
+        env:
+          DATABASE_URL: postgresql://cntxt:cntxt-ci-only-password@127.0.0.1:5432/cntxt_csv_e2e_test
+          BETTER_AUTH_SECRET: cntxt-ci-csv-e2e-secret-with-at-least-32-characters
+          AUTH_BOOTSTRAP_PASSWORD: cntxt-ci-preview-admin-password
+          BETTER_AUTH_URL: http://localhost:3000
+          ALLOWED_ORIGIN: http://localhost:5173
+          GOOGLE_ALLOWED_DOMAINS: example.test
+        run: npm run admin:bootstrap -w @cntxt/api -- test-admin@example.test "CNTXT E2E Administrator"
+      - name: Prepare isolated student-team browser fixture
+        env:
+          PGPASSWORD: cntxt-ci-only-password
+        run: |
+          psql --host 127.0.0.1 --username cntxt --dbname cntxt_csv_e2e_test -v ON_ERROR_STOP=1 <<'SQL'
+          INSERT INTO cntxt.student_auth_links (auth_user_id, student_id, linked_by)
+          SELECT id, 'CNTXT-TEST-STUDENT-A', id
+          FROM cntxt."user" WHERE email = 'docente.alpha@example.test'
+          ON CONFLICT (student_id) DO UPDATE SET
+            auth_user_id = EXCLUDED.auth_user_id, linked_by = EXCLUDED.linked_by;
+
+          INSERT INTO cntxt.project_teams (project_id, team_number, team_title, project_type)
+          SELECT project_id, 1, 'CNTXT E2E Team', 'PA'
+          FROM cntxt.classroom_projects
+          WHERE teacher_id = 'CNTXT-TEST-TEACHER-A' AND course_code = 'CNTXT101'
+          ON CONFLICT (project_id, team_number) DO UPDATE SET team_title = EXCLUDED.team_title;
+          SQL
+      - name: Install Chromium for browser acceptance
+        run: npx playwright install --with-deps chromium
+      - name: Run project draft and CSV preview browser acceptance
+        env:
+          DATABASE_URL: postgresql://cntxt:cntxt-ci-only-password@127.0.0.1:5432/cntxt_csv_e2e_test
+          BETTER_AUTH_SECRET: cntxt-ci-csv-e2e-secret-with-at-least-32-characters
+          BETTER_AUTH_URL: http://localhost:3000
+          AUTH_MODE: password
+          ALLOWED_ORIGIN: http://localhost:5173
+          GOOGLE_ALLOWED_DOMAINS: example.test
+          PERIODO_MATRICULAS: CNTXT-TEST-2026
+          PERIODO_OPERATIVO: CNTXT-TEST-2026
+          HOST: "::"
+          PORT: "3000"
+          LOG_LEVEL: error
+          VITE_API_BASE_URL: ""
+          CNTXT_TEST_WEB_URL: http://localhost:5173
+          CNTXT_TEST_TEACHER_EMAIL: docente.alpha@example.test
+          CNTXT_TEST_TEACHER_PASSWORD: cntxt-local-2026
+          CNTXT_TEST_ADMIN_EMAIL: test-admin@example.test
+          CNTXT_TEST_ADMIN_PASSWORD: cntxt-ci-preview-admin-password
+        run: |
+          set -euo pipefail
+          node apps/api/dist/server.js >/tmp/cntxt-api-e2e.log 2>&1 &
+          api_pid=$!
+          npm run dev --workspace @cntxt/web -- --host 127.0.0.1 >/tmp/cntxt-web-e2e.log 2>&1 &
+          web_pid=$!
+          cleanup() {
+            kill "$web_pid" "$api_pid" 2>/dev/null || true
+            wait "$web_pid" "$api_pid" 2>/dev/null || true
+          }
+          trap cleanup EXIT
+          ready=0
+          for attempt in $(seq 1 60); do
+            if curl --silent --fail http://127.0.0.1:3000/health >/dev/null \
+              && curl --silent --fail http://127.0.0.1:5173/ >/dev/null; then
+              ready=1
+              break
+            fi
+            sleep 1
+          done
+          if [ "$ready" != 1 ]; then
+            echo "API and web did not become ready for browser acceptance." >&2
+            exit 1
+          fi
+          npm run test:e2e --workspace @cntxt/web -- \
+            project-draft.spec.ts import-preview.spec.ts team-evaluation.spec.ts
       - name: Build API image
         run: docker build --tag cntxt-api:ci .
       - name: Build web image

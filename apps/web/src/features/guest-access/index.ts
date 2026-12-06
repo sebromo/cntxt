@@ -1,0 +1,1 @@
+export { GuestWorkspace } from "./GuestWorkspace";

@@ -7,13 +7,8 @@ import type {
   ProyectoPayload
 } from "@cntxt/shared";
 import { curriculumIraKey } from "@cntxt/shared";
-import { hasSitePermission } from "../../../access-control";
 import { ApplicationError } from "../../../application/errors";
-import type {
-  ProjectActor,
-  ProjectPermissionPort,
-  ProjectRepository
-} from "../../../application/ports/project-repository";
+import type { ProjectActor, ProjectRepository } from "../../../application/ports/project-repository";
 import { validateProjectPayload } from "../../../domain/projects/project-policy";
 import type { BackendEnv } from "../../../env";
 import { withClient } from "../../../db/postgres";
@@ -34,12 +29,8 @@ const asAuthUser = (actor: ProjectActor): AuthUser => ({
   ...(actor.name === undefined ? {} : { name: actor.name })
 });
 
-export class PostgresProjectRepository implements ProjectRepository, ProjectPermissionPort {
+export class PostgresProjectRepository implements ProjectRepository {
   constructor(private readonly env: BackendEnv) {}
-
-  hasPermission(actorId: string, permission: "project.register"): Promise<boolean> {
-    return hasSitePermission(this.env, actorId, permission);
-  }
 
   async projectForGroup(idGrupo: string, actor: ProjectActor): Promise<ProyectoAula | null> {
     const user = asAuthUser(actor);

@@ -6,6 +6,8 @@ import { assertDedicatedDatabaseUrl, type DedicatedDatabasePurpose } from "./dat
 import { applyMigrations } from "@cntxt/backend";
 
 export const fixturePassword = "cntxt-local-2026";
+const fixtureOperationalPeriodId =
+  process.env.AUTH_TEST_OPERATIONAL_PERIOD_ID ?? process.env.AUTH_TEST_PERIOD_ID ?? "CNTXT-TEST-2026";
 export const fixtureTeachers = [
   {
     id: "CNTXT-TEST-TEACHER-A",
@@ -16,7 +18,7 @@ export const fixtureTeachers = [
     courseName: "Curso sintético Alfa",
     groupId: "CNTXT101-01",
     studentId: "CNTXT-TEST-STUDENT-A",
-    projectId: "CNTXT-TEST-PROJECT-A"
+    projectId: `${fixtureOperationalPeriodId}-CNTXT-TEST-TEACHER-A-CNTXT101-01`
   },
   {
     id: "CNTXT-TEST-TEACHER-B",
@@ -27,7 +29,7 @@ export const fixtureTeachers = [
     courseName: "Curso sintético Beta",
     groupId: "CNTXT202-01",
     studentId: "CNTXT-TEST-STUDENT-B",
-    projectId: "CNTXT-TEST-PROJECT-B"
+    projectId: `${fixtureOperationalPeriodId}-CNTXT-TEST-TEACHER-B-CNTXT202-01`
   }
 ] as const;
 
@@ -171,11 +173,19 @@ const seedAcademicFixtures = async (pool: Pool, periodId: string, operationalPer
         [teacher.courseCode]
       );
     }
-    await client.query(`
+    await client.query(
+      `
       INSERT INTO cntxt.catalog_items (category, item_id, catalog_item_name, active)
-      VALUES ('sample_modality', 'CNTXT-TEST-MODALITY', 'Modalidad sintética', true)
+      VALUES
+        ('product_evidence', 'CNTXT-TEST-PRODUCT', 'Evidencia sintética de producto', true),
+        ('performance_evidence', 'CNTXT-TEST-PERFORMANCE', 'Evidencia sintética de desempeño', true),
+        ('sample_modality', 'CNTXT-TEST-MODALITY', 'Modalidad sintética', true),
+        ('research_line', 'CNTXT-TEST-LINE', 'Línea sintética', true),
+        ('agenda', 'CNTXT-TEST-AGENDA', 'Agenda sintética', true),
+        ('project_context', 'CNTXT-TEST-CONTEXT', 'Contexto sintético', true)
       ON CONFLICT (category, item_id) DO UPDATE SET active = true
-    `);
+    `
+    );
     for (const teacher of fixtureTeachers) {
       await client.query(
         `

@@ -4,13 +4,13 @@ import { performance } from "node:perf_hooks";
 import { Pool } from "pg";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import type { BackendEnv } from "../src/env";
-import { buildAcademicLoadPlan, type InstitutionalCsvRecord } from "../src/academic-loads/plan";
+import { buildAcademicLoadPlan, type InstitutionalCsvRecord } from "../src/domain/academic-imports/plan";
 import {
   applyAcademicImport,
   deleteAcademicImport,
   prepareAcademicImport,
   refreshAcademicImportPreview
-} from "../src/academic-loads/service";
+} from "../src/infrastructure/postgres/repositories/academic-import-repository";
 import { assertDedicatedDatabaseUrl } from "../../../apps/api/src/database-safety";
 
 const record = (changes: Partial<InstitutionalCsvRecord> = {}): InstitutionalCsvRecord => ({

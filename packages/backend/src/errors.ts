@@ -48,16 +48,40 @@ export const errorResponse = (error: unknown, origin: string): Response => {
 
 const applicationErrorStatus = (code: string): number => {
   if (code === "DATABASE_UNAVAILABLE") return 503;
-  if (["PERMISSION_REQUIRED", "GROUP_FORBIDDEN"].includes(code)) return 403;
-  if (["GROUP_NOT_FOUND", "CURRICULUM_NOT_FOUND"].includes(code)) return 404;
-  if (["GROUP_MISMATCH", "PROJECT_CONFLICT", "DRAFT_CONFLICT", "TEACHER_ASSIGNMENT_INCOMPLETE"].includes(code)) {
+  if (["PERMISSION_REQUIRED", "GROUP_FORBIDDEN", "TEAM_SELECTION_NOT_ALLOWED"].includes(code)) {
+    return 403;
+  }
+  if (["GROUP_NOT_FOUND", "CURRICULUM_NOT_FOUND", "IMPORT_NOT_FOUND", "TEAM_NOT_FOUND"].includes(code)) return 404;
+  if (
+    [
+      "GROUP_MISMATCH",
+      "PROJECT_CONFLICT",
+      "DRAFT_CONFLICT",
+      "TEACHER_ASSIGNMENT_INCOMPLETE",
+      "IMPORT_NOT_READY",
+      "IMPORT_IN_PROGRESS",
+      "IMPORT_PREVIEW_EXPIRED",
+      "IMPORT_PREVIEW_STALE",
+      "TEAM_SELECTION_CLOSED",
+      "SUBMISSION_LOCKED",
+      "SUBMISSION_REQUIRED",
+      "EVALUATION_ALREADY_PUBLISHED"
+    ].includes(code)
+  ) {
     return 409;
   }
+  if (code === "IMPORT_ROW_LIMIT") return 413;
   if (
-    code === "INVALID_JSON" ||
-    code === "INVALID_GROUP" ||
-    code === "INVALID_DRAFT_VERSION" ||
-    code === "INVALID_ID"
+    [
+      "INVALID_JSON",
+      "INVALID_GROUP",
+      "INVALID_DRAFT_VERSION",
+      "INVALID_ID",
+      "INVALID_PAGE",
+      "INVALID_FILE_HASH",
+      "IMPORT_NO_ACCEPTED_ROWS",
+      "IMPORT_CONFIRMATION_REQUIRED"
+    ].includes(code)
   ) {
     return 400;
   }
@@ -65,7 +89,12 @@ const applicationErrorStatus = (code: string): number => {
     code === "VALIDATION_ERROR" ||
     code === "PROJECT_INTEGRITY_ERROR" ||
     code === "DRAFT_INTEGRITY_ERROR" ||
-    code === "INVALID_INTEGRATION"
+    code === "INVALID_INTEGRATION" ||
+    code === "INVALID_TEAM_SELECTION" ||
+    code === "INVALID_EVALUATION" ||
+    code === "INCOMPLETE_EVALUATION" ||
+    code === "SUBMISSION_TOO_LONG" ||
+    code === "INVALID_SUBMISSION"
   ) {
     return 422;
   }

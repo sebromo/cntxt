@@ -1,71 +1,70 @@
 # Module Boundaries
 
-This table distinguishes implemented boundaries from work that remains. A
-folder or interface alone is not considered a completed migration.
+| Module                                         | Responsibility                                                                           | Must not depend on                                                         |
+| ---------------------------------------------- | ---------------------------------------------------------------------------------------- | -------------------------------------------------------------------------- |
+| `packages/shared`                              | Serializable transport contracts and browser-safe helpers                                | Express, React implementation details, PostgreSQL, backend implementations |
+| `packages/backend/src/domain`                  | Pure academic, project, authorization, import, evaluation, and settings policies         | Application, infrastructure, HTTP, React, PostgreSQL                       |
+| `packages/backend/src/application`             | Use cases, orchestration, authorization decisions, and application-owned ports           | Concrete infrastructure, Express, React, PostgreSQL clients                |
+| `packages/backend/src/infrastructure/postgres` | SQL, persistence mapping, transactions, locks, COPY, and PostgreSQL adapters             | HTTP controllers, frontend                                                 |
+| `apps/api/src/http/routes`                     | Express request parsing, trusted actor integration, service invocation, and HTTP mapping | SQL, PostgreSQL clients, concrete repositories                             |
+| `apps/api/src/infrastructure`                  | API-specific infrastructure such as Better Auth adapters, file storage, and CSV reading  | Frontend                                                                   |
+| `apps/api/src/server.ts`                       | Composition root that creates pools, adapters, services, and injects them                | Feature business logic in route handlers                                   |
+| `apps/web/src/features/*`                      | Frontend workflow state, feature UI, and API orchestration                               | Backend implementations, PostgreSQL                                        |
+| `apps/web/src/App.tsx`                         | Authentication bootstrap, navigation, layout, and feature composition                    | Backend implementations, PostgreSQL                                        |
 
-| Module                                         | Current responsibility                                                              | Must not depend on                                         | Status                                                                                             |
-| ---------------------------------------------- | ----------------------------------------------------------------------------------- | ---------------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
-| `packages/shared`                              | Serializable DTOs and browser-safe identity helpers                                 | Express, React, PostgreSQL, backend implementations        | Shared types are used by web and backend; project business rules moved to backend domain           |
-| `packages/backend/src/domain`                  | Pure project parsing, academic-record validation, and draft privacy normalization   | Application, infrastructure, HTTP, React, PostgreSQL       | Project policies and the academic-record policy slice are implemented                              |
-| `packages/backend/src/application`             | Project and academic-administration use cases, errors, and persistence/access ports | Infrastructure implementations, Express, React, PostgreSQL | Project workflows and academic records, overrides, audit, and teacher identity linking migrated    |
-| `packages/backend/src/infrastructure/postgres` | PostgreSQL repository adapters and SQL persistence                                  | API transport and frontend                                 | Focused project and academic-administration adapters own their respective SQL                      |
-| `apps/api/src/http/routes`                     | Express request parsing, actor integration, use-case invocation, HTTP mapping       | SQL and concrete repositories                              | Project and academic-record administration endpoints migrated; other endpoints remain Fetch-backed |
-| `apps/api/src/auth` and auth runtime           | Better Auth session/provider integration                                            | Frontend implementation                                    | Existing boundary retained                                                                         |
-| `apps/web/src/features/projects`               | Project workflow state and API orchestration                                        | Backend implementations, PostgreSQL                        | Workflow hook implemented; presentation remains partly in `App.tsx`                                |
-| `apps/web/src` application shell               | Authentication state, navigation, layout, feature composition                       | Backend implementations and PostgreSQL                     | Still contains substantial presentation and non-project workflows                                  |
-
-## Dependency rules
-
-The intended direction is:
+## Dependency direction
 
 ```text
-web ──► shared contracts
-API HTTP/auth ──► application ──► domain
-                         │
-                         ▼
-                  application ports ◄── infrastructure
-                                            │
-                                            ▼
-                                        PostgreSQL
+web ──► shared contracts / API client
+                    │
+                    ▼
+Express + auth ──► application ──► domain
+                       ▲
+                       │
+                application ports
+                       ▲
+                       │
+              infrastructure adapters ──► PostgreSQL
 ```
 
-ESLint enforces import restrictions for:
+The API composition root is the only runtime boundary that constructs
+concrete infrastructure adapters. Application services receive ports, not
+PostgreSQL pools or repositories. Better Auth authenticates requests; CNTXT
+application services and policies authorize capabilities.
 
-- Shared code against backend implementations, React, Express, and PostgreSQL.
-- Domain code against application, infrastructure, API, React, Express, and
-  PostgreSQL modules.
-- Application code against infrastructure implementations, API, React,
-  Express, and PostgreSQL modules.
-- Infrastructure code against API and frontend modules.
-- Express HTTP controllers against concrete repositories and SQL clients.
-- Frontend code against backend and API implementations.
+## Automated boundary checks
 
-The API composition root is intentionally allowed to construct infrastructure
-adapters and inject application services. Transport-neutral application code
-does not receive `BackendEnv` or a PostgreSQL connection.
+ESLint and `packages/backend/tests/architecture.test.ts` enforce or check:
 
-## Not yet separated
+- Shared, domain, application, infrastructure, HTTP, and frontend import
+  restrictions.
+- No SQL or PostgreSQL dependencies in domain/application modules.
+- No PostgreSQL access, SQL, or repository imports in Express route modules.
+- No backend implementation imports from the web application.
+- Cross-feature imports use the owning feature's `index.ts` public entry point.
+- No `fetchApi`, Express-to-Fetch bridge, `CntxtRepository`, or removed
+  mixed-responsibility modules.
+- PostgreSQL adapter construction is limited to `apps/api/src/server.ts`.
 
-`PostgresProjectRepository` owns project and draft SQL operations, including
-transactions, advisory locks, project/draft version checks, academic
-validation, audit/bulk writes, and draft deletion. It does not import or
-delegate to `CntxtRepository`; it shares narrowly scoped SQL helpers for
-catalog and authorized-group lookups. The broad `CntxtRepository` remains for
-academic catalog, curriculum, group, and student persistence.
+The architecture tests inspect source imports and responsibilities; directory
+names alone are not treated as proof of compliance.
 
-The Fetch router remains the transport boundary for most existing API
-capabilities. Academic import workflows, site-role/access management, team
-selection/evaluation, results, server settings, and remaining web workflows
-need separate vertical migrations. Academic CSV imports are not part of the
-academic-record administration slice. See the prioritized sequence in
-[architecture review](architecture-review.md).
+## Persistence ownership
 
-## Reference
+Persistence is divided among focused adapters, including academic
+administration, catalogs, groups/students/enrollments, curricula, integration
+courses, imports, access control, projects/drafts, team/evaluation, server
+settings, and database health. Project and import transactions, audit writes,
+advisory locks, COPY, preview fingerprints, and version checks remain in
+infrastructure. SQL migrations are versioned and checksummed; applied
+migrations are not rewritten to change behavior.
 
-The current `sebromo/matheng` `main` branch was inspected as a structural
-reference. Its useful patterns are isolated pure domain modules,
-authorization-aware services, explicit repository boundaries, feature-oriented
-frontend modules, and documentation that separates implemented work from
-planned work. CNTXT retains React/Vite, Express, PostgreSQL, Better Auth, npm
-workspaces, and its SQL migration system; MathEng-specific framework and ORM
-choices are not adopted.
+## Frontend ownership
+
+The web feature modules are authentication, academic administration, academic
+imports, academic data access, projects, access control, student teams,
+student submissions, teacher evaluations, results, guest access, server
+administration, and branding. The application shell and feature workflows may
+compose other features through their public `index.ts` entry points. Feature-
+specific API calls, state, and presentation remain in the owning feature;
+internal components are not cross-feature APIs.

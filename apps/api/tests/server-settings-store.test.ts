@@ -7,11 +7,12 @@ vi.mock("../src/auth", () => ({
 
 import { AuthRuntime } from "../src/auth-runtime";
 import {
-  ServerSettingsStore,
   validateGeneralSettings,
   validateMaintenanceSettings,
   validateSessionSettings
-} from "../src/server-settings-store";
+} from "@cntxt/backend/domain/server-administration/model";
+import { PostgresServerSettingsRepository } from "@cntxt/backend/infrastructure/postgres/repositories/server-settings-repository";
+import { ServerAdministrationService } from "@cntxt/backend/application/server-administration/server-administration-service";
 import type { AuthConfig } from "../src/auth";
 
 interface StoredRow {
@@ -101,14 +102,23 @@ const createFakePool = () => {
 
 afterEach(() => vi.clearAllMocks());
 
-describe("ServerSettingsStore", () => {
+const createService = (pool: Pool, runtime: AuthRuntime) =>
+  new ServerAdministrationService(
+    new PostgresServerSettingsRepository(pool),
+    { hasPermission: vi.fn(async () => true), isAdministrator: vi.fn(async () => true) },
+    runtime,
+    { cleanup: vi.fn(async () => 0) },
+    { read: vi.fn(async () => ({})) }
+  );
+
+describe("server settings repository and service", () => {
   it("persists settings and restores the session runtime after reinitialization", async () => {
     const fake = createFakePool();
     const runtime = new AuthRuntime(fake.pool, config);
-    const store = new ServerSettingsStore(fake.pool, runtime);
-    await store.initialize();
+    const service = createService(fake.pool, runtime);
+    await service.initialize();
 
-    const updated = await store.updateSessions({ lifetimeMinutes: 180, refreshMinutes: 30 }, "admin-user");
+    const updated = await service.updateSessions("admin-user", { lifetimeMinutes: 180, refreshMinutes: 30 });
     expect(updated.sessions).toEqual({ lifetimeMinutes: 180, refreshMinutes: 30 });
     expect(runtime.snapshot()).toMatchObject({
       sessionLifetimeSeconds: 10800,
@@ -128,7 +138,7 @@ describe("ServerSettingsStore", () => {
     expect(fake.statements.some((statement) => statement.text.includes("UPDATE cntxt.session"))).toBe(true);
 
     const restartedRuntime = new AuthRuntime(fake.pool, config);
-    await new ServerSettingsStore(fake.pool, restartedRuntime).initialize();
+    await createService(fake.pool, restartedRuntime).initialize();
     expect(restartedRuntime.snapshot()).toMatchObject({
       sessionLifetimeSeconds: 10800,
       sessionRefreshSeconds: 1800
@@ -137,16 +147,17 @@ describe("ServerSettingsStore", () => {
 
   it("stores general and maintenance preferences with audit versions", async () => {
     const fake = createFakePool();
-    const store = new ServerSettingsStore(fake.pool, new AuthRuntime(fake.pool, config));
-    await store.initialize();
-    await store.updateGeneral(
-      { supportContact: "Mesa de ayuda", supportEmail: "help@example.test", institutionalContact: "Ext. 123" },
-      "admin-user"
-    );
-    const updated = await store.updateMaintenance(
-      { enabled: true, message: "Actualización planificada." },
-      "admin-user"
-    );
+    const service = createService(fake.pool, new AuthRuntime(fake.pool, config));
+    await service.initialize();
+    await service.updateGeneral("admin-user", {
+      supportContact: "Mesa de ayuda",
+      supportEmail: "help@example.test",
+      institutionalContact: "Ext. 123"
+    });
+    const updated = await service.updateMaintenance("admin-user", {
+      enabled: true,
+      message: "Actualización planificada."
+    });
     expect(updated.general).toMatchObject({
       supportContact: "Mesa de ayuda",
       supportEmail: "help@example.test"
@@ -158,9 +169,9 @@ describe("ServerSettingsStore", () => {
 
   it("only requests expired Better Auth sessions during cleanup", async () => {
     const fake = createFakePool();
-    const store = new ServerSettingsStore(fake.pool, new AuthRuntime(fake.pool, config));
-    await store.initialize();
-    expect(await store.cleanupExpiredSessions("admin-user")).toBe(0);
+    const service = createService(fake.pool, new AuthRuntime(fake.pool, config));
+    await service.initialize();
+    expect(await service.cleanup("admin-user", true)).toEqual({ expiredSessions: 0, temporaryUploads: 0 });
     const deletion = fake.statements.find((statement) => statement.text.includes("DELETE FROM cntxt.session"));
     expect(deletion?.text).toContain('"expiresAt" < now()');
     expect(deletion?.text).not.toMatch(/academic_import|student|teacher|project/i);

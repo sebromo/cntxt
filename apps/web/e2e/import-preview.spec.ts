@@ -13,6 +13,7 @@ test("validates both institutional CSV files and inspects previews without apply
   await page.getByLabel("Correo institucional").fill(adminEmail);
   await page.getByLabel("Contraseña", { exact: true }).fill(adminPassword);
   await page.getByRole("button", { name: "Ingresar con correo y contraseña" }).click();
+  await page.getByRole("button", { name: "Administración del sitio", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Datos académicos" })).toBeVisible();
 
   for (const fileName of ["EstudiantesMatriculados-Hoja1.csv", "EstudiantesMatriculados.csv"]) {
@@ -28,10 +29,12 @@ test("validates both institutional CSV files and inspects previews without apply
         timeout: 60_000,
         intervals: [500, 1_000, 2_000]
       })
-      .toMatch(/^(ready|invalid|failed)$/);
+      .toMatch(/^(Lista para aplicar|Con errores|Fallida)$/);
 
+    const statusClass = await status.getAttribute("class");
     const previewStatus = (await status.textContent())?.trim();
-    expect(previewStatus, `${fileName} preview status`).toMatch(/^(ready|invalid)$/);
+    expect(statusClass, `${fileName} preview state`).toMatch(/(?:^|\s)(ready|invalid)(?:\s|$)/);
+    expect(previewStatus, `${fileName} preview status`).toMatch(/^(Lista para aplicar|Con errores)$/);
     const sourceRowsText = await page
       .locator(".summary-grid > div")
       .filter({ hasText: "Filas del archivo" })

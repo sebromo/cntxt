@@ -4,12 +4,26 @@ import pino from "pino";
 import { Pool } from "pg";
 import { testUtils, type TestHelpers } from "better-auth/plugins";
 import { createApp } from "../src/app";
+import { AccessControlService } from "@cntxt/backend/application/access-control/access-control-service";
 import { ProjectService } from "@cntxt/backend/application/projects/project-service";
+import { AcademicDataService } from "@cntxt/backend/application/academic-data/academic-data-service";
+import { OAuthSettingsService } from "@cntxt/backend/application/oauth-settings/oauth-settings-service";
+import { ServerAdministrationService } from "@cntxt/backend/application/server-administration/server-administration-service";
+import { TeamEvaluationService } from "@cntxt/backend/application/team-evaluation/team-evaluation-service";
+import type { OAuthSettingsRepository } from "@cntxt/backend/application/ports/oauth-settings-repository";
+import type { ServerSettingsRepository } from "@cntxt/backend/application/ports/server-administration";
 import { PostgresProjectRepository } from "@cntxt/backend/infrastructure/postgres/repositories/project-repository";
+import { PostgresAccessControlRepository } from "@cntxt/backend/infrastructure/postgres/repositories/access-control-repository";
+import { PostgresAcademicCatalogRepository } from "@cntxt/backend/infrastructure/postgres/repositories/academic-catalog-repository";
+import { PostgresAcademicGroupRepository } from "@cntxt/backend/infrastructure/postgres/repositories/academic-group-repository";
+import { PostgresCurriculumRepository } from "@cntxt/backend/infrastructure/postgres/repositories/curriculum-repository";
+import { PostgresIntegrationCourseRepository } from "@cntxt/backend/infrastructure/postgres/repositories/integration-course-repository";
+import { PostgresTeamEvaluationRepository } from "@cntxt/backend/infrastructure/postgres/repositories/team-evaluation-repository";
 import { createAuth } from "../src/auth";
 import { assertDedicatedDatabaseUrl } from "../src/database-safety";
 import { fixturePassword, fixtureTeachers } from "../src/test-database";
 import type { BackendEnv } from "@cntxt/backend";
+import type { ProyectoPayload } from "@cntxt/shared";
 
 vi.mock("@cntxt/backend/db/migrations", () => ({
   applyMigrations: vi.fn()
@@ -68,22 +82,63 @@ describe.skipIf(!databaseUrl)("Better Auth Express sessions", () => {
       },
       forceAllowId: true
     });
-    const oauthSettings = { read: vi.fn(), update: vi.fn() } as unknown as Parameters<typeof createApp>[3];
-    const serverSettings = {
+    const accessControl = new AccessControlService(new PostgresAccessControlRepository(authEnv));
+    const oauthSettings = new OAuthSettingsService(
+      { read: vi.fn(), update: vi.fn() } as unknown as OAuthSettingsRepository,
+      accessControl
+    );
+    const serverSettingsRepository = {
+      initialize: vi.fn(),
+      read: vi.fn(async () => ({})),
       maintenanceStatus: async () => ({
         enabled: maintenanceEnabled,
         message: "Mantenimiento de prueba."
       }),
-      read: vi.fn(async () => ({})),
-      updateGeneral: vi.fn(async () => ({})),
-      updateSessions: vi.fn(async () => ({})),
-      updateMaintenance: vi.fn(async () => ({})),
+      updateGeneral: vi.fn(),
+      updateSessions: vi.fn(),
+      updateMaintenance: vi.fn(),
       cleanupExpiredSessions: vi.fn(async () => 0),
       recordTemporaryUploadCleanup: vi.fn(async () => undefined)
-    } as unknown as Parameters<typeof createApp>[4];
+    } as unknown as ServerSettingsRepository;
+    const serverSettings = new ServerAdministrationService(
+      serverSettingsRepository,
+      accessControl,
+      { updateSessionOptions: vi.fn() },
+      { cleanup: async () => 0 },
+      { read: async () => ({}) }
+    );
     const projectRepository = new PostgresProjectRepository(authEnv);
-    const projectService = new ProjectService(projectRepository, projectRepository);
-    const app = createApp(authEnv, pino({ level: "silent" }), auth, oauthSettings, serverSettings, projectService);
+    const projectService = new ProjectService(projectRepository, accessControl);
+    const academicGroups = new PostgresAcademicGroupRepository(authEnv);
+    const academicData = new AcademicDataService(
+      new PostgresAcademicCatalogRepository(authEnv),
+      academicGroups,
+      new PostgresCurriculumRepository(authEnv),
+      new PostgresIntegrationCourseRepository(authEnv),
+      accessControl,
+      periodId
+    );
+    const teamEvaluationService = new TeamEvaluationService(
+      new PostgresTeamEvaluationRepository(authEnv),
+      academicGroups,
+      accessControl,
+      periodId
+    );
+    const app = createApp(
+      authEnv,
+      pino({ level: "silent" }),
+      auth,
+      oauthSettings,
+      serverSettings,
+      projectService,
+      undefined,
+      accessControl,
+      academicData,
+      undefined,
+      undefined,
+      undefined,
+      teamEvaluationService
+    );
     server = app.listen(0);
     await new Promise<void>((resolve) => server.once("listening", resolve));
     const address = server.address();
@@ -216,6 +271,472 @@ describe.skipIf(!databaseUrl)("Better Auth Express sessions", () => {
     expect(signUpResponse.status).not.toBe(200);
   });
 
+  it("persists project updates transactionally and rejects stale versions and unauthorized groups", async () => {
+    const teacher = fixtureTeachers[0];
+    const otherTeacher = fixtureTeachers[1];
+    if (!teacher || !otherTeacher) throw new Error("Expected both synthetic teacher fixtures.");
+
+    const signInResponse = await fetch(`${baseUrl}/api/auth/sign-in/email`, {
+      method: "POST",
+      headers: { origin: allowedOrigin, "content-type": "application/json" },
+      body: JSON.stringify({ email: teacher.email, password: fixturePassword })
+    });
+    expect(signInResponse.status).toBe(200);
+    const cookie = signInResponse.headers.get("set-cookie")?.split(";")[0] ?? "";
+    const headers = new Headers({ origin: allowedOrigin, cookie, "content-type": "application/json" });
+
+    const currentProjectResponse = await fetch(`${baseUrl}/api/grupos/${teacher.groupId}/proyecto`, { headers });
+    expect(currentProjectResponse.status).toBe(200);
+    const currentProject = (await currentProjectResponse.json()) as {
+      proyecto: { version: number };
+    };
+
+    const payload: ProyectoPayload = {
+      idGrupo: teacher.groupId,
+      expectedVersion: currentProject.proyecto.version,
+      autorizacionDatos: true,
+      titulo: "Proyecto de integración sintética",
+      enunciado: "Descripción sintética para comprobar la transacción.",
+      listaIras: ["IRA-TEST"],
+      listaEvidenciasProducto: ["CNTXT-TEST-PRODUCT"],
+      listaEvidenciasDesempeno: ["CNTXT-TEST-PERFORMANCE"],
+      ModalidadMuestra: "CNTXT-TEST-MODALITY",
+      detalleModalidadMuestra: "Detalle sintético.",
+      listaLineasInvest: ["CNTXT-TEST-LINE"],
+      listaAgendaCteiEx: ["CNTXT-TEST-AGENDA"],
+      listaProyectos: [
+        {
+          numeroProyecto: 1,
+          titulo: "Equipo sintético",
+          contexto: ["CNTXT-TEST-CONTEXT"],
+          esPia: false,
+          integraciones: [],
+          estudiantes: [{ identificacion: teacher.studentId, equipoNumero: 1 }]
+        }
+      ]
+    };
+
+    const savedResponse = await fetch(`${baseUrl}/api/grupos/${teacher.groupId}/proyecto`, {
+      method: "PUT",
+      headers,
+      body: JSON.stringify(payload)
+    });
+    expect(savedResponse.status).toBe(200);
+    const saved = (await savedResponse.json()) as { actualizado: boolean; version: number };
+    expect(saved).toMatchObject({ actualizado: true, version: currentProject.proyecto.version + 1 });
+
+    const staleResponse = await fetch(`${baseUrl}/api/grupos/${teacher.groupId}/proyecto`, {
+      method: "PUT",
+      headers,
+      body: JSON.stringify({ ...payload, titulo: "Cambio obsoleto" })
+    });
+    expect(staleResponse.status).toBe(409);
+
+    const unauthorizedResponse = await fetch(`${baseUrl}/api/grupos/${otherTeacher.groupId}/proyecto`, {
+      method: "PUT",
+      headers,
+      body: JSON.stringify({
+        ...payload,
+        idGrupo: otherTeacher.groupId,
+        expectedVersion: undefined,
+        titulo: "Intento no autorizado"
+      })
+    });
+    expect(unauthorizedResponse.status).toBe(403);
+
+    await pool.query("DROP TRIGGER IF EXISTS test_project_member_write_failure ON cntxt.team_members");
+    await pool.query(`
+      CREATE OR REPLACE FUNCTION cntxt.test_project_member_write_failure()
+      RETURNS trigger LANGUAGE plpgsql AS $$
+      BEGIN
+        RAISE EXCEPTION 'Synthetic project rollback test' USING ERRCODE = '23514';
+      END;
+      $$
+    `);
+    await pool.query(`
+      CREATE TRIGGER test_project_member_write_failure
+      BEFORE INSERT ON cntxt.team_members
+      FOR EACH ROW EXECUTE FUNCTION cntxt.test_project_member_write_failure()
+    `);
+    try {
+      const failedUpdateResponse = await fetch(`${baseUrl}/api/grupos/${teacher.groupId}/proyecto`, {
+        method: "PUT",
+        headers,
+        body: JSON.stringify({ ...payload, expectedVersion: saved.version, titulo: "Cambio revertido" })
+      });
+      expect(failedUpdateResponse.status).toBe(422);
+
+      const afterFailureResponse = await fetch(`${baseUrl}/api/grupos/${teacher.groupId}/proyecto`, { headers });
+      const afterFailure = (await afterFailureResponse.json()) as {
+        proyecto: { titulo: string; version: number; listaProyectos: Array<{ estudiantes: unknown[] }> };
+      };
+      expect(afterFailure.proyecto).toMatchObject({
+        titulo: payload.titulo,
+        version: saved.version,
+        listaProyectos: [{ estudiantes: [{ identificacion: teacher.studentId }] }]
+      });
+      expect(afterFailure.proyecto.listaProyectos[0]?.estudiantes).toHaveLength(1);
+    } finally {
+      await pool.query("DROP TRIGGER IF EXISTS test_project_member_write_failure ON cntxt.team_members");
+      await pool.query("DROP FUNCTION IF EXISTS cntxt.test_project_member_write_failure()");
+    }
+  });
+
+  it("denies former team members after cancellation but respects an enrollment override", async () => {
+    const student = fixtureTeachers[0];
+    if (!student) throw new Error("Expected the first synthetic student fixture.");
+    const login = await (await test).test.login({ userId });
+    const headers = new Headers(login.headers);
+    headers.set("origin", allowedOrigin);
+
+    await pool.query(
+      `INSERT INTO cntxt.project_teams (project_id, team_number, team_title, project_type)
+       VALUES ($1, 1, 'Equipo sintético', 'PA')
+       ON CONFLICT (project_id, team_number) DO UPDATE SET team_title = EXCLUDED.team_title`,
+      [student.projectId]
+    );
+    await pool.query("INSERT INTO cntxt.student_auth_links (auth_user_id, student_id, linked_by) VALUES ($1, $2, $1)", [
+      userId,
+      student.studentId
+    ]);
+    await pool.query(
+      `INSERT INTO cntxt.project_team_memberships (project_id, team_number, student_id, selected_by)
+       VALUES ($1, 1, $2, $3)`,
+      [student.projectId, student.studentId, userId]
+    );
+    const enrollment = await pool.query<{ active: boolean; course_status: string }>(
+      `SELECT active, course_status FROM cntxt.enrollments
+       WHERE period_id = $1 AND group_id = $2 AND student_id = $3`,
+      [periodId, student.groupId, student.studentId]
+    );
+    const originalEnrollment = enrollment.rows[0];
+    if (!originalEnrollment) throw new Error("Expected the synthetic enrollment fixture.");
+
+    try {
+      const activeRead = await fetch(`${baseUrl}/api/student/submissions`, { headers });
+      expect(activeRead.status).toBe(200);
+      await expect(activeRead.json()).resolves.toEqual(
+        expect.arrayContaining([expect.objectContaining({ projectId: student.projectId, teamNumber: 1 })])
+      );
+
+      await pool.query(
+        `UPDATE cntxt.enrollments SET active = false, course_status = 'cancelada'
+         WHERE period_id = $1 AND group_id = $2 AND student_id = $3`,
+        [periodId, student.groupId, student.studentId]
+      );
+      const cancelledRead = await fetch(`${baseUrl}/api/student/submissions`, { headers });
+      expect(cancelledRead.status).toBe(200);
+      await expect(cancelledRead.json()).resolves.toEqual([]);
+
+      const cancelledWrite = await fetch(`${baseUrl}/api/student/submissions/${student.projectId}`, {
+        method: "PUT",
+        headers: { ...Object.fromEntries(headers), "content-type": "application/json" },
+        body: JSON.stringify({ title: "No access", summary: "No access", conclusions: "No access" })
+      });
+      expect(cancelledWrite.status).toBe(403);
+      await expect(cancelledWrite.json()).resolves.toMatchObject({
+        error: { code: "TEAM_SELECTION_NOT_ALLOWED" }
+      });
+
+      await pool.query(
+        `INSERT INTO cntxt.academic_overrides
+          (entity_type, period_id, entity_id, related_id, field_name, override_value, updated_by)
+         VALUES ('enrollment', $1, $2, $3, 'course_status', 'matriculada', $4)
+         ON CONFLICT (entity_type, period_id, entity_id, related_id, field_name)
+         DO UPDATE SET override_value = EXCLUDED.override_value, updated_by = EXCLUDED.updated_by`,
+        [periodId, student.groupId, student.studentId, userId]
+      );
+      const overrideRead = await fetch(`${baseUrl}/api/student/submissions`, { headers });
+      expect(overrideRead.status).toBe(200);
+      await expect(overrideRead.json()).resolves.toEqual(
+        expect.arrayContaining([expect.objectContaining({ projectId: student.projectId, teamNumber: 1 })])
+      );
+
+      const overrideWrite = await fetch(`${baseUrl}/api/student/submissions/${student.projectId}`, {
+        method: "PUT",
+        headers: { ...Object.fromEntries(headers), "content-type": "application/json" },
+        body: JSON.stringify({ title: "Override", summary: "Active override", conclusions: "Allowed" })
+      });
+      expect(overrideWrite.status).toBe(200);
+    } finally {
+      await pool.query("DELETE FROM cntxt.project_teams WHERE project_id = $1", [student.projectId]);
+      await pool.query("DELETE FROM cntxt.student_auth_links WHERE auth_user_id = $1", [userId]);
+      await pool.query(
+        `DELETE FROM cntxt.academic_overrides
+         WHERE entity_type = 'enrollment' AND period_id = $1 AND entity_id = $2 AND related_id = $3
+           AND field_name = 'course_status'`,
+        [periodId, student.groupId, student.studentId]
+      );
+      await pool.query(
+        `UPDATE cntxt.enrollments SET active = $4, course_status = $5
+         WHERE period_id = $1 AND group_id = $2 AND student_id = $3`,
+        [periodId, student.groupId, student.studentId, originalEnrollment.active, originalEnrollment.course_status]
+      );
+    }
+  });
+
+  it("persists team selection, submissions, teacher evaluation, publication, and guest access", async () => {
+    const student = fixtureTeachers[0];
+    const otherTeacher = fixtureTeachers[1];
+    if (!student || !otherTeacher) throw new Error("Expected both synthetic teacher fixtures.");
+
+    const studentLogin = await (await test).test.login({ userId });
+    const studentHeaders = new Headers(studentLogin.headers);
+    studentHeaders.set("origin", allowedOrigin);
+    studentHeaders.set("content-type", "application/json");
+    const teamNumbers = [997, 998];
+    const teamTitle = "Equipo de ciclo e2e";
+    await pool.query(
+      `INSERT INTO cntxt.project_teams (project_id, team_number, team_title, project_type)
+       VALUES ($1, 997, $2, 'PA'), ($1, 998, 'Equipo alternativo e2e', 'PA')
+       ON CONFLICT (project_id, team_number) DO UPDATE SET team_title = EXCLUDED.team_title`,
+      [student.projectId, teamTitle]
+    );
+    await pool.query(
+      `INSERT INTO cntxt.student_auth_links (auth_user_id, student_id, linked_by)
+       VALUES ($1, $2, $1)
+       ON CONFLICT (auth_user_id) DO UPDATE SET student_id = EXCLUDED.student_id`,
+      [userId, student.studentId]
+    );
+
+    try {
+      const optionsResponse = await fetch(`${baseUrl}/api/student/teams`, { headers: studentHeaders });
+      expect(optionsResponse.status).toBe(200);
+      await expect(optionsResponse.json()).resolves.toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ projectId: student.projectId, teamNumber: 997, published: false }),
+          expect.objectContaining({ projectId: student.projectId, teamNumber: 998, published: false })
+        ])
+      );
+
+      const concurrentSelections = await Promise.all(
+        teamNumbers.map((teamNumber) =>
+          fetch(`${baseUrl}/api/student/teams`, {
+            method: "PUT",
+            headers: studentHeaders,
+            body: JSON.stringify({ projectId: student.projectId, teamNumber })
+          })
+        )
+      );
+      expect(concurrentSelections.map((response) => response.status)).toEqual([200, 200]);
+      const selectedMembership = await pool.query<{ team_number: number }>(
+        `SELECT team_number FROM cntxt.project_team_memberships
+         WHERE project_id = $1 AND student_id = $2`,
+        [student.projectId, student.studentId]
+      );
+      expect(selectedMembership.rows).toHaveLength(1);
+      expect(teamNumbers).toContain(selectedMembership.rows[0]?.team_number);
+
+      const selectTeam = await fetch(`${baseUrl}/api/student/teams`, {
+        method: "PUT",
+        headers: studentHeaders,
+        body: JSON.stringify({ projectId: student.projectId, teamNumber: 997 })
+      });
+      expect(selectTeam.status).toBe(200);
+
+      const initialSubmission = await fetch(`${baseUrl}/api/student/submissions/${student.projectId}`, {
+        method: "PUT",
+        headers: studentHeaders,
+        body: JSON.stringify({ title: "Entrega inicial", summary: "Resumen sintético", conclusions: "Conclusión" })
+      });
+      expect(initialSubmission.status).toBe(200);
+      await expect(initialSubmission.json()).resolves.toMatchObject({ version: 1 });
+      const concurrentSubmissions = await Promise.all(
+        ["Entrega concurrente A", "Entrega concurrente B"].map((title) =>
+          fetch(`${baseUrl}/api/student/submissions/${student.projectId}`, {
+            method: "PUT",
+            headers: studentHeaders,
+            body: JSON.stringify({ title, summary: "Resumen sintético", conclusions: "Conclusión" })
+          })
+        )
+      );
+      expect(concurrentSubmissions.map((response) => response.status)).toEqual([200, 200]);
+      const savedVersions = await Promise.all(
+        concurrentSubmissions.map(async (response) => ((await response.json()) as { version: number }).version)
+      );
+      expect(savedVersions.sort((left, right) => left - right)).toEqual([2, 3]);
+
+      const teacherLogin = await fetch(`${baseUrl}/api/auth/sign-in/email`, {
+        method: "POST",
+        headers: { origin: allowedOrigin, "content-type": "application/json" },
+        body: JSON.stringify({ email: student.email, password: fixturePassword })
+      });
+      expect(teacherLogin.status).toBe(200);
+      const teacherHeaders = new Headers({
+        origin: allowedOrigin,
+        cookie: teacherLogin.headers.get("set-cookie")?.split(";")[0] ?? "",
+        "content-type": "application/json"
+      });
+      const otherTeacherLogin = await fetch(`${baseUrl}/api/auth/sign-in/email`, {
+        method: "POST",
+        headers: { origin: allowedOrigin, "content-type": "application/json" },
+        body: JSON.stringify({ email: otherTeacher.email, password: fixturePassword })
+      });
+      const otherTeacherHeaders = new Headers({
+        origin: allowedOrigin,
+        cookie: otherTeacherLogin.headers.get("set-cookie")?.split(";")[0] ?? ""
+      });
+      const deniedEvaluation = await fetch(`${baseUrl}/api/teacher/evaluations/${student.groupId}`, {
+        headers: otherTeacherHeaders
+      });
+      expect(deniedEvaluation.status).toBe(403);
+
+      const teamsResponse = await fetch(`${baseUrl}/api/teacher/evaluations/${student.groupId}`, {
+        headers: teacherHeaders
+      });
+      expect(teamsResponse.status).toBe(200);
+      await expect(teamsResponse.json()).resolves.toMatchObject({
+        teams: expect.arrayContaining([
+          expect.objectContaining({
+            projectId: student.projectId,
+            teamNumber: 997,
+            submission: expect.objectContaining({ summary: "Resumen sintético" }),
+            evaluation: null
+          })
+        ])
+      });
+
+      const evaluationUrl = `${baseUrl}/api/teacher/evaluations/${student.groupId}/997`;
+      const draftEvaluation = await fetch(evaluationUrl, {
+        method: "PUT",
+        headers: teacherHeaders,
+        body: JSON.stringify({
+          projectId: student.projectId,
+          alignmentScore: 4,
+          contextScore: 3,
+          feasibilityScore: null,
+          evidenceScore: null,
+          observations: "Evaluación aún no publicada.",
+          publish: false
+        })
+      });
+      expect(draftEvaluation.status).toBe(200);
+      const hiddenResults = await fetch(`${baseUrl}/api/results`, { headers: studentHeaders });
+      expect(hiddenResults.status).toBe(200);
+      await expect(hiddenResults.json()).resolves.toEqual([]);
+      const hiddenSubmission = await fetch(`${baseUrl}/api/student/submissions`, { headers: studentHeaders });
+      await expect(hiddenSubmission.json()).resolves.toEqual(
+        expect.arrayContaining([expect.objectContaining({ teamNumber: 997, evaluation: null })])
+      );
+
+      const incompletePublication = await fetch(evaluationUrl, {
+        method: "PUT",
+        headers: teacherHeaders,
+        body: JSON.stringify({
+          projectId: student.projectId,
+          alignmentScore: 4,
+          contextScore: 3,
+          feasibilityScore: null,
+          evidenceScore: 4,
+          observations: "No debe publicarse sin todos los criterios.",
+          publish: true
+        })
+      });
+      expect(incompletePublication.status).toBe(422);
+
+      const publishedEvaluation = await fetch(evaluationUrl, {
+        method: "PUT",
+        headers: teacherHeaders,
+        body: JSON.stringify({
+          projectId: student.projectId,
+          alignmentScore: 4,
+          contextScore: 3,
+          feasibilityScore: 5,
+          evidenceScore: 4,
+          observations: "Evaluación sintética publicada.",
+          publish: true
+        })
+      });
+      expect(publishedEvaluation.status).toBe(200);
+      await expect(publishedEvaluation.json()).resolves.toMatchObject({ total: 4 });
+
+      const publishedResults = await fetch(`${baseUrl}/api/results`, { headers: studentHeaders });
+      expect(publishedResults.status).toBe(200);
+      await expect(publishedResults.json()).resolves.toEqual([
+        expect.objectContaining({
+          projectId: student.projectId,
+          teamNumber: 997,
+          evaluation: expect.objectContaining({
+            alignmentScore: 4,
+            contextScore: 3,
+            feasibilityScore: 5,
+            evidenceScore: 4,
+            total: 4
+          })
+        })
+      ]);
+
+      const lockedSubmission = await fetch(`${baseUrl}/api/student/submissions/${student.projectId}`, {
+        method: "PUT",
+        headers: studentHeaders,
+        body: JSON.stringify({ title: "Cambio posterior", summary: "No permitido", conclusions: "No permitido" })
+      });
+      expect(lockedSubmission.status).toBe(409);
+      const lockedTeamChange = await fetch(`${baseUrl}/api/student/teams`, {
+        method: "PUT",
+        headers: studentHeaders,
+        body: JSON.stringify({ projectId: student.projectId, teamNumber: 998 })
+      });
+      expect(lockedTeamChange.status).toBe(409);
+      const lockedEvaluation = await fetch(evaluationUrl, {
+        method: "PUT",
+        headers: teacherHeaders,
+        body: JSON.stringify({
+          projectId: student.projectId,
+          alignmentScore: 5,
+          contextScore: 5,
+          feasibilityScore: 5,
+          evidenceScore: 5,
+          observations: "No debe cambiarse.",
+          publish: false
+        })
+      });
+      expect(lockedEvaluation.status).toBe(409);
+
+      await pool.query(
+        `INSERT INTO cntxt.site_user_roles (auth_user_id, role_code, granted_by) VALUES ($1, 'guest', $1)
+         ON CONFLICT (auth_user_id, role_code) DO NOTHING`,
+        [userId]
+      );
+      await pool.query(
+        `INSERT INTO cntxt.guest_project_access (auth_user_id, project_id, granted_by)
+         VALUES ($1, $2, $1) ON CONFLICT (auth_user_id, project_id) DO NOTHING`,
+        [userId, student.projectId]
+      );
+      const guestResponse = await fetch(`${baseUrl}/api/guest/projects`, { headers: studentHeaders });
+      expect(guestResponse.status).toBe(200);
+      const guestSummaries = (await guestResponse.json()) as Array<Record<string, unknown>>;
+      const projectMetadata = await pool.query<{ project_title: string; project_statement: string }>(
+        `SELECT project_title, project_statement FROM cntxt.classroom_projects WHERE project_id = $1`,
+        [student.projectId]
+      );
+      const project = projectMetadata.rows[0];
+      if (!project) throw new Error("Expected the synthetic classroom project.");
+      expect(guestSummaries).toEqual([
+        {
+          projectId: student.projectId,
+          title: project.project_title,
+          summary: project.project_statement,
+          teams: [teamTitle, "Equipo alternativo e2e"]
+        }
+      ]);
+      expect(JSON.stringify(guestSummaries)).not.toContain("Resumen sintético");
+      const deniedGuestAccess = await fetch(`${baseUrl}/api/guest/projects`, { headers: teacherHeaders });
+      expect(deniedGuestAccess.status).toBe(403);
+    } finally {
+      await pool.query("DELETE FROM cntxt.guest_project_access WHERE auth_user_id = $1 AND project_id = $2", [
+        userId,
+        student.projectId
+      ]);
+      await pool.query("DELETE FROM cntxt.site_user_roles WHERE auth_user_id = $1 AND role_code = 'guest'", [userId]);
+      await pool.query("DELETE FROM cntxt.project_teams WHERE project_id = $1 AND team_number = ANY($2::integer[])", [
+        student.projectId,
+        teamNumbers
+      ]);
+      await pool.query("DELETE FROM cntxt.student_auth_links WHERE auth_user_id = $1", [userId]);
+    }
+  });
+
   it("denies authenticated non-administrators every Server settings endpoint", async () => {
     const login = await (await test).test.login({ userId });
     const headers = new Headers(login.headers);
@@ -267,6 +788,149 @@ describe.skipIf(!databaseUrl)("Better Auth Express sessions", () => {
       maintenanceEnabled = false;
     }
   });
+
+  it("persists administrator access, role permissions, and student identity links through Express", async () => {
+    const login = await (await test).test.login({ userId });
+    const headers = new Headers(login.headers);
+    headers.set("origin", allowedOrigin);
+    headers.set("content-type", "application/json");
+    const firstStudentId = `CNTXT-TEST-LINK-${crypto.randomUUID()}`;
+    const secondStudentId = `CNTXT-TEST-LINK-${crypto.randomUUID()}`;
+    const accountId = `CNTXT-TEST-CREDENTIAL-${crypto.randomUUID()}`;
+    const auditStart = await pool.query<{ audit_id: number | string }>(
+      "SELECT coalesce(max(audit_id), 0) AS audit_id FROM cntxt.academic_admin_audit"
+    );
+    const auditStartId = Number(auditStart.rows[0]?.audit_id ?? 0);
+
+    await pool.query(
+      `INSERT INTO cntxt.account (id, "accountId", "providerId", "userId", "updatedAt")
+       VALUES ($1, $2, 'credential', $3, now())`,
+      [accountId, accountId, userId]
+    );
+    await pool.query(
+      `INSERT INTO cntxt.students (student_id, student_first_name, student_last_name)
+       VALUES ($1, 'Estudiante', 'Sintético'), ($2, 'Estudiante', 'Sintético')`,
+      [firstStudentId, secondStudentId]
+    );
+    await pool.query("INSERT INTO cntxt.admin_users (auth_user_id, granted_by) VALUES ($1, $1)", [userId]);
+
+    try {
+      const access = await fetch(`${baseUrl}/api/admin/access`, { headers });
+      expect(access.status).toBe(200);
+      await expect(access.json()).resolves.toMatchObject({ isAdmin: true });
+
+      const roleUpdate = await fetch(`${baseUrl}/api/admin/users/${userId}/roles/guest`, {
+        method: "PUT",
+        headers,
+        body: "{}"
+      });
+      expect(roleUpdate.status).toBe(200);
+      await expect(
+        pool.query("SELECT role_code FROM cntxt.site_user_roles WHERE auth_user_id = $1 AND role_code = 'guest'", [
+          userId
+        ])
+      ).resolves.toMatchObject({ rowCount: 1 });
+
+      const permissionsUpdate = await fetch(`${baseUrl}/api/admin/roles/guest`, {
+        method: "PUT",
+        headers,
+        body: JSON.stringify({ permissions: ["guest.summary"] })
+      });
+      expect(permissionsUpdate.status).toBe(200);
+      await expect(
+        pool.query(
+          "SELECT permission_code FROM cntxt.site_role_permissions WHERE role_code = 'guest' ORDER BY permission_code"
+        )
+      ).resolves.toMatchObject({ rows: [{ permission_code: "guest.summary" }] });
+
+      const projectId = fixtureTeachers[0]?.projectId;
+      if (!projectId) throw new Error("Expected the first synthetic project fixture.");
+      const guestAccessAssigned = await fetch(`${baseUrl}/api/admin/guest-access`, {
+        method: "PUT",
+        headers,
+        body: JSON.stringify({ authUserId: userId, projectId, assigned: true })
+      });
+      expect(guestAccessAssigned.status).toBe(200);
+      await expect(
+        pool.query("SELECT 1 FROM cntxt.guest_project_access WHERE auth_user_id = $1 AND project_id = $2", [
+          userId,
+          projectId
+        ])
+      ).resolves.toMatchObject({ rowCount: 1 });
+
+      const guestAccessRemoved = await fetch(`${baseUrl}/api/admin/guest-access`, {
+        method: "PUT",
+        headers,
+        body: JSON.stringify({ authUserId: userId, projectId, assigned: false })
+      });
+      expect(guestAccessRemoved.status).toBe(200);
+      await expect(
+        pool.query("SELECT 1 FROM cntxt.guest_project_access WHERE auth_user_id = $1 AND project_id = $2", [
+          userId,
+          projectId
+        ])
+      ).resolves.toMatchObject({ rowCount: 0 });
+
+      const linked = await fetch(`${baseUrl}/api/admin/student-links`, {
+        method: "POST",
+        headers,
+        body: JSON.stringify({ studentId: firstStudentId, authUserId: userId })
+      });
+      expect(linked.status).toBe(200);
+      await expect(
+        pool.query("SELECT linked_by FROM cntxt.student_auth_links WHERE student_id = $1", [firstStudentId])
+      ).resolves.toMatchObject({ rows: [{ linked_by: userId }] });
+
+      const duplicateLink = await fetch(`${baseUrl}/api/admin/student-links`, {
+        method: "POST",
+        headers,
+        body: JSON.stringify({ studentId: secondStudentId, authUserId: userId })
+      });
+      expect(duplicateLink.status).toBe(409);
+      await expect(duplicateLink.json()).resolves.toMatchObject({
+        error: { code: "STUDENT_IDENTITY_CONFLICT" }
+      });
+
+      const unlinked = await fetch(`${baseUrl}/api/admin/student-links/${encodeURIComponent(firstStudentId)}`, {
+        method: "DELETE",
+        headers
+      });
+      expect(unlinked.status).toBe(200);
+      await expect(
+        pool.query("SELECT 1 FROM cntxt.student_auth_links WHERE student_id = $1", [firstStudentId])
+      ).resolves.toMatchObject({ rowCount: 0 });
+
+      const audit = await pool.query<{ action: string; actor_user_id: string }>(
+        `SELECT action, actor_user_id FROM cntxt.academic_admin_audit
+         WHERE actor_user_id = $1 AND audit_id > $2 ORDER BY audit_id`,
+        [userId, auditStartId]
+      );
+      expect(audit.rows.map((row) => row.action)).toEqual([
+        "site_role_assigned",
+        "role_permissions_updated",
+        "guest_project_assigned",
+        "guest_project_removed",
+        "student_identity_linked",
+        "student_identity_unlinked"
+      ]);
+      expect(audit.rows.every((row) => row.actor_user_id === userId)).toBe(true);
+    } finally {
+      await pool.query("DELETE FROM cntxt.student_auth_links WHERE student_id = ANY($1::text[])", [
+        [firstStudentId, secondStudentId]
+      ]);
+      await pool.query("DELETE FROM cntxt.guest_project_access WHERE auth_user_id = $1", [userId]);
+      await pool.query("DELETE FROM cntxt.admin_users WHERE auth_user_id = $1", [userId]);
+      await pool.query("DELETE FROM cntxt.site_user_roles WHERE auth_user_id = $1 AND role_code = 'guest'", [userId]);
+      await pool.query("DELETE FROM cntxt.academic_admin_audit WHERE actor_user_id = $1 AND audit_id > $2", [
+        userId,
+        auditStartId
+      ]);
+      await pool.query("DELETE FROM cntxt.students WHERE student_id = ANY($1::text[])", [
+        [firstStudentId, secondStudentId]
+      ]);
+      await pool.query("DELETE FROM cntxt.account WHERE id = $1", [accountId]);
+    }
+  });
 });
 const env = { ALLOWED_ORIGIN: "https://cntxt.example" } as BackendEnv;
 const servers: Array<ReturnType<ReturnType<typeof createApp>["listen"]>> = [];
@@ -307,6 +971,28 @@ describe("Express API adapter", () => {
     expect(response.headers.get("access-control-allow-origin")).toBe("https://cntxt.example");
     expect(response.headers.get("access-control-allow-credentials")).toBe("true");
     expect(response.headers.get("access-control-allow-methods")).toContain("DELETE");
+  });
+
+  it("registers the public maintenance endpoint before any auth-options request", async () => {
+    const maintenanceStatus = vi.fn(async () => ({ enabled: true, message: "Mantenimiento programado." }));
+    const serverSettings = { maintenanceStatus } as unknown as Parameters<typeof createApp>[4];
+    const baseUrl = await startServer(undefined, undefined, serverSettings);
+
+    const response = await fetch(`${baseUrl}/api/site/maintenance`);
+
+    expect(response.status).toBe(200);
+    await expect(response.json()).resolves.toEqual({ enabled: true, message: "Mantenimiento programado." });
+    expect(maintenanceStatus).toHaveBeenCalledOnce();
+  });
+
+  it("returns an Express not-found response for unregistered routes", async () => {
+    const baseUrl = await startServer();
+    const response = await fetch(`${baseUrl}/not-a-route`);
+
+    expect(response.status).toBe(404);
+    await expect(response.json()).resolves.toEqual({
+      error: { code: "NOT_FOUND", message: "La ruta no existe." }
+    });
   });
 
   it("preserves authentication requirements for API routes", async () => {

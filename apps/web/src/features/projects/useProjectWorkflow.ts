@@ -46,6 +46,8 @@ const toPayload = (project: ProyectoAula): ProyectoPayload => ({
 interface ProjectWorkflowOptions {
   authenticated: boolean;
   siteAccess: SiteAccess | null;
+  context: ContextoResponse | null;
+  catalogs: Catalogos | null;
   setBusy: Dispatch<SetStateAction<boolean>>;
   setError: Dispatch<SetStateAction<string>>;
   setMessage: Dispatch<SetStateAction<string>>;
@@ -54,12 +56,12 @@ interface ProjectWorkflowOptions {
 export const useProjectWorkflow = ({
   authenticated,
   siteAccess,
+  context,
+  catalogs,
   setBusy,
   setError,
   setMessage
 }: ProjectWorkflowOptions) => {
-  const [context, setContext] = useState<ContextoResponse | null>(null);
-  const [catalogs, setCatalogs] = useState<Catalogos | null>(null);
   const [group, setGroup] = useState<Grupo | null>(null);
   const [students, setStudents] = useState<Estudiante[]>([]);
   const [curriculum, setCurriculum] = useState<Curriculo | null>(null);
@@ -68,30 +70,6 @@ export const useProjectWorkflow = ({
   const [draftVersion, setDraftVersion] = useState<number | null>(null);
   const [drafts, setDrafts] = useState<ProyectoBorradorResumen[]>([]);
   const [draftsLoading, setDraftsLoading] = useState(false);
-
-  useEffect(() => {
-    if (!authenticated || !siteAccess) return;
-    const needsTeacherContext =
-      siteAccess.permissions.includes("project.register") || siteAccess.permissions.includes("project.evaluate");
-    if (!needsTeacherContext) {
-      setContext(null);
-      setCatalogs(null);
-      return;
-    }
-    setBusy(true);
-    Promise.all([
-      api.context(),
-      siteAccess.permissions.includes("project.register") ? api.catalogs() : Promise.resolve(null)
-    ])
-      .then(([loadedContext, loadedCatalogs]) => {
-        setContext(loadedContext);
-        setCatalogs(loadedCatalogs);
-      })
-      .catch((reason: unknown) =>
-        setError(reason instanceof Error ? reason.message : "No fue posible cargar el contexto.")
-      )
-      .finally(() => setBusy(false));
-  }, [authenticated, siteAccess, setBusy, setError]);
 
   useEffect(() => {
     if (!authenticated || !siteAccess?.permissions.includes("project.register")) return;

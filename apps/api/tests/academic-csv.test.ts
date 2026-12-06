@@ -2,7 +2,7 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { ACADEMIC_CSV_HEADERS, readAcademicCsv } from "../src/academic-csv";
+import { ACADEMIC_CSV_HEADERS, readAcademicCsv } from "../src/infrastructure/academic-csv-reader";
 
 let directory = "";
 

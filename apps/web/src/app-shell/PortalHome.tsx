@@ -1,0 +1,39 @@
+import type { PortalView } from "../navigation";
+
+interface PortalHomeProps {
+  userName?: string;
+  roles: string[];
+  navItems: Array<{ view: PortalView; label: string }>;
+  onNavigate: (view: PortalView) => void;
+}
+
+export function PortalHome({ userName, roles, navItems, onNavigate }: PortalHomeProps) {
+  return (
+    <section className="portal-home" aria-labelledby="portal-home-title">
+      <span className="eyebrow">CNTXT · ESPACIO DE TRABAJO</span>
+      <h1 id="portal-home-title">Bienvenido{userName ? `, ${userName}` : ""}</h1>
+      <p>Accede a las herramientas disponibles para tus roles: {roles.join(", ") || "sin rol asignado"}.</p>
+      <img
+        className="institution-banner"
+        src="https://lh3.googleusercontent.com/d/1hUwddEefG1UiQgir6NPqTWfjC77BH8-H"
+        alt="Banner institucional de la Institución Universitaria Pascual Bravo"
+      />
+      {navItems.length === 1 ? (
+        <div className="alert">
+          Tu cuenta aún no tiene permisos de trabajo asignados. Contacta al administrador del sitio.
+        </div>
+      ) : (
+        <div className="portal-shortcuts">
+          {navItems
+            .filter((item) => item.view !== "home")
+            .map((item) => (
+              <button className="portal-shortcut" key={item.view} onClick={() => onNavigate(item.view)}>
+                <strong>{item.label}</strong>
+                <span>Ir al espacio</span>
+              </button>
+            ))}
+        </div>
+      )}
+    </section>
+  );
+}

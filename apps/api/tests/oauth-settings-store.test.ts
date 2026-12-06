@@ -6,8 +6,9 @@ vi.mock("../src/auth", () => ({
 }));
 
 import { AuthRuntime } from "../src/auth-runtime";
-import { OAuthSettingsStore } from "../src/oauth-settings-store";
+import { PostgresOAuthSettingsRepository } from "../src/infrastructure/postgres/oauth-settings-repository";
 import { decryptOAuthSecret } from "../src/oauth-settings";
+import { OAuthSettingsService } from "@cntxt/backend/application/oauth-settings/oauth-settings-service";
 import type { AuthConfig } from "../src/auth";
 
 interface StoredRow {
@@ -82,16 +83,22 @@ const pools: Pool[] = [];
 
 afterEach(() => vi.clearAllMocks());
 
-describe("OAuthSettingsStore", () => {
+const serviceFor = (pool: Pool, runtime: AuthRuntime, config: AuthConfig) =>
+  new OAuthSettingsService(new PostgresOAuthSettingsRepository(pool, runtime, config), {
+    hasPermission: vi.fn(async () => true),
+    isAdministrator: vi.fn(async () => true)
+  });
+
+describe("OAuth settings service and repository", () => {
   it("initializes safely with password access and no Google domain policy", async () => {
     const fake = createFakePool();
     pools.push(fake.pool);
     const configWithoutDomains = { ...baseConfig, allowedDomain: "" };
     const runtime = new AuthRuntime(fake.pool, configWithoutDomains);
-    const store = new OAuthSettingsStore(fake.pool, runtime, configWithoutDomains);
-    await store.initialize();
+    const service = serviceFor(fake.pool, runtime, configWithoutDomains);
+    await service.initialize();
 
-    expect(await store.read()).toMatchObject({
+    expect(await service.read("admin-user")).toMatchObject({
       allowedDomains: [],
       passwordEnabled: true,
       googleConfigured: false
@@ -107,20 +114,17 @@ describe("OAuthSettingsStore", () => {
     const fake = createFakePool();
     pools.push(fake.pool);
     const runtime = new AuthRuntime(fake.pool, baseConfig);
-    const store = new OAuthSettingsStore(fake.pool, runtime, baseConfig);
-    await store.initialize();
+    const service = serviceFor(fake.pool, runtime, baseConfig);
+    await service.initialize();
 
-    const saved = await store.update(
-      {
-        authBaseURL: "https://auth.example.test",
-        allowedOrigins: ["https://web.example.test"],
-        allowedDomains: ["example.test", "partner.test"],
-        passwordEnabled: true,
-        googleClientId: "google-client-id",
-        googleClientSecret: "google-client-secret"
-      },
-      "admin-user-1"
-    );
+    const saved = await service.update("admin-user-1", {
+      authBaseURL: "https://auth.example.test",
+      allowedOrigins: ["https://web.example.test"],
+      allowedDomains: ["example.test", "partner.test"],
+      passwordEnabled: true,
+      googleClientId: "google-client-id",
+      googleClientSecret: "google-client-secret"
+    });
 
     expect(saved.googleConfigured).toBe(true);
     expect(saved.allowedDomains).toEqual(["example.test", "partner.test"]);
@@ -141,43 +145,34 @@ describe("OAuthSettingsStore", () => {
     const fake = createFakePool();
     pools.push(fake.pool);
     const runtime = new AuthRuntime(fake.pool, baseConfig);
-    const store = new OAuthSettingsStore(fake.pool, runtime, baseConfig);
-    await store.initialize();
-    await store.update(
-      {
-        authBaseURL: "http://localhost:3000",
-        allowedOrigins: ["http://localhost:5173"],
-        allowedDomains: ["example.test"],
-        passwordEnabled: true,
-        googleClientId: "google-client-id",
-        googleClientSecret: "google-client-secret"
-      },
-      "admin-user-1"
-    );
+    const service = serviceFor(fake.pool, runtime, baseConfig);
+    await service.initialize();
+    await service.update("admin-user-1", {
+      authBaseURL: "http://localhost:3000",
+      allowedOrigins: ["http://localhost:5173"],
+      allowedDomains: ["example.test"],
+      passwordEnabled: true,
+      googleClientId: "google-client-id",
+      googleClientSecret: "google-client-secret"
+    });
     const encrypted = fake.getRow()?.google_client_secret_ciphertext;
 
-    await store.update(
-      {
-        authBaseURL: "http://localhost:3000",
-        allowedOrigins: ["http://localhost:5173"],
-        allowedDomains: ["partner.test"],
-        passwordEnabled: true,
-        googleClientId: "google-client-id"
-      },
-      "admin-user-1"
-    );
+    await service.update("admin-user-1", {
+      authBaseURL: "http://localhost:3000",
+      allowedOrigins: ["http://localhost:5173"],
+      allowedDomains: ["partner.test"],
+      passwordEnabled: true,
+      googleClientId: "google-client-id"
+    });
     const active = runtime.snapshot();
     await expect(
-      store.update(
-        {
-          authBaseURL: "http://localhost:3000",
-          allowedOrigins: ["http://localhost:5173"],
-          allowedDomains: [],
-          passwordEnabled: true,
-          googleClientId: "google-client-id"
-        },
-        "admin-user-1"
-      )
+      service.update("admin-user-1", {
+        authBaseURL: "http://localhost:3000",
+        allowedOrigins: ["http://localhost:5173"],
+        allowedDomains: [],
+        passwordEnabled: true,
+        googleClientId: "google-client-id"
+      })
     ).rejects.toThrow();
 
     const migratedCiphertext = fake.getRow()?.google_client_secret_ciphertext;

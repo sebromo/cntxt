@@ -247,6 +247,20 @@ It must not reuse the protected `cntxt-csv-test` database or weaken its preview-
 
 Automated E2E cleanup must be restricted to its own pinned test infrastructure. It must never affect the development database, normal Compose database, institutional data, or protected CSV acceptance volume.
 
+CI runs the project-draft and CSV-preview browser tests against a separate PostgreSQL 19 `cntxt_csv_e2e_test` database, not the protected CSV database. The test database has synthetic teacher fixtures and a bootstrapped synthetic administrator. The project workflow verifies draft recovery; the CSV workflow uploads both repository fixtures, checks preview status and row counts, enforces a 60-second limit per file, and never clicks **Confirmar aplicación**.
+
+To run the project-draft and CSV-preview tests locally, provision a dedicated PostgreSQL 19 test database and prepare it with `npm run db:setup-test -w @cntxt/api`. Bootstrap a synthetic administrator on that database with `npm run admin:bootstrap -w @cntxt/api -- test-admin@example.test "CNTXT E2E Administrator"` and a process-only `AUTH_BOOTSTRAP_PASSWORD`; start API and Vite using the same database, origin, periods, and Better Auth settings. Then run:
+
+```bash
+npx playwright install chromium
+CNTXT_TEST_WEB_URL=http://localhost:5173 \
+CNTXT_TEST_TEACHER_EMAIL=docente.alpha@example.test \
+CNTXT_TEST_TEACHER_PASSWORD=cntxt-local-2026 \
+CNTXT_TEST_ADMIN_EMAIL=test-admin@example.test \
+CNTXT_TEST_ADMIN_PASSWORD="$AUTH_BOOTSTRAP_PASSWORD" \
+npm run test:e2e --workspace @cntxt/web -- project-draft.spec.ts import-preview.spec.ts
+```
+
 ### 4.3 Existing Automated Coverage
 
 Current automated tests use synthetic data. Coverage includes:
@@ -327,6 +341,7 @@ Database integration tests should use a dedicated test database or isolated sche
 ## 6. Institutional CSV Testing
 
 The admin CSV workflow validates the exact 27-column institutional file contract.
+The two committed CSV fixtures contain one synthetic enrollment each and do not contain institutional records.
 
 The parser exposes only the academic allowlist: student and teacher identifications, internal course code, names, institutional email, program, department, and the required academic fields.
 
@@ -383,9 +398,9 @@ npm run test -w @cntxt/api
 
 Use a test-only password and URL-encode reserved characters. The setup command does not create the database; it only migrates and seeds the explicitly named test database.
 
-The integration test uses synthetic fixtures and covers Better Auth email sign-in with public sign-up disabled, session persistence/expiry/revocation, teacher-scoped groups/projects, and shared curriculum/integration-course reads through the same account used for migrations.
+The PostgreSQL API integration tests use synthetic fixtures and cover Better Auth email sign-in with public sign-up disabled, session persistence/expiry/revocation, teacher-scoped groups/projects, and shared curriculum/integration-course reads through the same account used for migrations. They also exercise administrator access, role-permission persistence, student identity-link conflict/unlink behavior and audit attribution, plus server-settings persistence and OAuth secret encryption/clearing against PostgreSQL 19.
 
-The regular test command skips the database suite when `AUTH_TEST_DATABASE_URL` is unset.
+The regular test command skips PostgreSQL-dependent test groups when `AUTH_TEST_DATABASE_URL` is unset; run the documented setup and test commands to execute them.
 
 Never point either test URL at production or the imported development database.
 

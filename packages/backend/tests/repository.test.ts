@@ -7,7 +7,7 @@ const { withClient } = vi.hoisted(() => ({ withClient: vi.fn() }));
 
 vi.mock("../src/db/postgres", () => ({ withClient }));
 
-import { CntxtRepository } from "../src/infrastructure/postgres/repositories/cntxt";
+import { PostgresAcademicGroupRepository } from "../src/infrastructure/postgres/repositories/academic-group-repository";
 import { PostgresProjectRepository } from "../src/infrastructure/postgres/repositories/project-repository";
 
 const env = {
@@ -29,7 +29,7 @@ const groupRow = {
 const user = { email: "ana@example.test", subject: "google-sub-1" };
 const projectActor = { id: user.subject, email: user.email };
 
-describe("CNTXT PostgreSQL repository", () => {
+describe("PostgreSQL repositories", () => {
   beforeEach(() => {
     vi.clearAllMocks();
   });
@@ -40,7 +40,7 @@ describe("CNTXT PostgreSQL repository", () => {
     );
     withClient.mockImplementation(async (_env, operation) => operation({ query } as unknown as Client));
 
-    const groups = await new CntxtRepository(env).groupsForUser(user);
+    const groups = await new PostgresAcademicGroupRepository(env).groupsForUser(user, "20262");
 
     expect(query).toHaveBeenCalledWith(expect.stringContaining("matching_teachers"), ["ana@example.test", "20262"]);
     expect(groups[0]).toMatchObject({
@@ -56,7 +56,9 @@ describe("CNTXT PostgreSQL repository", () => {
     );
     withClient.mockImplementation(async (_env, operation) => operation({ query } as unknown as Client));
 
-    await expect(new CntxtRepository(env).studentsForGroup("ME0017-001", user)).rejects.toMatchObject({
+    await expect(
+      new PostgresAcademicGroupRepository(env).studentsForGroup("ME0017-001", user, "20262")
+    ).rejects.toMatchObject({
       code: "GROUP_FORBIDDEN",
       message: "El grupo no está asignado al usuario."
     });

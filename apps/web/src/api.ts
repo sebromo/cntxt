@@ -131,7 +131,7 @@ export const api = {
   applyAcademicImport: (id: string) =>
     request<{ import: AdminImport; written: Record<string, number> }>(
       `/api/admin/imports/${encodeURIComponent(id)}/apply`,
-      { method: "POST" }
+      { method: "POST", body: JSON.stringify({ confirm: true }) }
     ),
   adminRecords: (entity: AdminEntity, query: string, period: string, offset = 0) =>
     request<{ total: number; records: Array<Record<string, unknown>> }>(

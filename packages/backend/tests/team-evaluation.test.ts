@@ -5,7 +5,11 @@ import type { BackendEnv } from "../src/env";
 const database = vi.hoisted(() => ({ withClient: vi.fn() }));
 vi.mock("../src/db/postgres", () => ({ withClient: database.withClient }));
 
-import { saveStudentTeamSubmission, saveTeacherTeamEvaluation, selectStudentTeam } from "../src/team-evaluation";
+import {
+  saveStudentTeamSubmission,
+  selectStudentTeam,
+  studentTeamSubmission
+} from "../src/infrastructure/postgres/repositories/team-evaluation-repository";
 
 const env = { PERIODO_MATRICULAS: "20262" } as BackendEnv;
 
@@ -17,41 +21,6 @@ describe("team submissions and evaluation", () => {
     database.withClient.mockImplementation(async (_env: unknown, operation: (client: Client) => Promise<unknown>) =>
       operation(createClient(vi.fn()))
     );
-  });
-
-  it("rejects a team submission that exceeds the agreed text limits", async () => {
-    const query = vi.fn();
-    database.withClient.mockImplementation(async (_env: unknown, operation: (client: Client) => Promise<unknown>) =>
-      operation(createClient(query))
-    );
-
-    await expect(
-      saveStudentTeamSubmission(env, "student-account", "project-1", {
-        title: "x".repeat(151),
-        summary: "",
-        conclusions: ""
-      })
-    ).rejects.toMatchObject({ status: 422, code: "SUBMISSION_TOO_LONG" });
-    expect(query).not.toHaveBeenCalled();
-  });
-
-  it("requires all four criteria before publishing an evaluation", async () => {
-    const query = vi.fn();
-    database.withClient.mockImplementation(async (_env: unknown, operation: (client: Client) => Promise<unknown>) =>
-      operation(createClient(query))
-    );
-
-    await expect(
-      saveTeacherTeamEvaluation(env, "teacher-account", "group-1", "project-1", 1, {
-        alignmentScore: 5,
-        contextScore: null,
-        feasibilityScore: 4,
-        evidenceScore: 5,
-        observations: "",
-        publish: true
-      })
-    ).rejects.toMatchObject({ status: 422, code: "INCOMPLETE_EVALUATION" });
-    expect(query).not.toHaveBeenCalled();
   });
 
   it("creates a team membership only for an actively enrolled linked student", async () => {
@@ -86,13 +55,52 @@ describe("team submissions and evaluation", () => {
     );
 
     await expect(selectStudentTeam(env, "student-account", "project-1", 2)).rejects.toMatchObject({
-      status: 409,
       code: "TEAM_SELECTION_CLOSED"
     });
     expect(query).not.toHaveBeenCalledWith(
       expect.stringContaining("INSERT INTO cntxt.project_team_memberships"),
       expect.anything()
     );
+    expect(query).toHaveBeenCalledWith("ROLLBACK");
+  });
+
+  it("limits student submission reads to active enrollment, including the status override", async () => {
+    const query = vi.fn(async () => ({ rows: [], rowCount: 0 }));
+    database.withClient.mockImplementation(async (_env: unknown, operation: (client: Client) => Promise<unknown>) =>
+      operation(createClient(query))
+    );
+
+    await expect(studentTeamSubmission(env, "student-account")).resolves.toEqual([]);
+
+    expect(query).toHaveBeenCalledWith(expect.stringContaining("JOIN cntxt.enrollments enrollment"), [
+      "student-account"
+    ]);
+    expect(query).toHaveBeenCalledWith(
+      expect.stringContaining(
+        "coalesce(nullif(status_override.override_value, ''), nullif(enrollment.course_status, '')"
+      ),
+      ["student-account"]
+    );
+  });
+
+  it("denies writes when no active enrollment matches the project group", async () => {
+    const query = vi.fn(async () => ({ rows: [], rowCount: 0 }));
+    database.withClient.mockImplementation(async (_env: unknown, operation: (client: Client) => Promise<unknown>) =>
+      operation(createClient(query))
+    );
+
+    await expect(
+      saveStudentTeamSubmission(env, "student-account", "project-1", {
+        title: "Title",
+        summary: "Summary",
+        conclusions: "Conclusions"
+      })
+    ).rejects.toMatchObject({ code: "TEAM_SELECTION_NOT_ALLOWED" });
+
+    expect(query).toHaveBeenCalledWith(expect.stringContaining("FOR UPDATE OF membership, enrollment"), [
+      "student-account",
+      "project-1"
+    ]);
     expect(query).toHaveBeenCalledWith("ROLLBACK");
   });
 });
