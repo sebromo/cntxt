@@ -20,7 +20,10 @@ RUN npm prune --omit=dev
 FROM node:26-bookworm-slim@sha256:c54438ba7af5c051f986abcbd084d07111a0c442343f3c27941806a4dddcb57c AS runtime
 ENV NODE_ENV=production
 WORKDIR /app
-RUN rm -rf /usr/local/lib/node_modules/npm \
+RUN apt-get update \
+  && apt-get upgrade -y --no-install-recommends \
+  && rm -rf /var/lib/apt/lists/* \
+  && rm -rf /usr/local/lib/node_modules/npm \
   && rm -f /usr/local/bin/npm /usr/local/bin/npx \
   && mkdir -p /var/lib/cntxt/branding /var/lib/cntxt/auth \
   && chown -R node:node /var/lib/cntxt
