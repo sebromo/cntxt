@@ -2,7 +2,7 @@
 
 ## 1. Instruction Hierarchy
 
-- Read and follow the root `AGENTS.md`. It defines the architecture, engineering standards, security requirements, and data-preservation rules.
+- Read and follow the root `agents.md`. It defines the architecture, engineering standards, security requirements, and data-preservation rules.
 - This file defines additional Copilot execution requirements.
 - `TESTING.md` is the canonical source for test selection, commands, test environments, and acceptance procedures.
 - The user's task prompt defines the requested objective and scope.

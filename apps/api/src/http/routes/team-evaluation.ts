@@ -75,7 +75,20 @@ const execute =
       });
   };
 
-export const createTeamEvaluationRouter = (service: TeamEvaluationService, resolveActor: ActorResolver): Router => {
+export const createTeamEvaluationRouter = (
+  service: Pick<
+    TeamEvaluationService,
+    | "studentTeamOptions"
+    | "selectStudentTeam"
+    | "studentSubmissions"
+    | "saveStudentSubmission"
+    | "teacherTeamSubmissions"
+    | "saveTeacherEvaluation"
+    | "guestProjectSummaries"
+    | "results"
+  >,
+  resolveActor: ActorResolver
+): Router => {
   const router = Router();
 
   router.get(

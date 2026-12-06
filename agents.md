@@ -10,9 +10,9 @@ CNTXT is an academic project-management and institutional-data application.
 
 The intended architecture is a TypeScript modular monolith:
 
-- React + TypeScript frontend.
-- Node.js + TypeScript backend using Express.
-- PostgreSQL persistence.
+- Node.js 26 API using TypeScript and Express 5.
+- React + TypeScript frontend built with Vite.
+- PostgreSQL 19 persistence accessed with `pg`.
 - npm workspaces.
 - Shared contracts and validation.
 - Better Auth for authentication.
@@ -130,12 +130,16 @@ Support both:
 
 Use configuration such as `DATABASE_URL`; do not hard-code hostnames, database locations, or credentials.
 
-Preserve CNTXT's dedicated database/schema and separate database roles.
+Preserve CNTXT's dedicated database/schema and use configured connection URLs.
+The current Compose deployment uses one `cntxt` account and the same
+`DATABASE_URL` for the one-shot migration service and API; the official
+PostgreSQL image makes its initial `POSTGRES_USER` a superuser. Do not describe
+the current deployment as having separate runtime and migration roles.
 
-- Runtime credentials must be restricted to the operations required by the running application.
-- Migration credentials must be separate and more privileged only as necessary.
-- The API must never receive migration credentials.
-- The application must not require PostgreSQL superuser access.
+- Never add credentials beyond the current deployment model without updating
+  the deployment configuration and its documentation together.
+- Keep database access private and protect the shared connection credentials.
+- Do not make application logic depend on PostgreSQL's installation location.
 - Do not reuse Moodle's database or database role.
 - Never use a production or institutional database for automated tests.
 

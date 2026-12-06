@@ -7,23 +7,42 @@ student teams, and their associated learning outcomes.
 
 ## Architecture
 
-CNTXT is built as a TypeScript monorepo:
+CNTXT is a TypeScript modular monolith in npm workspaces: one React/Vite web
+application, one Node.js 26 API process using Express 5, and one PostgreSQL 19
+database. The API uses `pg` for direct PostgreSQL access. Docker Compose
+supports a self-contained database or an externally managed PostgreSQL
+instance.
 
-- **Web:** React, TypeScript, and Vite.
-- **API:** Node.js 26 LTS and Express with TypeScript, backed by `packages/backend`.
-- **Database:** PostgreSQL 19; one database (`cntxt`) and account (`cntxt`); the API and one-shot migration service use the same `DATABASE_URL`.
-- **Authentication:** Better Auth supports institutional email/password, Google OAuth, or both on one account.
-- **Institutional data:** PostgreSQL is the operational source. Administrators stage and confirm institutional CSV imports.
-- **Shared package:** Common contracts and validation rules.
+- **Authentication:** Better Auth owns authentication and database-backed
+  sessions, supporting institutional password sign-in and optional Google
+  OAuth. CNTXT application services and policies enforce authorization.
+- **Institutional data:** PostgreSQL is the operational source. Administrators
+  preview and explicitly apply institutional CSV imports.
 
-The single `cntxt` account owns the database and application schema so deployment migrations can apply versioned changes. PostgreSQL stores application data in the `cntxt` schema.
+The default Compose deployment uses the `cntxt` database and account, which
+owns the application schema. The API and one-shot migration service use the
+same `DATABASE_URL`; application data is stored in the `cntxt` schema.
 
 ## Repository structure
 
-- `apps/web` — Web application.
-- `apps/api` — Express process, configuration, logging, and migration commands.
-- `packages/backend` — HTTP handler, PostgreSQL repository/migrations, CSV import workflow, and backend tests used by Node.
-- `packages/shared` — Shared contracts and validation.
+```text
+apps/
+  web/                 React/Vite application shell, features, and browser API client
+  api/                 Express app/routes, Better Auth, API adapters, tests,
+                       composition root, and server startup
+packages/
+  backend/             Domain policies/models, application services and ports,
+                       PostgreSQL adapters, migrations, and backend tests
+  shared/              Browser-safe shared types, contracts, and validation
+docs/architecture/     Architecture overview, module boundaries, and implementation review
+```
+
+In particular, HTTP route registration belongs to `apps/api/src/http/routes/`;
+`packages/backend` does not own the HTTP server or Express routes.
+[`docs/architecture/overview.md`](docs/architecture/overview.md) introduces
+the architecture, and
+[`docs/architecture/module-boundaries.md`](docs/architecture/module-boundaries.md)
+describes dependency rules.
 
 ## Quick Start: Clone and Run
 
@@ -79,7 +98,11 @@ npm run db:migrate-auth -w @cntxt/api
 npm run dev
 ```
 
-Open <http://localhost:5173>. Vite proxies API and authentication requests to Express on port 3000. Run `npm run typecheck` and `npm run build` for static validation. PostgreSQL integration tests are opt-in; read [TESTING.md](TESTING.md) and configure a dedicated test database before running database-backed suites.
+Open <http://localhost:5173>. Vite proxies API and authentication requests to
+Express on port 3000. Run `npm run test:all` for the standard typecheck, lint,
+format, unit-test, and production-build validation. It does not create a
+database or run browser acceptance. PostgreSQL integration and Playwright
+procedures require isolated test environments; see [TESTING.md](TESTING.md).
 
 ## Configure Google OAuth
 
@@ -123,15 +146,13 @@ For password-only local use, Google credentials are not required. To test real G
 ## API
 
 - `GET /health`
-- Better Auth endpoints under `/api/auth/*`, including Google OAuth sign-in/callback and session sign-out.
-- `GET /api/contexto`
-- `GET /api/catalogos`
-- `GET /api/curriculos/:codigoCurso`
-- `GET /api/grupos/:idGrupo/estudiantes`
-- `GET /api/grupos/:idGrupo/proyecto`
-- `PUT` or `POST /api/grupos/:idGrupo/proyecto`
-- `GET /api/cursos/integracion?q=...`
-- `/api/admin/*` — allowlist-protected CSV imports, record overrides, identity links, and audit history.
+- Better Auth endpoints under `/api/auth/*`, including Google OAuth
+  sign-in/callback and session sign-out.
+- Academic context, catalogs, curricula, groups, projects and integration
+  courses.
+- Administration routes for academic imports and records, access control,
+  server settings, OAuth settings, and branding.
+- Team, submission, evaluation, results, and guest-access workflows.
 
 ## Further documentation
 

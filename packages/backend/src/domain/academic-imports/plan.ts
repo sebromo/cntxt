@@ -100,6 +100,13 @@ export interface AcademicLoadPlan {
   rejectedEntities: Record<AcademicLoadEntityType, number>;
 }
 
+export interface AcademicLoadGroupConflict {
+  periodId: string;
+  groupId: string;
+  sourceRows: number;
+  firstRowNumber: number;
+}
+
 interface NormalizedRow {
   periodId: string;
   studentId: string;
@@ -746,5 +753,50 @@ export const buildAcademicLoadPlan = async (
     groups: validGroups,
     enrollments: validEnrollments,
     rejectedEntities
+  };
+};
+
+export const rejectReferencedAcademicGroups = (
+  plan: AcademicLoadPlan,
+  conflicts: readonly AcademicLoadGroupConflict[]
+): AcademicLoadPlan => {
+  if (conflicts.length === 0) return plan;
+
+  const keyFor = (periodId: string, groupId: string): string => JSON.stringify([periodId, groupId]);
+  const conflictedGroups = new Set(conflicts.map(({ periodId, groupId }) => keyFor(periodId, groupId)));
+  const droppedEnrollments = plan.enrollments.filter((enrollment) =>
+    conflictedGroups.has(keyFor(enrollment.periodId, enrollment.groupId))
+  );
+  const rejectedRows = conflicts.reduce((count, conflict) => count + conflict.sourceRows, 0);
+  const issues: AcademicLoadIssue[] = conflicts.map((conflict) => ({
+    issueKey: `entity:GROUP_DATABASE_CONFLICT:${keyFor(conflict.periodId, conflict.groupId)}`,
+    severity: "error",
+    scope: "entity",
+    entityType: "group",
+    entityKey: { periodId: conflict.periodId, groupId: conflict.groupId },
+    rowNumber: conflict.firstRowNumber,
+    affectedRows: conflict.sourceRows,
+    code: "GROUP_REFERENCED_BY_PROJECT",
+    message: "No se puede cambiar la identidad del grupo porque hay proyectos o borradores que lo referencian.",
+    details: {
+      sampleRows: [conflict.firstRowNumber],
+      additionalRows: Math.max(0, conflict.sourceRows - 1)
+    }
+  }));
+
+  return {
+    ...plan,
+    acceptedRows: Math.max(0, plan.acceptedRows - rejectedRows),
+    rejectedRows: plan.sourceRows - Math.max(0, plan.acceptedRows - rejectedRows),
+    issues: [...plan.issues, ...issues],
+    groups: plan.groups.filter((group) => !conflictedGroups.has(keyFor(group.periodId, group.groupId))),
+    enrollments: plan.enrollments.filter(
+      (enrollment) => !conflictedGroups.has(keyFor(enrollment.periodId, enrollment.groupId))
+    ),
+    rejectedEntities: {
+      ...plan.rejectedEntities,
+      group: plan.rejectedEntities.group + conflicts.length,
+      enrollment: plan.rejectedEntities.enrollment + droppedEnrollments.length
+    }
   };
 };

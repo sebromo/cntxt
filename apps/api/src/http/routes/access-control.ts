@@ -59,7 +59,21 @@ const execute =
       });
   };
 
-export const createAccessControlRouter = (service: AccessControlService, resolveActor: ActorResolver): Router => {
+export const createAccessControlRouter = (
+  service: Pick<
+    AccessControlService,
+    | "siteAccessForUser"
+    | "isAdministrator"
+    | "roleSettings"
+    | "updateRolePermissions"
+    | "siteAccessOptions"
+    | "updateUserRole"
+    | "linkStudentIdentity"
+    | "unlinkStudentIdentity"
+    | "updateGuestProjectAccess"
+  >,
+  resolveActor: ActorResolver
+): Router => {
   const router = Router();
   router.use(express.json({ limit: "16kb" }));
 

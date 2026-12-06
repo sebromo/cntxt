@@ -93,12 +93,20 @@ npm run test:all
 
 According to the current root scripts, this aggregates:
 
-- TypeScript checks.
-- Unit tests.
-- Configured opt-in integration tests.
-- Production builds.
+- TypeScript checks for `packages/shared`, `packages/backend`, `apps/api`, and
+  `apps/web`.
+- ESLint checks for those workspaces.
+- Prettier checks for the configured source, configuration, and documentation
+  files.
+- Unit tests in `packages/shared`, `packages/backend`, and `apps/api`.
+- Production builds for the API and web application.
 
-It does not create or start test infrastructure.
+`npm run test:all` does not create or start PostgreSQL, run the opt-in
+PostgreSQL integration suites, start API/Vite for Playwright, install
+Chromium, or run the protected Docker CSV browser acceptance workflow. The
+database-backed test groups are skipped by the regular unit-test run when
+their dedicated URL is absent; the integration and browser procedures below
+must be run separately.
 
 Run it at the end of a substantial implementation task, before final delivery, or at a completed milestone where repository-wide compatibility needs to be verified.
 
@@ -248,18 +256,43 @@ The legacy `npm run docker:test:reset` delegates to this same guarded reset work
 
 The protected CSV acceptance procedure above is intentionally preview-only. It must never click **Confirmar aplicación**.
 
-The separate Playwright E2E suite may test confirmation and transactional import application, but only against its own explicitly isolated disposable environment, dedicated synthetic database, and synthetic fixtures.
+Playwright E2E tests run against their own isolated environment, dedicated
+synthetic PostgreSQL database, and Better Auth fixtures. They do not reuse the
+protected `cntxt-csv-test` database.
 
-It must not reuse the protected `cntxt-csv-test` database or weaken its preview-only acceptance procedure.
+The current browser suite contains three workflows:
 
-Automated E2E cleanup must be restricted to its own pinned test infrastructure. It must never affect the development database, normal Compose database, institutional data, or protected CSV acceptance volume.
+- `project-draft.spec.ts` checks project draft recovery.
+- `import-preview.spec.ts` checks academic CSV preview and does not apply the
+  import.
+- `team-evaluation.spec.ts` checks student team/submission, teacher evaluation,
+  and results workflows.
 
-CI runs the project-draft and CSV-preview browser tests against a separate PostgreSQL 19 `cntxt_csv_e2e_test` database, not the protected CSV database. The test database has synthetic teacher fixtures and a bootstrapped synthetic administrator. The project workflow verifies draft recovery; the CSV workflow uploads both repository fixtures, checks preview status and row counts, enforces a 60-second limit per file, and never clicks **Confirmar aplicación**.
+These browser tests require PostgreSQL, an API process, Vite, the Better Auth
+test configuration and synthetic accounts/academic fixtures. CI installs
+Playwright's Chromium browser and runs all three against the dedicated
+PostgreSQL 19 `cntxt_csv_e2e_test` database. It seeds a synthetic teacher,
+student/team, and admin and uses the two repository CSV fixtures for preview;
+the CSV test checks preview status and row counts and never clicks
+**Confirmar aplicación**. Browser tests and their cleanup must never affect
+the development database, normal Compose database, institutional data, or
+protected CSV acceptance volume.
 
-To run the project-draft and CSV-preview tests locally, provision a dedicated PostgreSQL 19 test database and prepare it with `npm run db:setup-test -w @cntxt/api`. Bootstrap a synthetic administrator on that database with `npm run admin:bootstrap -w @cntxt/api -- test-admin@example.test "CNTXT E2E Administrator"` and a process-only `AUTH_BOOTSTRAP_PASSWORD`; start API and Vite using the same database, origin, periods, and Better Auth settings. Then run:
+To run the project-draft and CSV-preview tests locally, provision a dedicated
+PostgreSQL 19 test database. Set `AUTH_TEST_DATABASE_URL` to that database for
+`npm run db:setup-test -w @cntxt/api`; set `DATABASE_URL` to the same isolated
+database for administrator bootstrap and the API process. Bootstrap a
+synthetic administrator using a process-only `AUTH_BOOTSTRAP_PASSWORD`:
 
 ```bash
-npx playwright install chromium
+npm run admin:bootstrap -w @cntxt/api -- test-admin@example.test "CNTXT E2E Administrator"
+```
+
+Start API and Vite using the same database, origin, periods, and Better Auth
+settings. Install Chromium with `npx playwright install chromium`, then select
+the desired specs:
+
+```bash
 CNTXT_TEST_WEB_URL=http://localhost:5173 \
 CNTXT_TEST_TEACHER_EMAIL=docente.alpha@example.test \
 CNTXT_TEST_TEACHER_PASSWORD=cntxt-local-2026 \
@@ -267,6 +300,10 @@ CNTXT_TEST_ADMIN_EMAIL=test-admin@example.test \
 CNTXT_TEST_ADMIN_PASSWORD="$AUTH_BOOTSTRAP_PASSWORD" \
 npm run test:e2e --workspace @cntxt/web -- project-draft.spec.ts import-preview.spec.ts
 ```
+
+The team/evaluation/results spec also requires the synthetic student link and
+team fixtures used by CI. Do not run it against a normal or institutional
+database.
 
 ### 4.3 Existing Automated Coverage
 
@@ -307,18 +344,27 @@ CNTXT stores its data in the `cntxt` schema.
 
 The development database contains imported institutional data, including catalogs, groups, students, enrollments, and curricula. These records are not substitutes for isolated test fixtures.
 
-The opt-in academic-load integration suite uses `CNTXT_IMPORT_TEST_DATABASE_URL`
-for both migration and runtime connections. It must target a dedicated
-PostgreSQL database with `test` in its name; the suite rejects URLs matching
-`DATABASE_URL` or `AUTH_TEST_DATABASE_URL`.
+The opt-in academic-load integration suite uses
+`CNTXT_IMPORT_TEST_DATABASE_URL` for migration and runtime connections. It
+must target a dedicated PostgreSQL database with `test` in its name; the suite
+rejects URLs matching `DATABASE_URL` or `AUTH_TEST_DATABASE_URL`. This suite
+does not require `AUTH_TEST_DATABASE_URL`.
 
 It applies schema migrations only in that isolated database and uses synthetic, test-prefixed identifiers.
 
-Once both URLs are configured, run:
+Once `CNTXT_IMPORT_TEST_DATABASE_URL` points to the dedicated database, run:
 
 ```bash
 npm run test:integration
 ```
+
+The academic-import service tests use controlled application-owned port fakes
+to verify authorization, hash and row-limit checks, stream progress, domain
+planning/conflict policy sequencing, preview refresh, pagination, deletion
+eligibility, explicit confirmation, expiry, and propagation of stale-preview
+errors. The PostgreSQL integration suite exercises the same service against
+the focused adapter, including COPY staging, database-discovered conflicts,
+fingerprints, refresh, audit attribution, and transactional application.
 
 CI checks the server major version before running the migration and
 authentication/integration checks. Its isolated databases are initialized
@@ -333,7 +379,25 @@ PostgreSQL data directories between major versions.
 
 Do not point import integration tests at the development, staging, or production database.
 
-The suite never runs as part of a normal installation or `npm run test:all`; it is opt-in only.
+The import suite never runs as part of a normal installation or
+`npm run test:all`; it is opt-in only.
+
+### GitHub Actions CI
+
+The workflow in `.github/workflows/ci.yml` uses Node.js 26, installs
+dependencies with `npm ci`, runs `npm audit --audit-level=moderate`, and
+executes `npm run test:all`. It separately builds and validates the
+PostgreSQL 19 image and its volume-version guard, starts an isolated PostgreSQL
+19 service, and verifies its major version. It creates separate import,
+authentication, and browser-test databases; runs the PostgreSQL import and
+authentication/authorization integration suites with their respective test
+URLs; prepares synthetic fixtures; installs Chromium; then starts the API
+and Vite and runs all three Playwright specs. Finally, CI builds the API, web,
+and PostgreSQL images and scans them for unfixed HIGH/CRITICAL vulnerabilities.
+
+The regular `test:all` step does not run the PostgreSQL or browser suites; CI
+runs those in later, dedicated steps. A skipped opt-in test in `test:all` is
+not evidence that its later database or browser test passed.
 
 The following integration tests should use an isolated PostgreSQL test environment:
 
@@ -365,7 +429,7 @@ Import tests should verify:
 4. A row-level error rejects only that row. Multiple periods are allowed; a missing period rejects only the affected row. Conflicting valid teacher IDs leave the group unassigned with a warning, without rejecting its enrollments. Identical enrollment duplicates are consolidated; conflicting statuses reject only that enrollment.
 5. Only `matriculada` and `cancelada` are accepted. An explicit cancellation marks that enrollment inactive; omission from a later file does not delete or cancel it. Groups omitted by the file are not deactivated.
 6. Staging and preview do not write academic entities. If at least one row is accepted, administrators may apply the accepted rows; rejected rows remain excluded and are reported. Application is transactional and stale previews are rejected.
-7. Incoming non-empty source values update canonical source columns. Existing local overrides remain the effective value and are listed as preview discrepancies. Blank optional source values do not erase existing values. Project- or draft-referenced group identities cannot be changed by an import.
+7. Incoming non-empty source values update canonical source columns. Existing local overrides remain the effective value and are listed as preview discrepancies. Blank optional source values do not erase existing values. Project- or draft-referenced group identities cannot be changed by an import; database queries return conflict facts and domain policies reject the affected groups and enrollments.
 8. The summary distinguishes created, updated, unchanged, and rejected entities, explicit cancellations, warnings, override discrepancies, and active enrollments absent from the source file.
 9. Synthetic performance coverage normalizes 54,969 representative rows in under two minutes. This measures the in-memory planning stage, not database staging, end-to-end import latency, or actual institutional data. Use an isolated `CNTXT_IMPORT_TEST_DATABASE_URL` for PostgreSQL performance measurements.
 

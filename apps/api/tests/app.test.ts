@@ -1,9 +1,10 @@
-import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, expectTypeOf, it } from "vitest";
 import { vi } from "vitest";
 import pino from "pino";
 import { Pool } from "pg";
 import { testUtils, type TestHelpers } from "better-auth/plugins";
-import { createApp } from "../src/app";
+import { createApp, type AppDependencies } from "../src/app";
+import { createTestAppDependencies, type TestAppDependencyOverrides } from "./app-dependencies";
 import { AccessControlService } from "@cntxt/backend/application/access-control/access-control-service";
 import { ProjectService } from "@cntxt/backend/application/projects/project-service";
 import { AcademicDataService } from "@cntxt/backend/application/academic-data/academic-data-service";
@@ -125,19 +126,17 @@ describe.skipIf(!databaseUrl)("Better Auth Express sessions", () => {
       periodId
     );
     const app = createApp(
-      authEnv,
-      pino({ level: "silent" }),
-      auth,
-      oauthSettings,
-      serverSettings,
-      projectService,
-      undefined,
-      accessControl,
-      academicData,
-      undefined,
-      undefined,
-      undefined,
-      teamEvaluationService
+      createTestAppDependencies({
+        env: authEnv,
+        logger: pino({ level: "silent" }),
+        auth,
+        oauthSettings,
+        serverAdministration: serverSettings,
+        projects: projectService,
+        accessControl,
+        academicData,
+        teamEvaluation: teamEvaluationService
+      })
     );
     server = app.listen(0);
     await new Promise<void>((resolve) => server.once("listening", resolve));
@@ -932,21 +931,21 @@ describe.skipIf(!databaseUrl)("Better Auth Express sessions", () => {
     }
   });
 });
-const env = { ALLOWED_ORIGIN: "https://cntxt.example" } as BackendEnv;
+const env = createTestAppDependencies().env;
 const servers: Array<ReturnType<ReturnType<typeof createApp>["listen"]>> = [];
 
-const startServer = async (
-  auth?: Parameters<typeof createApp>[2],
-  oauthSettings?: Parameters<typeof createApp>[3],
-  serverSettings?: Parameters<typeof createApp>[4]
-) => {
-  const server = createApp(env, pino({ level: "silent" }), auth, oauthSettings, serverSettings).listen(0);
+const startServer = async (overrides: TestAppDependencyOverrides = {}) => {
+  const server = createApp(createTestAppDependencies({ env, ...overrides })).listen(0);
   servers.push(server);
   await new Promise<void>((resolve) => server.once("listening", resolve));
   const address = server.address();
   if (!address || typeof address === "string") throw new Error("Expected a TCP server address.");
   return `http://127.0.0.1:${address.port}`;
 };
+
+type OptionalKeys<T> = {
+  [Key in keyof T]-?: T extends Required<Pick<T, Key>> ? never : Key;
+}[keyof T];
 
 afterEach(async () => {
   await Promise.all(
@@ -960,6 +959,105 @@ afterEach(async () => {
 });
 
 describe("Express API adapter", () => {
+  it("requires one complete, named dependency object to create the production application", () => {
+    expectTypeOf<Parameters<typeof createApp>>().toEqualTypeOf<[dependencies: AppDependencies]>();
+    expectTypeOf<OptionalKeys<AppDependencies>>().toEqualTypeOf<never>();
+    expect(Object.keys(createTestAppDependencies()).sort()).toEqual(
+      [
+        "accessControl",
+        "academicAdministration",
+        "academicCsvReader",
+        "academicData",
+        "academicImports",
+        "auth",
+        "branding",
+        "databaseHealth",
+        "env",
+        "logger",
+        "oauthSettings",
+        "projects",
+        "serverAdministration",
+        "teamEvaluation"
+      ].sort()
+    );
+  });
+
+  it("registers every production route family when supplied complete dependencies", async () => {
+    const getSession = vi.fn(async () => ({
+      user: {
+        id: "route-registration-test",
+        email: "route-registration@example.test",
+        name: "Route Registration Test",
+        emailVerified: true
+      }
+    }));
+    const auth = {
+      snapshot: () => ({
+        auth: { api: { getSession } } as unknown as ReturnType<typeof createAuth>,
+        allowedDomains: ["example.test"],
+        allowedOrigins: [env.ALLOWED_ORIGIN],
+        passwordEnabled: true,
+        googleEnabled: false
+      })
+    };
+    const failWhenCalled = async (): Promise<never> => {
+      throw new Error("Route registration probe.");
+    };
+    const oauthRead = vi.fn(failWhenCalled);
+    const brandingRead = vi.fn(failWhenCalled);
+    const userAccess = vi.fn(failWhenCalled);
+    const projectDrafts = vi.fn(failWhenCalled);
+    const academicRecords = vi.fn(failWhenCalled);
+    const academicCatalogs = vi.fn(failWhenCalled);
+    const importHistory = vi.fn(failWhenCalled);
+    const studentTeams = vi.fn(failWhenCalled);
+    const serverSettingsRead = vi.fn(failWhenCalled);
+    const maintenanceStatus = vi.fn(async () => ({ enabled: false, message: "" }));
+    const databasePing = vi.fn(async () => undefined);
+    const baseUrl = await startServer({
+      auth,
+      oauthSettings: { read: oauthRead },
+      serverAdministration: { maintenanceStatus, read: serverSettingsRead },
+      accessControl: { siteAccessForUser: userAccess },
+      projects: { draftsForUser: projectDrafts },
+      academicAdministration: { listRecords: academicRecords },
+      academicData: { catalogs: academicCatalogs },
+      academicImports: { list: importHistory },
+      teamEvaluation: { studentTeamOptions: studentTeams },
+      branding: { logoUrl: brandingRead },
+      databaseHealth: { ping: databasePing }
+    });
+
+    const requests = [
+      { path: "/api/admin/server/authentication", handler: oauthRead },
+      { path: "/api/site/branding", handler: brandingRead },
+      { path: "/api/admin/access", handler: userAccess },
+      { path: "/api/proyectos/borradores", handler: projectDrafts },
+      { path: "/api/admin/records?entity=teacher", handler: academicRecords },
+      { path: "/api/catalogos", handler: academicCatalogs },
+      { path: "/api/admin/imports", handler: importHistory },
+      { path: "/api/student/teams", handler: studentTeams },
+      { path: "/api/admin/server/settings", handler: serverSettingsRead }
+    ];
+    for (const { path, handler } of requests) {
+      const response = await fetch(`${baseUrl}${path}`, { headers: { origin: env.ALLOWED_ORIGIN } });
+      expect(response.status, path).toBe(500);
+      expect(handler, path).toHaveBeenCalledOnce();
+    }
+
+    const maintenance = await fetch(`${baseUrl}/api/site/maintenance`);
+    expect(maintenance.status).toBe(200);
+    expect(maintenanceStatus).toHaveBeenCalled();
+
+    const health = await fetch(`${baseUrl}/health`);
+    expect(health.status).toBe(200);
+    await expect(health.json()).resolves.toEqual({ status: "ok", service: "cntxt-api", database: "postgres" });
+    expect(databasePing).toHaveBeenCalledOnce();
+
+    const authOptions = await fetch(`${baseUrl}/api/auth/options`, { headers: { origin: env.ALLOWED_ORIGIN } });
+    expect(authOptions.status).toBe(200);
+  });
+
   it("preserves configured CORS preflight behavior", async () => {
     const baseUrl = await startServer();
     const response = await fetch(`${baseUrl}/api/contexto`, {
@@ -975,8 +1073,7 @@ describe("Express API adapter", () => {
 
   it("registers the public maintenance endpoint before any auth-options request", async () => {
     const maintenanceStatus = vi.fn(async () => ({ enabled: true, message: "Mantenimiento programado." }));
-    const serverSettings = { maintenanceStatus } as unknown as Parameters<typeof createApp>[4];
-    const baseUrl = await startServer(undefined, undefined, serverSettings);
+    const baseUrl = await startServer({ serverAdministration: { maintenanceStatus } });
 
     const response = await fetch(`${baseUrl}/api/site/maintenance`);
 
@@ -1024,7 +1121,7 @@ describe("Express API adapter", () => {
       googleEnabled: false
     };
     const authRuntime = { snapshot: () => activeSnapshot };
-    const baseUrl = await startServer(authRuntime);
+    const baseUrl = await startServer({ auth: authRuntime });
 
     const before = await fetch(`${baseUrl}/api/auth/options`, { headers: { origin: env.ALLOWED_ORIGIN } });
     await expect(before.json()).resolves.toEqual({
@@ -1062,8 +1159,7 @@ describe("Express API adapter", () => {
       })
     };
     const settingsMock = { read: vi.fn(), update: vi.fn() };
-    const oauthSettings = settingsMock as unknown as Parameters<typeof createApp>[3];
-    const baseUrl = await startServer(authRuntime, oauthSettings);
+    const baseUrl = await startServer({ auth: authRuntime, oauthSettings: settingsMock });
     const response = await fetch(`${baseUrl}/api/admin/auth-settings`, {
       headers: { origin: env.ALLOWED_ORIGIN }
     });
@@ -1094,11 +1190,11 @@ describe("Express API adapter", () => {
       cleanupExpiredSessions: vi.fn(),
       recordTemporaryUploadCleanup: vi.fn()
     };
-    const baseUrl = await startServer(
-      authRuntime,
-      oauthStore as unknown as Parameters<typeof createApp>[3],
-      serverStore as unknown as Parameters<typeof createApp>[4]
-    );
+    const baseUrl = await startServer({
+      auth: authRuntime,
+      oauthSettings: oauthStore,
+      serverAdministration: serverStore
+    });
     const routes: Array<{ path: string; method: string; body?: string }> = [
       { path: "/api/admin/server/settings", method: "GET" },
       { path: "/api/admin/server/general", method: "PUT", body: "{}" },

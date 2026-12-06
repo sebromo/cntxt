@@ -4,26 +4,17 @@ import pinoHttp from "pino-http";
 import type { Logger } from "pino";
 import { normalizeEmailDomains } from "@cntxt/shared";
 import type { BackendEnv } from "@cntxt/backend";
-import type { AccessControlService } from "@cntxt/backend/application/access-control/access-control-service";
-import type { ProjectService } from "@cntxt/backend/application/projects/project-service";
 import { isAllowedGoogleIdentity, type createAuth } from "./auth";
 import type { AuthRuntimeSnapshot } from "./auth-runtime";
-import type { OAuthSettingsService } from "@cntxt/backend/application/oauth-settings/oauth-settings-service";
 import { createOAuthSettingsRouter } from "./http/routes/oauth-settings";
-import type { ServerAdministrationService } from "@cntxt/backend/application/server-administration/server-administration-service";
 import { createServerAdministrationRouter } from "./http/routes/server-administration";
 import { createProjectRouter } from "./http/routes/projects";
 import { createAcademicAdminRouter } from "./http/routes/academic-admin";
 import { createAccessControlRouter } from "./http/routes/access-control";
 import { createAcademicDataRouter } from "./http/routes/academic-data";
 import { createAcademicImportsRouter, type AcademicCsvReader } from "./http/routes/academic-imports";
-import type { AcademicAdminService } from "@cntxt/backend/application/academic-admin/academic-admin-service";
-import type { AcademicDataService } from "@cntxt/backend/application/academic-data/academic-data-service";
 import type { DatabaseHealthPort } from "@cntxt/backend/application/ports/database-health";
-import type { AcademicImportService } from "@cntxt/backend/application/academic-imports/academic-import-service";
-import type { TeamEvaluationService } from "@cntxt/backend/application/team-evaluation/team-evaluation-service";
 import { createTeamEvaluationRouter } from "./http/routes/team-evaluation";
-import type { BrandingService } from "@cntxt/backend/application/branding/branding-service";
 import { createBrandingRouter } from "./http/routes/branding";
 
 type AuthInstance = ReturnType<typeof createAuth>;
@@ -31,7 +22,24 @@ type AuthSnapshot = Pick<
   AuthRuntimeSnapshot,
   "auth" | "allowedOrigins" | "allowedDomains" | "passwordEnabled" | "googleEnabled"
 >;
-type AuthSource = AuthInstance | { snapshot: () => AuthSnapshot };
+export type AuthSource = AuthInstance | { snapshot: () => AuthSnapshot };
+
+export interface AppDependencies {
+  env: BackendEnv;
+  logger: Logger;
+  auth: AuthSource;
+  oauthSettings: Parameters<typeof createOAuthSettingsRouter>[0];
+  serverAdministration: Parameters<typeof createServerAdministrationRouter>[0];
+  projects: Parameters<typeof createProjectRouter>[0];
+  academicAdministration: Parameters<typeof createAcademicAdminRouter>[0];
+  accessControl: Parameters<typeof createAccessControlRouter>[0];
+  academicData: Parameters<typeof createAcademicDataRouter>[0];
+  databaseHealth: DatabaseHealthPort;
+  academicImports: Parameters<typeof createAcademicImportsRouter>[0];
+  academicCsvReader: AcademicCsvReader;
+  teamEvaluation: Parameters<typeof createTeamEvaluationRouter>[0];
+  branding: Parameters<typeof createBrandingRouter>[0];
+}
 
 const staticAuthSnapshot = (auth: AuthInstance, env: BackendEnv): AuthSnapshot => {
   const mode = process.env.AUTH_MODE ?? "password";
@@ -46,39 +54,32 @@ const staticAuthSnapshot = (auth: AuthInstance, env: BackendEnv): AuthSnapshot =
   };
 };
 
-export const createApp = (
-  env: BackendEnv,
-  logger: Logger,
-  auth?: AuthSource,
-  oauthSettings?: OAuthSettingsService,
-  serverSettings?: ServerAdministrationService,
-  projectService?: ProjectService,
-  academicAdminService?: AcademicAdminService,
-  accessControlService?: AccessControlService,
-  academicDataService?: AcademicDataService,
-  databaseHealth?: DatabaseHealthPort,
-  academicImportService?: AcademicImportService,
-  academicCsvReader?: AcademicCsvReader,
-  teamEvaluationService?: TeamEvaluationService,
-  brandingService?: BrandingService
-) => {
+export const createApp = (dependencies: AppDependencies) => {
+  const {
+    env,
+    logger,
+    auth,
+    oauthSettings,
+    serverAdministration,
+    projects,
+    academicAdministration,
+    accessControl,
+    academicData,
+    databaseHealth,
+    academicImports,
+    academicCsvReader,
+    teamEvaluation,
+    branding
+  } = dependencies;
   const app = express();
   app.set("trust proxy", process.env.TRUST_PROXY ?? "loopback");
   app.use(pinoHttp({ logger }));
-  const authSnapshot = (): AuthSnapshot | undefined => {
-    if (!auth) return undefined;
-    return "snapshot" in auth ? auth.snapshot() : staticAuthSnapshot(auth, env);
-  };
+  const authSnapshot = (): AuthSnapshot => ("snapshot" in auth ? auth.snapshot() : staticAuthSnapshot(auth, env));
   const requestSnapshots = new WeakMap<Request, AuthSnapshot>();
-  const snapshotFor = (request: Request): AuthSnapshot | undefined => requestSnapshots.get(request) ?? authSnapshot();
-  const isSiteAdministrator = async (authUserId: string): Promise<boolean> =>
-    accessControlService ? accessControlService.isAdministrator(authUserId) : false;
+  const snapshotFor = (request: Request): AuthSnapshot => requestSnapshots.get(request) ?? authSnapshot();
+  const isSiteAdministrator = async (authUserId: string): Promise<boolean> => accessControl.isAdministrator(authUserId);
   const resolveTrustedActor = async (request: Request, response: Response) => {
     const snapshot = snapshotFor(request);
-    if (!snapshot) {
-      response.status(401).json({ error: { code: "AUTH_REQUIRED", message: "Se requiere autenticación." } });
-      return null;
-    }
     const origin = request.get("origin");
     if (origin && !snapshot.allowedOrigins.includes(origin)) {
       response.status(403).json({ error: { code: "ORIGIN_NOT_ALLOWED", message: "El origen no está autorizado." } });
@@ -100,11 +101,7 @@ export const createApp = (
   };
   const requireMutationOrigin: RequestHandler = (request, response, next) => {
     const snapshot = snapshotFor(request);
-    const allowedOrigins =
-      snapshot?.allowedOrigins ??
-      env.ALLOWED_ORIGIN.split(",")
-        .map((value) => value.trim())
-        .filter(Boolean);
+    const allowedOrigins = snapshot.allowedOrigins;
     const origin = request.get("origin");
     if (!origin || !allowedOrigins.includes(origin)) {
       response.status(403).json({ error: { code: "ORIGIN_NOT_ALLOWED", message: "El origen no está autorizado." } });
@@ -114,12 +111,8 @@ export const createApp = (
   };
   app.use((request, response, next) => {
     const snapshot = authSnapshot();
-    if (snapshot) requestSnapshots.set(request, snapshot);
-    const allowedOrigins =
-      snapshot?.allowedOrigins ??
-      env.ALLOWED_ORIGIN.split(",")
-        .map((value) => value.trim())
-        .filter(Boolean);
+    requestSnapshots.set(request, snapshot);
+    const allowedOrigins = snapshot.allowedOrigins;
     const origin = request.get("origin");
     if (origin && !allowedOrigins.includes(origin)) {
       response.status(403).json({ error: { code: "ORIGIN_NOT_ALLOWED", message: "El origen no está autorizado." } });
@@ -143,30 +136,21 @@ export const createApp = (
   });
   app.get("/api/auth/options", (request, response) => {
     const snapshot = snapshotFor(request);
-    const googleDomains = snapshot?.googleEnabled ? snapshot.allowedDomains : [];
+    const googleDomains = snapshot.googleEnabled ? snapshot.allowedDomains : [];
     response.json({
-      passwordEnabled: snapshot?.passwordEnabled ?? false,
+      passwordEnabled: snapshot.passwordEnabled,
       googleEnabled: googleDomains.length > 0,
       googleDomains
     });
   });
   app.all("/api/auth/*splat", (request, response, next) => {
     const snapshot = snapshotFor(request);
-    if (!snapshot) {
-      next();
-      return;
-    }
     void Promise.resolve(toNodeHandler(snapshot.auth)(request, response)).catch(next);
   });
-  if (oauthSettings) {
-    app.use(createOAuthSettingsRouter(oauthSettings, resolveTrustedActor, requireMutationOrigin));
-  }
-  if (brandingService) {
-    app.use(createBrandingRouter(brandingService, resolveTrustedActor, requireMutationOrigin));
-  }
+  app.use(createOAuthSettingsRouter(oauthSettings, resolveTrustedActor, requireMutationOrigin));
+  app.use(createBrandingRouter(branding, resolveTrustedActor, requireMutationOrigin));
   app.use((request, response, next) => {
     if (
-      !serverSettings ||
       !request.path.startsWith("/api/") ||
       request.path === "/api/auth/options" ||
       request.path === "/api/site/maintenance" ||
@@ -175,7 +159,7 @@ export const createApp = (
       next();
       return;
     }
-    void serverSettings
+    void serverAdministration
       .maintenanceStatus()
       .then(async (maintenance) => {
         if (!maintenance.enabled) {
@@ -183,9 +167,7 @@ export const createApp = (
           return;
         }
         const snapshot = snapshotFor(request);
-        const session = snapshot
-          ? await snapshot.auth.api.getSession({ headers: fromNodeHeaders(request.headers) })
-          : null;
+        const session = await snapshot.auth.api.getSession({ headers: fromNodeHeaders(request.headers) });
         const isAdministrator = session?.user ? await isSiteAdministrator(session.user.id) : false;
         if (isAdministrator) {
           next();
@@ -200,35 +182,19 @@ export const createApp = (
       })
       .catch(next);
   });
-  if (accessControlService) {
-    app.use(createAccessControlRouter(accessControlService, resolveTrustedActor));
-  }
-  if (projectService) {
-    app.use(createProjectRouter(projectService, resolveTrustedActor));
-  }
-  if (academicAdminService) {
-    app.use(createAcademicAdminRouter(academicAdminService, resolveTrustedActor, env.PERIODO_MATRICULAS));
-  }
-  if (academicDataService) {
-    app.use(createAcademicDataRouter(academicDataService, resolveTrustedActor));
-  }
-  if (academicImportService && academicCsvReader) {
-    app.use(createAcademicImportsRouter(academicImportService, resolveTrustedActor, logger, academicCsvReader));
-  }
-  if (teamEvaluationService) {
-    app.use(createTeamEvaluationRouter(teamEvaluationService, resolveTrustedActor));
-  }
-  if (serverSettings) {
-    app.use(createServerAdministrationRouter(serverSettings, resolveTrustedActor, requireMutationOrigin));
-  }
-  if (databaseHealth) {
-    app.get("/health", (_request, response, next) => {
-      void databaseHealth
-        .ping()
-        .then(() => response.json({ status: "ok", service: "cntxt-api", database: "postgres" }))
-        .catch(next);
-    });
-  }
+  app.use(createAccessControlRouter(accessControl, resolveTrustedActor));
+  app.use(createProjectRouter(projects, resolveTrustedActor));
+  app.use(createAcademicAdminRouter(academicAdministration, resolveTrustedActor, env.PERIODO_MATRICULAS));
+  app.use(createAcademicDataRouter(academicData, resolveTrustedActor));
+  app.use(createAcademicImportsRouter(academicImports, resolveTrustedActor, logger, academicCsvReader));
+  app.use(createTeamEvaluationRouter(teamEvaluation, resolveTrustedActor));
+  app.use(createServerAdministrationRouter(serverAdministration, resolveTrustedActor, requireMutationOrigin));
+  app.get("/health", (_request, response, next) => {
+    void databaseHealth
+      .ping()
+      .then(() => response.json({ status: "ok", service: "cntxt-api", database: "postgres" }))
+      .catch(next);
+  });
   const errorHandler: ErrorRequestHandler = (error: unknown, _request, response, _next) => {
     void _next;
     const bodyParserError = typeof error === "object" && error !== null && "type" in error ? error.type : undefined;

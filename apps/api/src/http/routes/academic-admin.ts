@@ -88,7 +88,16 @@ const singleParam = (request: Request, name: string): string | null => {
 };
 
 export const createAcademicAdminRouter = (
-  service: AcademicAdminService,
+  service: Pick<
+    AcademicAdminService,
+    | "listRecords"
+    | "writeRecord"
+    | "removeOverride"
+    | "auditHistory"
+    | "identityOptions"
+    | "linkTeacherIdentity"
+    | "unlinkTeacherIdentity"
+  >,
   resolveActor: ActorResolver,
   defaultPeriod: string
 ): Router => {

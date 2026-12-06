@@ -1,6 +1,7 @@
 # CNTXT — Authentication and Authorization
 
-This document describes authentication and authorization for the Node API and identifies validation required before production use.
+This document describes authentication and authorization for the Node.js 26,
+Express 5 API and identifies validation required before production use.
 
 ## 1. Authentication
 
@@ -12,7 +13,7 @@ This document describes authentication and authorization for the Node API and id
 - Google implicit sign-up is disabled. A verified institutional Google account may link to the pre-provisioned Better Auth user with the same email; a different or unverified email is rejected.
 - The frontend reads enabled login methods from `/api/auth/options`; `VITE_AUTH_MODE` is no longer the source of truth. The Google Client Secret is encrypted in PostgreSQL with AES-256-GCM using an HKDF-SHA-256 key derived from `BETTER_AUTH_SECRET` with a CNTXT-specific context. It is never returned by the settings API or included in the frontend bundle.
 - The login page shows Google sign-in and its configured-domain selector only when the active auth runtime has Google credentials and at least one allowed domain. Password login remains available whenever enabled, independent of Google configuration. If the public login-options request is unavailable, the page still displays the local sign-in form so a pre-provisioned administrator can try to recover access; Better Auth and the server continue to enforce the active login configuration, and public sign-up remains disabled. The selector sends `hd` as an account-selection hint for non-Gmail domains; the server still validates the verified email against the configured allowlist.
-- The API accepts Better Auth's HttpOnly, SameSite=Lax session cookie; cookies are Secure when `BETTER_AUTH_URL` uses HTTPS. The API rechecks the persisted user's verified email and domain before creating the trusted identity passed to the shared route handler.
+- The API accepts Better Auth's HttpOnly, SameSite=Lax session cookie; cookies are Secure when `BETTER_AUTH_URL` uses HTTPS. The API rechecks the persisted user's verified email and domain before creating the trusted actor passed to Express route handlers and application services.
 - The Node browser client does not store or send identity tokens. It uses the Better Auth session and sends cookies with API requests.
 - The site administrator role is backed by the existing `admin_users` allowlist. Every Server endpoint checks this table on the backend, independently of navigation visibility or academic permissions. Administrators can assign the administrative and guest roles and configure the supported permissions for teacher, student, administrative, and guest roles.
 - Session lifetime and refresh intervals are persistent Server settings. Updates rebuild the in-process Better Auth runtime and cap existing session expirations when the configured lifetime is reduced. Maintenance mode is enforced by the API for ordinary users while preserving administrator access to Server.
@@ -32,7 +33,7 @@ Authorization must be enforced server-side for every relevant endpoint. Hiding d
 
 ## 3. Validation Status
 
-Automated tests cover exact multi-domain matching, settings validation/encryption, versioned auth replacement, runtime login-option discovery, and migration schema. An opt-in PostgreSQL integration test exercises Better Auth sign-in, session persistence/expiry/revocation, and cross-teacher resource access on `AUTH_TEST_DATABASE_URL`. A real Google redirect/callback remains a manual local integration check requiring a test OAuth client and registered callback.
+Automated tests cover exact multi-domain matching, settings validation/encryption, versioned auth replacement, runtime login-option discovery, and migration schema. Opt-in PostgreSQL integration tests exercise Better Auth sign-in, session persistence/expiry/revocation, cross-teacher resource access, academic-administration persistence, and server/OAuth settings on `AUTH_TEST_DATABASE_URL`. A real Google redirect/callback remains a manual local integration check requiring a test OAuth client and registered callback.
 
 Local session checks do not establish that production database permissions, OAuth settings, resource authorization, or application workflows are correctly configured.
 

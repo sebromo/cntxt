@@ -1,36 +1,52 @@
 # Module Boundaries
 
-| Module                                         | Responsibility                                                                           | Must not depend on                                                         |
-| ---------------------------------------------- | ---------------------------------------------------------------------------------------- | -------------------------------------------------------------------------- |
-| `packages/shared`                              | Serializable transport contracts and browser-safe helpers                                | Express, React implementation details, PostgreSQL, backend implementations |
-| `packages/backend/src/domain`                  | Pure academic, project, authorization, import, evaluation, and settings policies         | Application, infrastructure, HTTP, React, PostgreSQL                       |
-| `packages/backend/src/application`             | Use cases, orchestration, authorization decisions, and application-owned ports           | Concrete infrastructure, Express, React, PostgreSQL clients                |
-| `packages/backend/src/infrastructure/postgres` | SQL, persistence mapping, transactions, locks, COPY, and PostgreSQL adapters             | HTTP controllers, frontend                                                 |
-| `apps/api/src/http/routes`                     | Express request parsing, trusted actor integration, service invocation, and HTTP mapping | SQL, PostgreSQL clients, concrete repositories                             |
-| `apps/api/src/infrastructure`                  | API-specific infrastructure such as Better Auth adapters, file storage, and CSV reading  | Frontend                                                                   |
-| `apps/api/src/server.ts`                       | Composition root that creates pools, adapters, services, and injects them                | Feature business logic in route handlers                                   |
-| `apps/web/src/features/*`                      | Frontend workflow state, feature UI, and API orchestration                               | Backend implementations, PostgreSQL                                        |
-| `apps/web/src/App.tsx`                         | Authentication bootstrap, navigation, layout, and feature composition                    | Backend implementations, PostgreSQL                                        |
+| Module                                         | Responsibility                                                                                                     | Must not depend on                                                         |
+| ---------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------- |
+| `packages/shared`                              | Browser-safe transport contracts, shared types, and validation utilities                                           | Express, React implementation details, PostgreSQL, backend implementations |
+| `packages/backend/src/domain`                  | Pure academic, project, import planning/conflict policies/summary calculations, evaluation, and settings rules     | Application, infrastructure, HTTP, React, PostgreSQL                       |
+| `packages/backend/src/application`             | Use-case sequencing, authorization decisions, import orchestration, and application-owned ports                    | Concrete infrastructure, Express, React, PostgreSQL clients                |
+| `packages/backend/src/infrastructure/postgres` | SQL, typed persistence operations, COPY staging, comparison facts, fingerprints, transactions, locks, and adapters | HTTP controllers, frontend                                                 |
+| `apps/api/src/http/routes`                     | Express request parsing, trusted actor integration, service invocation, and HTTP response/error mapping            | SQL, PostgreSQL clients, concrete repositories                             |
+| `apps/api/src/infrastructure`                  | CSV reading, filesystem branding, OAuth settings persistence, runtime diagnostics, and temporary-file cleanup      | Frontend                                                                   |
+| `apps/api/src/server.ts`                       | Production composition root: creates pools, adapters, services, and injects them                                   | Feature business logic in route handlers                                   |
+| `apps/api/src/app.ts`                          | Express middleware, Better Auth integration, trusted actor resolution, route registration, error conversion        | Repository construction, SQL                                               |
+| `apps/web/src/features/*`                      | Frontend workflow state, feature UI, and API orchestration                                                         | Backend implementations, PostgreSQL                                        |
+| `apps/web/src/App.tsx`                         | Authentication bootstrap, navigation, layout, and feature composition                                              | Backend implementations, PostgreSQL                                        |
 
 ## Dependency direction
 
 ```text
-web ──► shared contracts / API client
-                    │
-                    ▼
-Express + auth ──► application ──► domain
-                       ▲
-                       │
-                application ports
-                       ▲
-                       │
-              infrastructure adapters ──► PostgreSQL
+React / Vite
+     │
+     v
+Frontend features ──► shared contracts / browser API client
+                                  │
+                                  v
+                          Express 5 API
+                                  │
+                                  v
+                       application services ──► domain
+                                  ▲
+                                  │
+                         application-owned ports
+                                  ▲
+                                  │
+                 infrastructure adapters ──► PostgreSQL 19
 ```
 
-The API composition root is the only runtime boundary that constructs
-concrete infrastructure adapters. Application services receive ports, not
-PostgreSQL pools or repositories. Better Auth authenticates requests; CNTXT
-application services and policies authorize capabilities.
+`apps/api/src/server.ts` is the production composition root: it constructs
+PostgreSQL infrastructure adapters and application services, then injects them
+through the required `AppDependencies` contract. `apps/api/src/app.ts`
+configures Express and registers the production routers. Route handlers do not
+construct PostgreSQL repositories or issue SQL. Application services depend
+on application-owned ports; domain and application modules do not depend on
+infrastructure.
+
+Better Auth owns authentication and session management. HTTP resolves a
+trusted actor from the verified session and passes identity information to
+application services. Application services and policies enforce authorization
+for sensitive operations on the server; frontend visibility is not an
+authorization boundary.
 
 ## Automated boundary checks
 
@@ -54,10 +70,17 @@ names alone are not treated as proof of compliance.
 Persistence is divided among focused adapters, including academic
 administration, catalogs, groups/students/enrollments, curricula, integration
 courses, imports, access control, projects/drafts, team/evaluation, server
-settings, and database health. Project and import transactions, audit writes,
-advisory locks, COPY, preview fingerprints, and version checks remain in
-infrastructure. SQL migrations are versioned and checksummed; applied
-migrations are not rewritten to change behavior.
+settings, and database health. The academic-import service sequences file-hash
+validation, record-stream limits/progress, domain planning, database conflict
+discovery, domain conflict rejection, staging persistence, comparison and
+summary construction, preview refresh, row retrieval, deletion, and confirmed
+application. Application-owned ports return typed conflict/comparison facts;
+the PostgreSQL adapter retains COPY, SQL, database pagination, and atomic
+persistence operations. Preview fingerprints are compared with the
+operational database within the serializable application transaction, and
+canonical writes, audit insertion, and status transition commit or roll back
+together. SQL migrations are versioned and checksummed; applied migrations
+are not rewritten to change behavior.
 
 ## Frontend ownership
 

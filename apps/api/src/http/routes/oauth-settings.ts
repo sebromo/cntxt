@@ -49,7 +49,7 @@ const execute =
   };
 
 export const createOAuthSettingsRouter = (
-  service: OAuthSettingsService,
+  service: Pick<OAuthSettingsService, "read" | "update">,
   resolveActor: ActorResolver,
   requireMutationOrigin: RequestHandler
 ): Router => {

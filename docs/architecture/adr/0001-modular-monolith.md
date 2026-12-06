@@ -30,6 +30,8 @@ CNTXT requirement.
 ## Consequences
 
 Modules can be tested independently while the product remains one deployment.
-The existing backend still has mixed routing, workflow, and persistence
-responsibilities; these should be extracted incrementally with regression
-coverage rather than hidden by new package boundaries.
+The current implementation separates Express transport in `apps/api`, domain
+and application responsibilities in `packages/backend`, PostgreSQL adapters
+and migrations in that backend package, and browser-safe contracts in
+`packages/shared`. Maintain those boundaries with regression coverage; do not
+reintroduce HTTP routing or transport concerns into the backend package.

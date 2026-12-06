@@ -7,24 +7,23 @@ import type { BackendEnv } from "../../../env";
 import { ApplicationError } from "../../../application/errors";
 import { withClient } from "../../../db/postgres";
 import {
-  buildAcademicLoadPlan,
   type AcademicLoadCourseAlias,
   type AcademicLoadIssue,
-  type AcademicLoadPlan,
-  type InstitutionalCsvRecord
+  type AcademicLoadGroupConflict,
+  type AcademicLoadPlan
 } from "../../../domain/academic-imports/plan";
+import type { AcademicLoadComparison, AcademicLoadSummary } from "../../../domain/academic-imports/summary";
+import { isAcademicLoadSummary } from "../../../domain/academic-imports/summary";
 import type {
   AcademicImportApplyResult,
   AcademicImportRowKind,
   AcademicImportRows,
-  AcademicLoadCallbacks,
+  AcademicLoadProgressPhase,
   AcademicLoadStatus,
-  AcademicLoadSummary,
   AcademicLoadView
 } from "../../../application/academic-imports/model";
 import type { AcademicImportRepository } from "../../../application/ports/academic-import-repository";
 
-const MAX_IMPORT_ROWS = 250_000;
 const IMPORT_OPERATION_LOCK = "cntxt-academic-import-operation";
 
 interface LoadRow extends QueryResultRow {
@@ -113,44 +112,15 @@ const copyRows = async <T>(
   );
 };
 
-const entityKey = (periodId: string, groupId: string): string => JSON.stringify([periodId, groupId]);
-
-const rejectReferencedGroups = async (client: Client, importId: string, plan: AcademicLoadPlan): Promise<void> => {
+const findReferencedGroupConflicts = async (client: Client, importId: string): Promise<AcademicLoadGroupConflict[]> => {
   const result = await client.query<{
     period_id: string;
     group_id: string;
     source_rows: number;
     first_row_number: number;
-    referenced_projects: boolean;
   }>(
     `
-    SELECT s.period_id, s.group_id, s.source_rows, s.first_row_number,
-      (
-        current_group.group_id IS NOT NULL
-        AND (
-          current_group.course_code IS DISTINCT FROM s.course_code
-          OR current_group.group_number IS DISTINCT FROM s.group_number
-          OR (
-            s.teacher_id IS NOT NULL
-            AND NOT EXISTS (
-              SELECT 1 FROM cntxt.academic_overrides o
-              WHERE o.entity_type = 'group' AND o.period_id = s.period_id
-                AND o.entity_id = s.group_id AND o.field_name = 'teacher_id'
-            )
-            AND current_group.teacher_id IS DISTINCT FROM s.teacher_id
-          )
-        )
-        AND (
-          EXISTS (
-            SELECT 1 FROM cntxt.classroom_projects p
-            WHERE p.enrollment_period_id = s.period_id AND p.group_id = s.group_id
-          )
-          OR EXISTS (
-            SELECT 1 FROM cntxt.project_drafts p
-            WHERE p.enrollment_period_id = s.period_id AND p.group_id = s.group_id
-          )
-        )
-      ) AS referenced_projects
+    SELECT s.period_id, s.group_id, s.source_rows, s.first_row_number
     FROM cntxt.academic_load_groups s
     LEFT JOIN cntxt.academic_groups current_group
       ON current_group.period_id = s.period_id AND current_group.group_id = s.group_id
@@ -182,44 +152,28 @@ const rejectReferencedGroups = async (client: Client, importId: string, plan: Ac
   `,
     [importId]
   );
-  if (result.rowCount === 0) return;
+  return result.rows.map((row) => ({
+    periodId: row.period_id,
+    groupId: row.group_id,
+    sourceRows: Number(row.source_rows),
+    firstRowNumber: Number(row.first_row_number)
+  }));
+};
 
-  const badGroups = new Set(result.rows.map((row) => entityKey(row.period_id, row.group_id)));
-  const droppedEnrollmentRows = plan.enrollments.filter((enrollment) =>
-    badGroups.has(entityKey(enrollment.periodId, enrollment.groupId))
-  );
-  for (const row of result.rows) {
-    const issue: AcademicLoadIssue = {
-      issueKey: `entity:GROUP_DATABASE_CONFLICT:${entityKey(row.period_id, row.group_id)}`,
-      severity: "error",
-      scope: "entity",
-      entityType: "group",
-      entityKey: { periodId: row.period_id, groupId: row.group_id },
-      rowNumber: Number(row.first_row_number),
-      affectedRows: Number(row.source_rows),
-      code: "GROUP_REFERENCED_BY_PROJECT",
-      message: "No se puede cambiar la identidad del grupo porque hay proyectos o borradores que lo referencian.",
-      details: { sampleRows: [Number(row.first_row_number)], additionalRows: Math.max(0, Number(row.source_rows) - 1) }
-    };
-    plan.issues.push(issue);
-    plan.rejectedEntities.group += 1;
-  }
-  plan.rejectedEntities.enrollment += droppedEnrollmentRows.length;
-  const databaseRejectedRows = result.rows.reduce((count, row) => count + Number(row.source_rows), 0);
-  plan.acceptedRows = Math.max(0, plan.acceptedRows - databaseRejectedRows);
-  plan.rejectedRows = plan.sourceRows - plan.acceptedRows;
-  plan.groups = plan.groups.filter((group) => !badGroups.has(entityKey(group.periodId, group.groupId)));
-  plan.enrollments = plan.enrollments.filter(
-    (enrollment) => !badGroups.has(entityKey(enrollment.periodId, enrollment.groupId))
-  );
-
+const deleteRejectedGroups = async (
+  client: Client,
+  importId: string,
+  conflicts: readonly AcademicLoadGroupConflict[]
+): Promise<void> => {
+  if (conflicts.length === 0) return;
+  const rows = conflicts.map(({ periodId, groupId }) => ({ period_id: periodId, group_id: groupId }));
   await client.query(
     `
     DELETE FROM cntxt.academic_load_groups s
     USING jsonb_to_recordset($2::jsonb) AS bad(period_id text, group_id text)
     WHERE s.load_id = $1 AND s.period_id = bad.period_id AND s.group_id = bad.group_id
   `,
-    [importId, JSON.stringify(result.rows.map(({ period_id, group_id }) => ({ period_id, group_id })))]
+    [importId, JSON.stringify(rows)]
   );
   await client.query(
     `
@@ -227,7 +181,7 @@ const rejectReferencedGroups = async (client: Client, importId: string, plan: Ac
     USING jsonb_to_recordset($2::jsonb) AS bad(period_id text, group_id text)
     WHERE e.load_id = $1 AND e.period_id = bad.period_id AND e.group_id = bad.group_id
   `,
-    [importId, JSON.stringify(result.rows.map(({ period_id, group_id }) => ({ period_id, group_id })))]
+    [importId, JSON.stringify(rows)]
   );
 };
 
@@ -387,49 +341,11 @@ const copyIssues = async (client: Client, importId: string, issues: AcademicLoad
     ]
   );
 
-const summaryBase = (plan: AcademicLoadPlan): AcademicLoadSummary => ({
-  period: plan.periodId,
-  periods: plan.periodIds,
-  sourceRows: plan.sourceRows,
-  acceptedRows: plan.acceptedRows,
-  rejectedRows: plan.rejectedRows,
-  duplicateRows: plan.duplicateRows,
-  warningCount: plan.issues.filter((issue) => issue.severity === "warning").length,
-  studentsSeen: plan.students.length + plan.rejectedEntities.student,
-  studentsCreated: 0,
-  studentsUpdated: 0,
-  studentsUnchanged: 0,
-  studentsRejected: plan.rejectedEntities.student,
-  teachersSeen: plan.teachers.length + plan.rejectedEntities.teacher,
-  teachersCreated: 0,
-  teachersUpdated: 0,
-  teachersUnchanged: 0,
-  teachersRejected: plan.rejectedEntities.teacher,
-  coursesSeen: plan.courses.length + plan.rejectedEntities.course,
-  coursesCreated: 0,
-  coursesUpdated: 0,
-  coursesUnchanged: 0,
-  coursesRejected: plan.rejectedEntities.course,
-  groupsSeen: plan.groups.length + plan.rejectedEntities.group,
-  groupsCreated: 0,
-  groupsUpdated: 0,
-  groupsUnchanged: 0,
-  groupsRejected: plan.rejectedEntities.group,
-  enrollmentsSeen: plan.enrollments.length + plan.rejectedEntities.enrollment,
-  newEnrollments: 0,
-  changedEnrollments: 0,
-  unchangedEnrollments: 0,
-  enrollmentsRejected: plan.rejectedEntities.enrollment,
-  cancelledEnrollments: plan.enrollments.filter((row) => row.courseStatus === "cancelada").length,
-  overrideDiscrepancies: 0,
-  unreportedActiveEnrollments: 0
-});
-
 const compareLoad = async (
   client: Client,
   importId: string
 ): Promise<{
-  counts: Counts;
+  comparison: AcademicLoadComparison;
   fingerprint: string;
 }> => {
   const [countsResult, fingerprintResult] = await Promise.all([
@@ -631,51 +547,39 @@ const compareLoad = async (
   const counts = countsResult.rows[0];
   const fingerprint = fingerprintResult.rows[0]?.fingerprint;
   if (!counts || !fingerprint) throw new Error("No se pudo construir la vista previa de la carga.");
-  return { counts, fingerprint };
-};
-
-const summaryWithCounts = (base: AcademicLoadSummary, counts: Counts): AcademicLoadSummary => {
-  const num = (value: string): number => Number(value);
-  const studentsSeen = num(counts.students_seen);
-  const studentsCreated = num(counts.students_created);
-  const studentsUpdated = num(counts.students_updated);
-  const teachersSeen = num(counts.teachers_seen);
-  const teachersCreated = num(counts.teachers_created);
-  const teachersUpdated = num(counts.teachers_updated);
-  const coursesSeen = num(counts.courses_seen);
-  const coursesCreated = num(counts.courses_created);
-  const coursesUpdated = num(counts.courses_updated);
-  const groupsSeen = num(counts.groups_seen);
-  const groupsCreated = num(counts.groups_created);
-  const groupsUpdated = num(counts.groups_updated);
-  const enrollmentsSeen = num(counts.enrollments_seen);
-  const newEnrollments = num(counts.enrollments_created);
-  const changedEnrollments = num(counts.enrollments_updated);
+  const number = (value: string): number => Number(value);
   return {
-    ...base,
-    studentsSeen: studentsSeen + base.studentsRejected,
-    studentsCreated,
-    studentsUpdated,
-    studentsUnchanged: Math.max(0, studentsSeen - studentsCreated - studentsUpdated),
-    teachersSeen: teachersSeen + base.teachersRejected,
-    teachersCreated,
-    teachersUpdated,
-    teachersUnchanged: Math.max(0, teachersSeen - teachersCreated - teachersUpdated),
-    coursesSeen: coursesSeen + base.coursesRejected,
-    coursesCreated,
-    coursesUpdated,
-    coursesUnchanged: Math.max(0, coursesSeen - coursesCreated - coursesUpdated),
-    groupsSeen: groupsSeen + base.groupsRejected,
-    groupsCreated,
-    groupsUpdated,
-    groupsUnchanged: Math.max(0, groupsSeen - groupsCreated - groupsUpdated),
-    enrollmentsSeen: enrollmentsSeen + base.enrollmentsRejected,
-    newEnrollments,
-    changedEnrollments,
-    unchangedEnrollments: Math.max(0, enrollmentsSeen - newEnrollments - changedEnrollments),
-    cancelledEnrollments: num(counts.cancelled_enrollments),
-    overrideDiscrepancies: num(counts.override_discrepancies),
-    unreportedActiveEnrollments: num(counts.unreported_active_enrollments)
+    comparison: {
+      students: {
+        seen: number(counts.students_seen),
+        created: number(counts.students_created),
+        updated: number(counts.students_updated)
+      },
+      teachers: {
+        seen: number(counts.teachers_seen),
+        created: number(counts.teachers_created),
+        updated: number(counts.teachers_updated)
+      },
+      courses: {
+        seen: number(counts.courses_seen),
+        created: number(counts.courses_created),
+        updated: number(counts.courses_updated)
+      },
+      groups: {
+        seen: number(counts.groups_seen),
+        created: number(counts.groups_created),
+        updated: number(counts.groups_updated)
+      },
+      enrollments: {
+        seen: number(counts.enrollments_seen),
+        created: number(counts.enrollments_created),
+        updated: number(counts.enrollments_updated),
+        cancelled: number(counts.cancelled_enrollments)
+      },
+      overrideDiscrepancies: number(counts.override_discrepancies),
+      unreportedActiveEnrollments: number(counts.unreported_active_enrollments)
+    },
+    fingerprint
   };
 };
 
@@ -685,17 +589,25 @@ const pageArgs = (limit: number, offset: number): void => {
   }
 };
 
-export const prepareAcademicImport = async (
+const withImportTransaction = async <T>(
   env: BackendEnv,
-  records: AsyncIterable<InstitutionalCsvRecord>,
-  uploadedBy: string,
-  fileSha256: string,
-  observePhase?: (phase: string, durationMs: number) => void,
-  callbacks?: AcademicLoadCallbacks
-): Promise<AcademicLoadView> => {
-  if (!/^[0-9a-f]{64}$/.test(fileSha256)) {
-    throw new ApplicationError("INVALID_FILE_HASH", "No se pudo verificar el archivo recibido.");
-  }
+  isolation: "READ COMMITTED" | "REPEATABLE READ" | "SERIALIZABLE",
+  operation: (client: Client) => Promise<T>
+): Promise<T> =>
+  withClient(env, async (client) => {
+    await client.query(`BEGIN ISOLATION LEVEL ${isolation}`);
+    try {
+      await client.query("SELECT pg_advisory_xact_lock(hashtext($1))", [IMPORT_OPERATION_LOCK]);
+      const result = await operation(client);
+      await client.query("COMMIT");
+      return result;
+    } catch (error) {
+      await client.query("ROLLBACK");
+      throw error;
+    }
+  });
+
+const createAcademicImport = async (env: BackendEnv, fileSha256: string, uploadedBy: string): Promise<string> => {
   const importId = randomUUID();
   await withClient(env, async (client) => {
     await client.query(
@@ -706,107 +618,114 @@ export const prepareAcademicImport = async (
       [importId, fileSha256, uploadedBy]
     );
   });
-  callbacks?.onCreated?.(importId);
+  return importId;
+};
 
-  let plan: AcademicLoadPlan | undefined;
-  let processedRows = 0;
-  try {
-    return await withClient(env, async (lockClient) => {
-      await lockClient.query("SELECT pg_advisory_lock(hashtext($1))", [IMPORT_OPERATION_LOCK]);
-      try {
-        const started = performance.now();
-        async function* trackedRecords(): AsyncGenerator<InstitutionalCsvRecord> {
-          for await (const record of records) {
-            processedRows += 1;
-            if (processedRows > MAX_IMPORT_ROWS) {
-              throw new ApplicationError("IMPORT_ROW_LIMIT", `El CSV supera el límite de ${MAX_IMPORT_ROWS} filas.`);
-            }
-            if (processedRows % 2_500 === 0) {
-              await lockClient.query(
-                `
-                UPDATE cntxt.academic_loads SET progress_phase = 'normalizing', progress_rows = $2
-                WHERE load_id = $1 AND status = 'parsing'
-              `,
-                [importId, processedRows]
-              );
-              callbacks?.onProgress?.("normalizing", processedRows);
-            }
-            yield record;
-          }
-        }
-        plan = await buildAcademicLoadPlan(trackedRecords());
-        observePhase?.("normalization", performance.now() - started);
+const updateAcademicImportProgress = async (
+  env: BackendEnv,
+  importId: string,
+  phase: AcademicLoadProgressPhase,
+  processedRows: number
+): Promise<void> => {
+  await withClient(env, async (client) => {
+    await client.query(
+      `
+      UPDATE cntxt.academic_loads
+      SET progress_phase = $2, progress_rows = $3
+      WHERE load_id = $1 AND status = 'parsing'
+    `,
+      [importId, phase, processedRows]
+    );
+  });
+};
 
-        callbacks?.onProgress?.("persisting", processedRows);
-        await lockClient.query("BEGIN");
-        try {
-          await copyPlan(lockClient, importId, plan);
-          await rejectReferencedGroups(lockClient, importId, plan);
-          await copyIssues(lockClient, importId, plan.issues);
-          await lockClient.query("UPDATE cntxt.academic_loads SET period_id = $2 WHERE load_id = $1", [
-            importId,
-            plan.periodId
-          ]);
-          const { counts, fingerprint } = await compareLoad(lockClient, importId);
-          const base = summaryBase(plan);
-          const summary = summaryWithCounts(base, counts);
-          const issueCounts = await lockClient.query<{ warnings: string }>(
-            `
-            SELECT count(*) FILTER (WHERE severity = 'warning')::text AS warnings
-            FROM cntxt.academic_load_issues WHERE load_id = $1
-          `,
-            [importId]
-          );
-          summary.warningCount = Number(issueCounts.rows[0]?.warnings ?? 0);
-          await lockClient.query(
-            `
-            UPDATE cntxt.academic_loads
-            SET status = $2, period_id = $3, source_rows = $4, accepted_rows = $5,
-              rejected_rows = $6, warning_count = $7, preview_fingerprint = $8,
-              summary = $9::jsonb, progress_phase = 'complete', progress_rows = $4,
-              failure_reason = NULL
-            WHERE load_id = $1
-          `,
-            [
-              importId,
-              plan.acceptedRows > 0 ? "ready" : "invalid",
-              plan.periodId,
-              plan.sourceRows,
-              plan.acceptedRows,
-              plan.rejectedRows,
-              summary.warningCount,
-              fingerprint,
-              JSON.stringify(summary)
-            ]
-          );
-          await lockClient.query("COMMIT");
-        } catch (error) {
-          await lockClient.query("ROLLBACK");
-          throw error;
-        }
-        callbacks?.onProgress?.("complete", processedRows);
-        observePhase?.("staging", performance.now() - started);
-        return viewFromRow(await getLoadWithClient(lockClient, importId));
-      } finally {
-        await lockClient.query("SELECT pg_advisory_unlock(hashtext($1))", [IMPORT_OPERATION_LOCK]);
-      }
-    });
-  } catch (error) {
-    const reason = error instanceof Error ? error.message : "El procesamiento de la carga falló.";
-    await withClient(env, async (client) => {
-      await client.query(
-        `
-        UPDATE cntxt.academic_loads
-        SET status = 'failed', progress_phase = 'failed', failure_reason = $2,
-          source_rows = $3, progress_rows = $3
-        WHERE load_id = $1
-      `,
-        [importId, reason.slice(0, 500), plan?.sourceRows ?? processedRows]
+const stageAcademicImportPlan = async (env: BackendEnv, importId: string, plan: AcademicLoadPlan): Promise<void> =>
+  withImportTransaction(env, "READ COMMITTED", async (client) => {
+    await copyPlan(client, importId, plan);
+    await copyIssues(client, importId, plan.issues);
+  });
+
+const discoverAcademicImportConflicts = async (
+  env: BackendEnv,
+  importId: string
+): Promise<AcademicLoadGroupConflict[]> => withClient(env, (client) => findReferencedGroupConflicts(client, importId));
+
+const sameConflicts = (
+  left: readonly AcademicLoadGroupConflict[],
+  right: readonly AcademicLoadGroupConflict[]
+): boolean =>
+  left.length === right.length &&
+  left.every(
+    (conflict, index) =>
+      conflict.periodId === right[index]?.periodId &&
+      conflict.groupId === right[index]?.groupId &&
+      conflict.sourceRows === right[index]?.sourceRows &&
+      conflict.firstRowNumber === right[index]?.firstRowNumber
+  );
+
+const completeAcademicImportPreparation = async (
+  env: BackendEnv,
+  importId: string,
+  plan: AcademicLoadPlan,
+  conflicts: readonly AcademicLoadGroupConflict[],
+  summarize: (comparison: AcademicLoadComparison) => AcademicLoadSummary
+): Promise<AcademicLoadView> =>
+  withImportTransaction(env, "REPEATABLE READ", async (client) => {
+    await getLoadWithClient(client, importId, true);
+    const currentConflicts = await findReferencedGroupConflicts(client, importId);
+    if (!sameConflicts(conflicts, currentConflicts)) {
+      throw new ApplicationError(
+        "IMPORT_PREVIEW_STALE",
+        "Los datos cambiaron durante la preparación. Actualiza la vista previa e inténtalo nuevamente."
       );
-    });
-    callbacks?.onProgress?.("failed", plan?.sourceRows ?? processedRows);
-    return await getAcademicImport(env, importId);
-  }
+    }
+    await deleteRejectedGroups(client, importId, conflicts);
+    await client.query("DELETE FROM cntxt.academic_load_issues WHERE load_id = $1", [importId]);
+    await copyIssues(client, importId, plan.issues);
+    const { comparison, fingerprint } = await compareLoad(client, importId);
+    const summary = summarize(comparison);
+    await client.query(
+      `
+      UPDATE cntxt.academic_loads
+      SET status = $2, period_id = $3, source_rows = $4, accepted_rows = $5,
+        rejected_rows = $6, warning_count = $7, preview_fingerprint = $8,
+        summary = $9::jsonb, progress_phase = 'complete', progress_rows = $4,
+        failure_reason = NULL
+      WHERE load_id = $1
+    `,
+      [
+        importId,
+        plan.acceptedRows > 0 ? "ready" : "invalid",
+        plan.periodId,
+        plan.sourceRows,
+        plan.acceptedRows,
+        plan.rejectedRows,
+        summary.warningCount,
+        fingerprint,
+        JSON.stringify(summary)
+      ]
+    );
+    return viewFromRow(await getLoadWithClient(client, importId));
+  });
+
+const markAcademicImportFailed = async (
+  env: BackendEnv,
+  importId: string,
+  reason: string,
+  processedRows: number
+): Promise<AcademicLoadView> => {
+  await withClient(env, async (client) => {
+    await client.query(
+      `
+      UPDATE cntxt.academic_loads
+      SET status = 'failed', progress_phase = 'failed', failure_reason = $2,
+        source_rows = $3, progress_rows = $3
+      WHERE load_id = $1
+    `,
+      [importId, reason.slice(0, 500), processedRows]
+    );
+  });
+  return getAcademicImport(env, importId);
 };
 
 export const getAcademicImport = async (env: BackendEnv, importId: string): Promise<AcademicLoadView> =>
@@ -823,70 +742,52 @@ export const listAcademicImports = async (env: BackendEnv, limit = 50, offset = 
   });
 };
 
-export const refreshAcademicImportPreview = async (env: BackendEnv, importId: string): Promise<AcademicLoadView> =>
-  withClient(env, async (client) => {
-    await client.query("SELECT pg_advisory_lock(hashtext($1))", [IMPORT_OPERATION_LOCK]);
-    try {
-      await client.query("BEGIN");
-      try {
-        const load = await getLoadWithClient(client, importId, true);
-        if (load.status !== "ready") {
-          throw new ApplicationError(
-            "IMPORT_NOT_READY",
-            "Solo se puede actualizar la vista previa de una carga con filas aceptadas."
-          );
-        }
-        const { counts, fingerprint } = await compareLoad(client, importId);
-        const summary = summaryWithCounts(load.summary as AcademicLoadSummary, counts);
-        await client.query(
-          `
-        UPDATE cntxt.academic_loads SET preview_fingerprint = $2, summary = $3::jsonb
-        WHERE load_id = $1
-      `,
-          [importId, fingerprint, JSON.stringify(summary)]
-        );
-        const updated = await getLoadWithClient(client, importId);
-        await client.query("COMMIT");
-        return viewFromRow(updated);
-      } catch (error) {
-        await client.query("ROLLBACK");
-        throw error;
-      }
-    } finally {
-      await client.query("SELECT pg_advisory_unlock(hashtext($1))", [IMPORT_OPERATION_LOCK]);
+const refreshAcademicImportPreview = async (
+  env: BackendEnv,
+  importId: string,
+  summarize: (current: AcademicLoadSummary, comparison: AcademicLoadComparison) => AcademicLoadSummary
+): Promise<AcademicLoadView> =>
+  withImportTransaction(env, "REPEATABLE READ", async (client) => {
+    const load = await getLoadWithClient(client, importId, true);
+    if (load.status !== "ready") {
+      throw new ApplicationError(
+        "IMPORT_NOT_READY",
+        "Solo se puede actualizar la vista previa de una carga con filas aceptadas."
+      );
     }
+    if (!isAcademicLoadSummary(load.summary)) {
+      throw new ApplicationError("IMPORT_NOT_READY", "La vista previa de esta carga no se puede actualizar.");
+    }
+    const { comparison, fingerprint } = await compareLoad(client, importId);
+    const summary = summarize(load.summary, comparison);
+    await client.query(
+      `
+      UPDATE cntxt.academic_loads SET preview_fingerprint = $2, summary = $3::jsonb
+      WHERE load_id = $1
+    `,
+      [importId, fingerprint, JSON.stringify(summary)]
+    );
+    return viewFromRow(await getLoadWithClient(client, importId));
   });
 
-export const deleteAcademicImport = async (env: BackendEnv, importId: string, actorUserId: string): Promise<void> =>
-  withClient(env, async (client) => {
-    await client.query("SELECT pg_advisory_lock(hashtext($1))", [IMPORT_OPERATION_LOCK]);
-    try {
-      await client.query("BEGIN");
-      try {
-        const load = await getLoadWithClient(client, importId, true);
-        if (load.status === "parsing" && Date.now() - new Date(load.uploaded_at).getTime() < 5 * 60_000) {
-          throw new ApplicationError(
-            "IMPORT_IN_PROGRESS",
-            "No se puede eliminar una carga que todavía se está procesando."
-          );
-        }
-        await client.query("DELETE FROM cntxt.academic_loads WHERE load_id = $1", [importId]);
-        await client.query(
-          `
+const deleteAcademicImport = async (env: BackendEnv, importId: string, actorUserId: string): Promise<void> =>
+  withImportTransaction(env, "READ COMMITTED", async (client) => {
+    const load = await getLoadWithClient(client, importId, true);
+    if (load.status === "parsing" && Date.now() - new Date(load.uploaded_at).getTime() < 5 * 60_000) {
+      throw new ApplicationError(
+        "IMPORT_IN_PROGRESS",
+        "No se puede eliminar una carga que todavía se está procesando."
+      );
+    }
+    await client.query("DELETE FROM cntxt.academic_loads WHERE load_id = $1", [importId]);
+    await client.query(
+      `
         INSERT INTO cntxt.academic_admin_audit
           (actor_user_id, action, entity_type, entity_key, field_name, old_value, new_value)
         VALUES ($1, 'delete', 'academic_load', $2::jsonb, 'load_id', $3, NULL)
       `,
-          [actorUserId, JSON.stringify({ loadId: importId }), importId]
-        );
-        await client.query("COMMIT");
-      } catch (error) {
-        await client.query("ROLLBACK");
-        throw error;
-      }
-    } finally {
-      await client.query("SELECT pg_advisory_unlock(hashtext($1))", [IMPORT_OPERATION_LOCK]);
-    }
+      [actorUserId, JSON.stringify({ loadId: importId }), importId]
+    );
   });
 
 export const listAcademicImportRows = async (
@@ -1020,7 +921,8 @@ export const listAcademicImportRows = async (
 const applyLoad = async (
   client: Client,
   importId: string,
-  actorUserId: string
+  actorUserId: string,
+  summarize: (current: AcademicLoadSummary, comparison: AcademicLoadComparison) => AcademicLoadSummary
 ): Promise<{
   written: { courses: number; teachers: number; groups: number; students: number; enrollments: number };
 }> => {
@@ -1038,14 +940,17 @@ const applyLoad = async (
   if (expiry.rows[0]?.expired) {
     throw new ApplicationError("IMPORT_PREVIEW_EXPIRED", "La vista previa expiró. Carga el archivo nuevamente.");
   }
-  const { counts, fingerprint } = await compareLoad(client, importId);
+  const { comparison, fingerprint } = await compareLoad(client, importId);
   if (!load.preview_fingerprint || load.preview_fingerprint !== fingerprint) {
     throw new ApplicationError(
       "IMPORT_PREVIEW_STALE",
       "Los datos cambiaron desde la vista previa. Actualízala antes de confirmar."
     );
   }
-  const summary = summaryWithCounts(load.summary as AcademicLoadSummary, counts);
+  if (!isAcademicLoadSummary(load.summary)) {
+    throw new ApplicationError("IMPORT_NOT_READY", "La vista previa de esta carga no se puede aplicar.");
+  }
+  const summary = summarize(load.summary, comparison);
 
   await client.query(
     `
@@ -1208,43 +1113,75 @@ const applyLoad = async (
   };
 };
 
-export const applyAcademicImport = async (
+const applyAcademicImport = async (
   env: BackendEnv,
   importId: string,
-  actorUserId: string
+  actorUserId: string,
+  summarize: (current: AcademicLoadSummary, comparison: AcademicLoadComparison) => AcademicLoadSummary
 ): Promise<{
   import: AcademicLoadView;
   written: { courses: number; teachers: number; groups: number; students: number; enrollments: number };
 }> =>
+  withImportTransaction(env, "SERIALIZABLE", async (client) => {
+    const { written } = await applyLoad(client, importId, actorUserId, summarize);
+    const load = await getLoadWithClient(client, importId);
+    return { import: viewFromRow(load), written };
+  });
+
+const getAcademicImportApplicationState = async (
+  env: BackendEnv,
+  importId: string
+): Promise<{ status: AcademicLoadStatus; acceptedRows: number; expired: boolean }> =>
   withClient(env, async (client) => {
-    await client.query("SELECT pg_advisory_lock(hashtext($1))", [IMPORT_OPERATION_LOCK]);
-    try {
-      await client.query("BEGIN ISOLATION LEVEL SERIALIZABLE");
-      try {
-        const { written } = await applyLoad(client, importId, actorUserId);
-        const load = await getLoadWithClient(client, importId);
-        await client.query("COMMIT");
-        return { import: viewFromRow(load), written };
-      } catch (error) {
-        await client.query("ROLLBACK");
-        throw error;
-      }
-    } finally {
-      await client.query("SELECT pg_advisory_unlock(hashtext($1))", [IMPORT_OPERATION_LOCK]);
-    }
+    const result = await client.query<{
+      status: AcademicLoadStatus;
+      accepted_rows: number;
+      expired: boolean;
+    }>(
+      `
+      SELECT status, accepted_rows, expires_at <= now() AS expired
+      FROM cntxt.academic_loads WHERE load_id = $1
+    `,
+      [importId]
+    );
+    const row = result.rows[0];
+    if (!row) throw new ApplicationError("IMPORT_NOT_FOUND", "La importación no existe o ya expiró.");
+    return { status: row.status, acceptedRows: Number(row.accepted_rows), expired: row.expired };
   });
 
 export class PostgresAcademicImportRepository implements AcademicImportRepository {
   constructor(private readonly env: BackendEnv) {}
 
-  prepare(
-    records: AsyncIterable<InstitutionalCsvRecord>,
-    uploadedBy: string,
-    fileSha256: string,
-    observePhase?: (phase: string, durationMs: number) => void,
-    callbacks?: AcademicLoadCallbacks
+  create(fileSha256: string, uploadedBy: string): Promise<string> {
+    if (!/^[0-9a-f]{64}$/.test(fileSha256)) {
+      throw new ApplicationError("INVALID_FILE_HASH", "No se pudo verificar el archivo recibido.");
+    }
+    return createAcademicImport(this.env, fileSha256, uploadedBy);
+  }
+
+  updateProgress(importId: string, phase: AcademicLoadProgressPhase, processedRows: number): Promise<void> {
+    return updateAcademicImportProgress(this.env, importId, phase, processedRows);
+  }
+
+  stagePlan(importId: string, plan: AcademicLoadPlan): Promise<void> {
+    return stageAcademicImportPlan(this.env, importId, plan);
+  }
+
+  discoverConflicts(importId: string): Promise<AcademicLoadGroupConflict[]> {
+    return discoverAcademicImportConflicts(this.env, importId);
+  }
+
+  completePreparation(
+    importId: string,
+    plan: AcademicLoadPlan,
+    conflicts: readonly AcademicLoadGroupConflict[],
+    summarize: (comparison: AcademicLoadComparison) => AcademicLoadSummary
   ): Promise<AcademicLoadView> {
-    return prepareAcademicImport(this.env, records, uploadedBy, fileSha256, observePhase, callbacks);
+    return completeAcademicImportPreparation(this.env, importId, plan, conflicts, summarize);
+  }
+
+  markFailed(importId: string, reason: string, processedRows: number): Promise<AcademicLoadView> {
+    return markAcademicImportFailed(this.env, importId, reason, processedRows);
   }
 
   get(importId: string): Promise<AcademicLoadView> {
@@ -1255,8 +1192,11 @@ export class PostgresAcademicImportRepository implements AcademicImportRepositor
     return listAcademicImports(this.env, limit, offset);
   }
 
-  refreshPreview(importId: string): Promise<AcademicLoadView> {
-    return refreshAcademicImportPreview(this.env, importId);
+  refreshPreview(
+    importId: string,
+    summarize: (current: AcademicLoadSummary, comparison: AcademicLoadComparison) => AcademicLoadSummary
+  ): Promise<AcademicLoadView> {
+    return refreshAcademicImportPreview(this.env, importId, summarize);
   }
 
   delete(importId: string, actorUserId: string): Promise<void> {
@@ -1267,7 +1207,15 @@ export class PostgresAcademicImportRepository implements AcademicImportRepositor
     return listAcademicImportRows(this.env, importId, kind, limit, offset);
   }
 
-  apply(importId: string, actorUserId: string): Promise<AcademicImportApplyResult> {
-    return applyAcademicImport(this.env, importId, actorUserId);
+  applicationState(importId: string): Promise<{ status: AcademicLoadStatus; acceptedRows: number; expired: boolean }> {
+    return getAcademicImportApplicationState(this.env, importId);
+  }
+
+  apply(
+    importId: string,
+    actorUserId: string,
+    summarize: (current: AcademicLoadSummary, comparison: AcademicLoadComparison) => AcademicLoadSummary
+  ): Promise<AcademicImportApplyResult> {
+    return applyAcademicImport(this.env, importId, actorUserId, summarize);
   }
 }

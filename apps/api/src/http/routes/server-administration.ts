@@ -54,7 +54,16 @@ const execute =
   };
 
 export const createServerAdministrationRouter = (
-  service: ServerAdministrationService,
+  service: Pick<
+    ServerAdministrationService,
+    | "maintenanceStatus"
+    | "read"
+    | "updateGeneral"
+    | "updateSessions"
+    | "updateMaintenance"
+    | "cleanup"
+    | "diagnosticsFor"
+  >,
   resolveActor: ActorResolver,
   requireMutationOrigin: RequestHandler
 ): Router => {

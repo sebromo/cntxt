@@ -76,7 +76,10 @@ const execute =
       });
   };
 
-export const createProjectRouter = (service: ProjectService, resolveActor: ActorResolver): Router => {
+export const createProjectRouter = (
+  service: Pick<ProjectService, "draftsForUser" | "saveDraft" | "projectForGroup" | "saveProject">,
+  resolveActor: ActorResolver
+): Router => {
   const router = Router();
 
   router.get(

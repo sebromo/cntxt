@@ -49,7 +49,13 @@ const pathId = (request: Request, name: string): string | null => {
   return typeof value === "string" && value.length > 0 && !value.includes("/") ? value : null;
 };
 
-export const createAcademicDataRouter = (service: AcademicDataService, resolveActor: ActorResolver): Router => {
+export const createAcademicDataRouter = (
+  service: Pick<
+    AcademicDataService,
+    "teacherContext" | "catalogs" | "curriculum" | "studentsForGroup" | "searchIntegrationCourses"
+  >,
+  resolveActor: ActorResolver
+): Router => {
   const router = Router();
 
   router.get(

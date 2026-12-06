@@ -34,7 +34,7 @@ const reportError = (error: unknown, response: Response, next: (error?: unknown)
 };
 
 export const createBrandingRouter = (
-  service: BrandingService,
+  service: Pick<BrandingService, "assertAdministrator" | "logoUrl" | "readLogo" | "updateLogo" | "removeLogo">,
   resolveActor: ActorResolver,
   requireMutationOrigin: RequestHandler
 ): Router => {

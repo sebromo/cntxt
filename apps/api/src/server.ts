@@ -94,22 +94,22 @@ const academicImportService = new AcademicImportService(
   new PostgresAcademicImportRepository(config.env),
   accessControlService
 );
-const app = createApp(
-  config.env,
+const app = createApp({
+  env: config.env,
   logger,
-  authRuntime,
+  auth: authRuntime,
   oauthSettings,
-  serverSettings,
-  projectService,
-  academicAdminService,
-  accessControlService,
-  academicDataService,
+  serverAdministration: serverSettings,
+  projects: projectService,
+  academicAdministration: academicAdminService,
+  accessControl: accessControlService,
+  academicData: academicDataService,
   databaseHealth,
-  academicImportService,
-  readAcademicCsv,
-  teamEvaluationService,
-  brandingService
-);
+  academicImports: academicImportService,
+  academicCsvReader: readAcademicCsv,
+  teamEvaluation: teamEvaluationService,
+  branding: brandingService
+});
 const server = app.listen(config.port, config.host, () => {
   logger.info({ host: config.host, port: config.port }, "CNTXT API listening");
 });

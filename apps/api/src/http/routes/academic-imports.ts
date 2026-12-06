@@ -106,7 +106,10 @@ const uploadCsv = multer({
 }).single("file");
 
 export const createAcademicImportsRouter = (
-  service: AcademicImportService,
+  service: Pick<
+    AcademicImportService,
+    "list" | "get" | "delete" | "rows" | "refreshPreview" | "apply" | "authorize" | "prepare"
+  >,
   resolveActor: ActorResolver,
   logger: Logger,
   readCsv: AcademicCsvReader

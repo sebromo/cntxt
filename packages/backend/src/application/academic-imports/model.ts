@@ -1,42 +1,6 @@
 import type { AcademicLoadIssue, InstitutionalCsvRecord } from "../../domain/academic-imports/plan";
-
-export interface AcademicLoadSummary {
-  period: string | null;
-  periods: string[];
-  sourceRows: number;
-  acceptedRows: number;
-  rejectedRows: number;
-  duplicateRows: number;
-  warningCount: number;
-  studentsSeen: number;
-  studentsCreated: number;
-  studentsUpdated: number;
-  studentsUnchanged: number;
-  studentsRejected: number;
-  teachersSeen: number;
-  teachersCreated: number;
-  teachersUpdated: number;
-  teachersUnchanged: number;
-  teachersRejected: number;
-  coursesSeen: number;
-  coursesCreated: number;
-  coursesUpdated: number;
-  coursesUnchanged: number;
-  coursesRejected: number;
-  groupsSeen: number;
-  groupsCreated: number;
-  groupsUpdated: number;
-  groupsUnchanged: number;
-  groupsRejected: number;
-  enrollmentsSeen: number;
-  newEnrollments: number;
-  changedEnrollments: number;
-  unchangedEnrollments: number;
-  enrollmentsRejected: number;
-  cancelledEnrollments: number;
-  overrideDiscrepancies: number;
-  unreportedActiveEnrollments: number;
-}
+import type { AcademicLoadSummary } from "../../domain/academic-imports/summary";
+export type { AcademicLoadSummary } from "../../domain/academic-imports/summary";
 
 export type AcademicLoadStatus = "parsing" | "ready" | "invalid" | "applied" | "failed" | "legacy";
 

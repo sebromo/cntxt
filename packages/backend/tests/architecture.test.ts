@@ -148,4 +148,35 @@ describe("architecture boundaries", () => {
       sources.filter(({ path, content }) => path !== "apps/api/src/server.ts" && adapterConstruction.test(content))
     ).toEqual([]);
   });
+
+  it("centralizes complete Express construction and registers routers without optional-service guards", async () => {
+    const sources = await sourceText(join(repositoryRoot, "apps/api/src"));
+    const app = sources.find(({ path }) => path === "apps/api/src/app.ts");
+    const appConstructionSites = sources.flatMap(({ path, content }) =>
+      [...content.matchAll(/\bcreateApp\s*\(/g)].map(() => path)
+    );
+    expect(app).toBeDefined();
+    expect(appConstructionSites).toEqual(["apps/api/src/server.ts"]);
+    expect(app?.content).toMatch(/export interface AppDependencies\b/);
+    expect(app?.content).toMatch(/export const createApp\s*=\s*\(\s*dependencies:\s*AppDependencies\s*\)/);
+    expect(app?.content).not.toMatch(
+      /\bif\s*\([^)]*\b(?:oauthSettings|branding|accessControl|projects|academicAdministration|academicData|academicImports|academicCsvReader|teamEvaluation|serverAdministration|databaseHealth)\b/
+    );
+
+    const registeredRouters = [
+      ...((app?.content ?? "").matchAll(/app\.use\(\s*(create[A-Z]\w*Router)\s*\(/g) ?? [])
+    ].map((match) => match[1]);
+    expect(registeredRouters).toEqual([
+      "createOAuthSettingsRouter",
+      "createBrandingRouter",
+      "createAccessControlRouter",
+      "createProjectRouter",
+      "createAcademicAdminRouter",
+      "createAcademicDataRouter",
+      "createAcademicImportsRouter",
+      "createTeamEvaluationRouter",
+      "createServerAdministrationRouter"
+    ]);
+    expect(app?.content).toMatch(/app\.get\(\s*["']\/health["']/);
+  });
 });

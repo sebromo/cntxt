@@ -25,15 +25,16 @@ default; `VITE_API_BASE_URL` is only an optional development override.
 
 ## Workspace responsibilities
 
-- `apps/web`: React, Vite, presentation, and browser API client.
-- `apps/api`: Express, Better Auth, configuration, upload handling, and
-  application process lifecycle.
-- `packages/backend`: backend routing/workflows, PostgreSQL access, and
-  migrations (separation into smaller domain/application/infrastructure
-  modules is ongoing).
-- `packages/shared`: common types and runtime validation.
+- `apps/web`: React/Vite application shell, feature workflows, presentation,
+  and browser API client.
+- `apps/api`: Express application and HTTP routes, Better Auth integration,
+  API-specific adapters, startup, and production composition root.
+- `packages/backend`: domain policies, application services and ports,
+  PostgreSQL infrastructure adapters, database migrations, and backend tests.
+- `packages/shared`: browser-safe shared types, contracts, and validation.
 
-Run `npm run test:all` for the currently configured typecheck, unit-test, and
-production-build checks. PostgreSQL integration tests are opt-in; follow
-[TESTING.md](../../TESTING.md) to configure an isolated test database. The
-protected CSV acceptance procedure is separate and preview-only.
+Run `npm run test:all` for typechecking, lint, formatting, unit tests, and
+production API/web builds. It does not create a database or run browser
+acceptance. PostgreSQL integration tests and Playwright acceptance require
+separate isolated environments; follow [TESTING.md](../../TESTING.md). The
+protected Docker CSV acceptance procedure is separate and preview-only.
