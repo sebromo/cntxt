@@ -97,8 +97,8 @@ describe.skipIf(!databaseUrl)("Better Auth Express sessions", () => {
       can_read_migration_ledger: boolean;
     }>(`
       SELECT
-        pg_get_userbyid(database.datdba) = current_user AS owns_database,
-        pg_get_userbyid(schema.nspowner) = current_user AS owns_schema,
+        pg_get_userbyid(db_info.datdba) = current_user AS owns_database,
+        pg_get_userbyid(namespace_info.nspowner) = current_user AS owns_schema,
         has_database_privilege(current_user, current_database(), 'CONNECT') AS can_connect,
         has_schema_privilege(current_user, 'cntxt', 'CREATE') AS can_create_schema,
         has_table_privilege(current_user, 'cntxt.project_drafts', 'SELECT') AS can_read_projects,
