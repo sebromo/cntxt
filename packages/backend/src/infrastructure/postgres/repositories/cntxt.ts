@@ -11,11 +11,12 @@ import type {
   ProyectoBorradorResumen,
   ProyectoPayload
 } from "@cntxt/shared";
-import { curriculumIraKey, validateProjectPayload } from "@cntxt/shared";
+import { curriculumIraKey } from "@cntxt/shared";
+import { validateProjectPayload } from "../../../domain/projects/project-policy";
+import { ApplicationError } from "../../../application/errors";
 import type { Client, QueryResultRow } from "pg";
-import type { BackendEnv } from "../env";
-import { HttpError } from "../errors";
-import { withClient } from "../db/postgres";
+import type { BackendEnv } from "../../../env";
+import { withClient } from "../../../db/postgres";
 
 type GroupRow = QueryResultRow & {
   id_grupo: string;
@@ -144,12 +145,12 @@ const groupForUserWithClient = async (
       period,
       idGrupo
     ]);
-    if (exists.rowCount) throw new HttpError(403, "GROUP_FORBIDDEN", "El grupo no está asignado al usuario.");
-    throw new HttpError(404, "GROUP_NOT_FOUND", "El grupo no existe.");
+    if (exists.rowCount) throw new ApplicationError("GROUP_FORBIDDEN", "El grupo no está asignado al usuario.");
+    throw new ApplicationError("GROUP_NOT_FOUND", "El grupo no existe.");
   }
   const assigned = await teacherIdsForUserWithClient(client, user, period);
   if (!group.id_docente || !assigned.has(group.id_docente)) {
-    throw new HttpError(403, "GROUP_FORBIDDEN", "El grupo no está asignado al usuario.");
+    throw new ApplicationError("GROUP_FORBIDDEN", "El grupo no está asignado al usuario.");
   }
   return group;
 };
@@ -631,8 +632,7 @@ export class CntxtRepository {
       try {
         const group = await groupForUserWithClient(client, payload.idGrupo, user, this.env.PERIODO_MATRICULAS, true);
         if (!group.teacher_id_source) {
-          throw new HttpError(
-            409,
+          throw new ApplicationError(
             "TEACHER_ASSIGNMENT_INCOMPLETE",
             "El docente asignado aún no tiene identificación en la matrícula."
           );
@@ -645,8 +645,7 @@ export class CntxtRepository {
         );
         const current = currentResult.rows[0];
         if ((current && expectedDraftVersion !== current.version) || (!current && expectedDraftVersion !== undefined)) {
-          throw new HttpError(
-            409,
+          throw new ApplicationError(
             "DRAFT_CONFLICT",
             "El borrador cambió desde que fue cargado. Recarga el grupo antes de guardar."
           );
@@ -695,18 +694,16 @@ export class CntxtRepository {
         };
       } catch (error) {
         await client.query("ROLLBACK");
-        if (error instanceof HttpError) throw error;
+        if (error instanceof ApplicationError) throw error;
         const databaseError = error as { code?: string };
         if (databaseError.code === "23503" || databaseError.code === "23514") {
-          throw new HttpError(
-            422,
+          throw new ApplicationError(
             "DRAFT_INTEGRITY_ERROR",
             "El borrador ya no corresponde con los registros académicos vigentes."
           );
         }
         if (databaseError.code === "23505") {
-          throw new HttpError(
-            409,
+          throw new ApplicationError(
             "DRAFT_CONFLICT",
             "Ya existe un borrador para este grupo. Recarga antes de guardar."
           );
@@ -725,8 +722,7 @@ export class CntxtRepository {
       try {
         const group = await groupForUserWithClient(client, payload.idGrupo, user, this.env.PERIODO_MATRICULAS, true);
         if (!group.teacher_id_source) {
-          throw new HttpError(
-            409,
+          throw new ApplicationError(
             "TEACHER_ASSIGNMENT_INCOMPLETE",
             "El docente asignado aún no tiene identificación en la matrícula."
           );
@@ -789,8 +785,7 @@ export class CntxtRepository {
           );
           integrationRows = integrations.rows;
           if (integrationRows.length !== integrationIds.length) {
-            throw new HttpError(
-              422,
+            throw new ApplicationError(
               "INVALID_INTEGRATION",
               "Una integración apunta a un grupo que no existe en el período vigente."
             );
@@ -799,14 +794,16 @@ export class CntxtRepository {
         const integrationById = new Map(integrationRows.map((row) => [row.group_id, row]));
         const current = existing.rows[0];
         if (current && payload.expectedVersion !== current.version) {
-          throw new HttpError(
-            409,
+          throw new ApplicationError(
             "PROJECT_CONFLICT",
             "El proyecto cambió desde que fue cargado. Recarga el grupo antes de guardar."
           );
         }
         if (!current && payload.expectedVersion !== undefined) {
-          throw new HttpError(409, "PROJECT_CONFLICT", "El proyecto ya no existe. Recarga el grupo antes de guardar.");
+          throw new ApplicationError(
+            "PROJECT_CONFLICT",
+            "El proyecto ya no existe. Recarga el grupo antes de guardar."
+          );
         }
 
         let version: number;
@@ -841,8 +838,7 @@ export class CntxtRepository {
             ]
           );
           if (!update.rows[0]) {
-            throw new HttpError(
-              409,
+            throw new ApplicationError(
               "PROJECT_CONFLICT",
               "El proyecto cambió desde que fue cargado. Recarga el grupo antes de guardar."
             );
@@ -980,7 +976,7 @@ export class CntxtRepository {
             ? team.integraciones.map((integration, ordinal) => {
                 const details = integrationById.get(integration.idGrupo);
                 if (!details)
-                  throw new HttpError(422, "INVALID_INTEGRATION", "Una integración apunta a un grupo no válido.");
+                  throw new ApplicationError("INVALID_INTEGRATION", "Una integración apunta a un grupo no válido.");
                 return [
                   projectId,
                   team.numeroProyecto,
@@ -1031,17 +1027,16 @@ export class CntxtRepository {
         return { id: projectId, updated, version };
       } catch (error) {
         await client.query("ROLLBACK");
-        if (error instanceof HttpError) throw error;
+        if (error instanceof ApplicationError) throw error;
         const databaseError = error as { code?: string };
         if (databaseError.code === "23503" || databaseError.code === "23514") {
-          throw new HttpError(
-            422,
+          throw new ApplicationError(
             "PROJECT_INTEGRITY_ERROR",
             "Los datos del proyecto ya no corresponden con los registros académicos vigentes."
           );
         }
         if (databaseError.code === "23505") {
-          throw new HttpError(409, "PROJECT_CONFLICT", "Ya existe un proyecto con la clave del grupo.");
+          throw new ApplicationError("PROJECT_CONFLICT", "Ya existe un proyecto con la clave del grupo.");
         }
         throw error;
       }

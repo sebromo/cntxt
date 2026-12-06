@@ -1,7 +1,7 @@
-import { normalizeProjectDraftPayload, type AuthUser, type ProyectoPayload } from "@cntxt/shared";
+import type { AuthUser } from "@cntxt/shared";
 import type { BackendEnv } from "./env";
 import { errorResponse, HttpError, json } from "./errors";
-import { CntxtRepository } from "./repositories/cntxt";
+import { CntxtRepository } from "./infrastructure/postgres/repositories/cntxt";
 import { applyMigrations } from "./db/migrations";
 import {
   academicIdentityOptions,
@@ -423,9 +423,6 @@ const handleApi = async (request: Request, env: BackendEnv, trustedUser?: AuthUs
     throw new HttpError(403, "PERMISSION_REQUIRED", "No tienes permiso para consultar resultados.");
   }
 
-  if (url.pathname === "/api/proyectos/borradores" && request.method === "GET") {
-    return json(await repository.projectDraftsForUser(user), 200, origin);
-  }
   if (url.pathname === "/api/contexto" && request.method === "GET") {
     await requireAnyPermission("project.register", "project.evaluate");
     const groups = await repository.groupsForUser(user);
@@ -460,61 +457,6 @@ const handleApi = async (request: Request, env: BackendEnv, trustedUser?: AuthUs
     const idGrupo = decodeURIComponent(url.pathname.slice("/api/grupos/".length, -"/estudiantes".length));
     if (!idGrupo) throw new HttpError(400, "INVALID_GROUP", "El grupo no es válido.");
     return json({ estudiantes: await repository.studentsForGroup(idGrupo, user) }, 200, origin);
-  }
-  const draftSuffix = "/proyecto/borrador";
-  if (url.pathname.startsWith("/api/grupos/") && url.pathname.endsWith(draftSuffix) && request.method === "PUT") {
-    await requirePermission("project.register");
-    const idGrupo = decodeURIComponent(url.pathname.slice("/api/grupos/".length, -draftSuffix.length));
-    if (!idGrupo || idGrupo.includes("/")) throw new HttpError(400, "INVALID_GROUP", "El grupo no es válido.");
-    const body = await bodyAsJson<unknown>(request);
-    if (!isRecord(body) || !("payload" in body)) {
-      throw new HttpError(400, "INVALID_DRAFT", "El cuerpo del borrador no es válido.");
-    }
-    let expectedDraftVersion: number | undefined;
-    if (body.expectedDraftVersion !== undefined) {
-      if (
-        typeof body.expectedDraftVersion !== "number" ||
-        !Number.isInteger(body.expectedDraftVersion) ||
-        body.expectedDraftVersion < 1
-      ) {
-        throw new HttpError(400, "INVALID_DRAFT_VERSION", "La versión del borrador no es válida.");
-      }
-      expectedDraftVersion = body.expectedDraftVersion;
-    }
-    const payload = normalizeProjectDraftPayload(body.payload, idGrupo);
-    const saved = await repository.saveDraft(payload, user, expectedDraftVersion);
-    return json(saved, 200, origin);
-  }
-  if (
-    url.pathname.startsWith("/api/grupos/") &&
-    url.pathname.endsWith("/proyecto") &&
-    (request.method === "GET" || request.method === "PUT" || request.method === "POST")
-  ) {
-    await requirePermission("project.register");
-    const idGrupo = decodeURIComponent(url.pathname.slice("/api/grupos/".length, -"/proyecto".length));
-    if (!idGrupo) throw new HttpError(400, "INVALID_GROUP", "El grupo no es válido.");
-    if (request.method === "GET") {
-      const [project, draft] = await Promise.all([
-        repository.projectForGroup(idGrupo, user),
-        repository.projectDraftForGroup(idGrupo, user)
-      ]);
-      return json({ existe: project !== null, proyecto: project, borrador: draft }, 200, origin);
-    }
-    await requirePermission("project.register");
-    const payload = await bodyAsJson<ProyectoPayload>(request);
-    if (payload.idGrupo !== idGrupo)
-      throw new HttpError(409, "GROUP_MISMATCH", "El grupo del cuerpo no coincide con la ruta.");
-    const saved = await repository.saveProject(payload, user);
-    return json(
-      {
-        status: "SUCCESS",
-        idProyectoAula: saved.id,
-        actualizado: saved.updated,
-        version: saved.version
-      },
-      saved.updated ? 200 : 201,
-      origin
-    );
   }
   if (url.pathname === "/api/cursos/integracion" && request.method === "GET") {
     await requirePermission("project.register");

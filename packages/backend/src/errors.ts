@@ -1,5 +1,6 @@
 import type { ApiErrorBody } from "@cntxt/shared";
-import { ValidationError } from "@cntxt/shared";
+import { ApplicationError } from "./application/errors";
+import { ProjectValidationError } from "./domain/projects/project-policy";
 
 export class HttpError extends Error {
   constructor(
@@ -30,9 +31,11 @@ export const errorResponse = (error: unknown, origin: string): Response => {
   const httpError =
     error instanceof HttpError
       ? error
-      : error instanceof ValidationError
-        ? new HttpError(422, error.code, error.message, error.details)
-        : new HttpError(500, "INTERNAL_ERROR", "Ocurrió un error interno.");
+      : error instanceof ApplicationError
+        ? new HttpError(applicationErrorStatus(error.code), error.code, error.message, error.details)
+        : error instanceof ProjectValidationError
+          ? new HttpError(422, error.code, error.message, error.details)
+          : new HttpError(500, "INTERNAL_ERROR", "Ocurrió un error interno.");
   const body: ApiErrorBody = {
     error: {
       code: httpError.code,
@@ -41,4 +44,30 @@ export const errorResponse = (error: unknown, origin: string): Response => {
     }
   };
   return json(body, httpError.status, origin);
+};
+
+const applicationErrorStatus = (code: string): number => {
+  if (code === "DATABASE_UNAVAILABLE") return 503;
+  if (["PERMISSION_REQUIRED", "GROUP_FORBIDDEN"].includes(code)) return 403;
+  if (["GROUP_NOT_FOUND", "CURRICULUM_NOT_FOUND"].includes(code)) return 404;
+  if (["GROUP_MISMATCH", "PROJECT_CONFLICT", "DRAFT_CONFLICT", "TEACHER_ASSIGNMENT_INCOMPLETE"].includes(code)) {
+    return 409;
+  }
+  if (
+    code === "INVALID_JSON" ||
+    code === "INVALID_GROUP" ||
+    code === "INVALID_DRAFT_VERSION" ||
+    code === "INVALID_ID"
+  ) {
+    return 400;
+  }
+  if (
+    code === "VALIDATION_ERROR" ||
+    code === "PROJECT_INTEGRITY_ERROR" ||
+    code === "DRAFT_INTEGRITY_ERROR" ||
+    code === "INVALID_INTEGRATION"
+  ) {
+    return 422;
+  }
+  return 500;
 };

@@ -14,7 +14,6 @@ import {
 import type {
   CatalogItem,
   Catalogos,
-  ContextoResponse,
   Curriculo,
   CursoIntegracion,
   Estudiante,
@@ -24,10 +23,12 @@ import type {
   ProyectoEquipo,
   ProyectoPayload
 } from "@cntxt/shared";
-import { api, ApiClientError, type AuthOptions, type SiteAccess, type SitePermission } from "./api";
+import { api, type AuthOptions, type SiteAccess, type SitePermission } from "./api";
 import { authClient } from "./auth";
 import { FORM_HELP } from "./formHelp";
 import { getMainNavigation, type PortalView } from "./navigation";
+import { blankTeam } from "./features/projects/project-model";
+import { useProjectWorkflow } from "./features/projects/useProjectWorkflow";
 
 const AdminPanel = lazy(() => import("./AdminPanel").then((module) => ({ default: module.AdminPanel })));
 const ServerAdminPanel = lazy(() =>
@@ -40,15 +41,6 @@ const TeacherEvaluationWorkspace = lazy(() =>
   import("./PortalViews").then((module) => ({ default: module.TeacherEvaluationWorkspace }))
 );
 
-const blankTeam = (number: number): ProyectoEquipo => ({
-  numeroProyecto: number,
-  titulo: "",
-  contexto: [],
-  esPia: false,
-  integraciones: [],
-  estudiantes: []
-});
-
 const DropdownContext = createContext<{
   openId: string | null;
   setOpenId: Dispatch<SetStateAction<string | null>>;
@@ -57,16 +49,6 @@ const DropdownContext = createContext<{
 export function App() {
   const { data: session, isPending: authPending } = authClient.useSession();
   const authenticated = Boolean(session?.user);
-  const [context, setContext] = useState<ContextoResponse | null>(null);
-  const [catalogs, setCatalogs] = useState<Catalogos | null>(null);
-  const [group, setGroup] = useState<Grupo | null>(null);
-  const [students, setStudents] = useState<Estudiante[]>([]);
-  const [curriculum, setCurriculum] = useState<Curriculo | null>(null);
-  const [project, setProject] = useState<ProyectoPayload>(() => emptyPayload(""));
-  const [existingProject, setExistingProject] = useState(false);
-  const [draftVersion, setDraftVersion] = useState<number | null>(null);
-  const [drafts, setDrafts] = useState<ProyectoBorradorResumen[]>([]);
-  const [draftsLoading, setDraftsLoading] = useState(false);
   const [siteAccess, setSiteAccess] = useState<SiteAccess | null>(null);
   const [maintenance, setMaintenance] = useState<{ enabled: boolean; message: string } | null>(null);
   const [logoUrl, setLogoUrl] = useState<string | null>(null);
@@ -74,6 +56,22 @@ export function App() {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
+  const {
+    context,
+    catalogs,
+    group,
+    students,
+    curriculum,
+    project,
+    setProject,
+    existingProject,
+    draftVersion,
+    drafts,
+    draftsLoading,
+    chooseGroup,
+    save,
+    saveDraft
+  } = useProjectWorkflow({ authenticated, siteAccess, setBusy, setError, setMessage });
 
   useEffect(() => {
     if (!authenticated) return;
@@ -123,137 +121,6 @@ export function App() {
       document.removeEventListener("visibilitychange", handleVisibilityChange);
     };
   }, [authenticated]);
-
-  useEffect(() => {
-    if (!authenticated || !siteAccess) return;
-    const needsTeacherContext =
-      siteAccess.permissions.includes("project.register") || siteAccess.permissions.includes("project.evaluate");
-    if (!needsTeacherContext) {
-      setContext(null);
-      setCatalogs(null);
-      return;
-    }
-    setBusy(true);
-    Promise.all([
-      api.context(),
-      siteAccess.permissions.includes("project.register") ? api.catalogs() : Promise.resolve(null)
-    ])
-      .then(([loadedContext, loadedCatalogs]) => {
-        setContext(loadedContext);
-        setCatalogs(loadedCatalogs);
-      })
-      .catch((reason: unknown) =>
-        setError(reason instanceof Error ? reason.message : "No fue posible cargar el contexto.")
-      )
-      .finally(() => setBusy(false));
-  }, [authenticated, siteAccess]);
-
-  useEffect(() => {
-    if (!authenticated || !siteAccess?.permissions.includes("project.register")) return;
-    setDraftsLoading(true);
-    api
-      .drafts()
-      .then(setDrafts)
-      .catch((reason: unknown) =>
-        setError(reason instanceof Error ? reason.message : "No fue posible cargar los borradores.")
-      )
-      .finally(() => setDraftsLoading(false));
-  }, [authenticated, siteAccess]);
-
-  const chooseGroup = async (selected: Grupo) => {
-    if (!authenticated || !catalogs) return;
-    setGroup(selected);
-    setStudents([]);
-    setCurriculum(null);
-    setDraftVersion(null);
-    setBusy(true);
-    setError("");
-    setMessage("");
-    try {
-      const [studentsResult, curriculumResult, projectResult] = await Promise.allSettled([
-        api.students(selected.idGrupo),
-        api.curriculum(selected.codigoCurso),
-        api.project(selected.idGrupo)
-      ]);
-      if (studentsResult.status === "fulfilled") setStudents(studentsResult.value.estudiantes);
-      if (curriculumResult.status === "fulfilled") setCurriculum(curriculumResult.value);
-      if (projectResult.status === "fulfilled") {
-        const savedProject = projectResult.value.proyecto;
-        const draft = projectResult.value.borrador;
-        const payload = draft?.payload ?? (savedProject ? toPayload(savedProject) : emptyPayload(selected.idGrupo));
-        setExistingProject(savedProject !== null);
-        setDraftVersion(draft?.version ?? null);
-        setProject(savedProject ? { ...payload, expectedVersion: savedProject.version } : payload);
-      } else {
-        setExistingProject(false);
-        setDraftVersion(null);
-        setProject(emptyPayload(selected.idGrupo));
-      }
-      const missingCurriculum =
-        curriculumResult.status === "rejected" &&
-        curriculumResult.reason instanceof ApiClientError &&
-        curriculumResult.reason.code === "CURRICULUM_NOT_FOUND";
-      const failures = [studentsResult, projectResult].filter(
-        (result): result is PromiseRejectedResult => result.status === "rejected"
-      );
-      const curriculumFailure =
-        curriculumResult.status === "rejected" && !missingCurriculum ? curriculumResult : undefined;
-      const reason = failures[0]?.reason ?? curriculumFailure?.reason;
-      if (reason) {
-        setError(reason instanceof Error ? reason.message : "No fue posible cargar todos los datos del grupo.");
-      }
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const save = async () => {
-    if (!authenticated) return;
-    setBusy(true);
-    setError("");
-    setMessage("");
-    try {
-      const saved = await api.saveProject(project);
-      setProject((current) => ({ ...current, expectedVersion: saved.version }));
-      setExistingProject(true);
-      setDraftVersion(null);
-      setDrafts((current) => current.filter((draft) => draft.idGrupo !== project.idGrupo));
-      setMessage(`Proyecto ${saved.idProyectoAula} ${saved.actualizado ? "actualizado" : "creado"}.`);
-    } catch (reason) {
-      if (reason instanceof ApiClientError && reason.status === 422) setError(reason.message);
-      else setError(reason instanceof Error ? reason.message : "No fue posible guardar el proyecto.");
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const saveDraft = async () => {
-    if (!authenticated || !group) return;
-    setBusy(true);
-    setError("");
-    setMessage("");
-    try {
-      const saved = await api.saveDraft(project, draftVersion ?? undefined);
-      const payload = {
-        ...saved.payload,
-        ...(project.expectedVersion === undefined ? {} : { expectedVersion: project.expectedVersion })
-      };
-      setProject(payload);
-      setDraftVersion(saved.version);
-      setDrafts((current) => [
-        { idGrupo: group.idGrupo, titulo: saved.payload.titulo, fechaActualizacion: saved.fechaActualizacion },
-        ...current.filter((draft) => draft.idGrupo !== group.idGrupo)
-      ]);
-      setMessage("Borrador guardado. Puedes retomarlo desde esta página.");
-      setGroup(null);
-      setStudents([]);
-      setCurriculum(null);
-    } catch (reason) {
-      setError(reason instanceof Error ? reason.message : "No fue posible guardar el borrador.");
-    } finally {
-      setBusy(false);
-    }
-  };
 
   if (authPending)
     return (
@@ -508,36 +375,6 @@ export function App() {
   );
 }
 
-const emptyPayload = (idGrupo: string): ProyectoPayload => ({
-  idGrupo,
-  autorizacionDatos: false,
-  titulo: "",
-  enunciado: "",
-  listaIras: [],
-  listaEvidenciasProducto: [],
-  listaEvidenciasDesempeno: [],
-  ModalidadMuestra: "",
-  detalleModalidadMuestra: "",
-  listaLineasInvest: [],
-  listaAgendaCteiEx: [],
-  listaProyectos: [blankTeam(1)]
-});
-const toPayload = (project: {
-  idProyectoAula: string;
-  version: number;
-  idGrupo: string;
-  titulo: string;
-  enunciado: string;
-  autorizacionDatos: boolean;
-  listaIras: string[];
-  listaEvidenciasProducto: string[];
-  listaEvidenciasDesempeno: string[];
-  ModalidadMuestra: string;
-  detalleModalidadMuestra: string;
-  listaLineasInvest: string[];
-  listaAgendaCteiEx: string[];
-  listaProyectos: ProyectoEquipo[];
-}): ProyectoPayload => ({ ...project, expectedVersion: project.version });
 const logout = () => {
   void authClient.signOut();
 };

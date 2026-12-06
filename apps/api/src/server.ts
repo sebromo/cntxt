@@ -1,6 +1,8 @@
 import { Pool } from "pg";
 import pino from "pino";
 import { createApp } from "./app";
+import { ProjectService } from "@cntxt/backend/application/projects/project-service";
+import { PostgresProjectRepository } from "@cntxt/backend/infrastructure/postgres/repositories/project-repository";
 import { AuthRuntime } from "./auth-runtime";
 import { loadConfig } from "./config";
 import { OAuthSettingsStore } from "./oauth-settings-store";
@@ -32,7 +34,9 @@ const oauthSettings = new OAuthSettingsStore(
 await oauthSettings.initialize();
 const serverSettings = new ServerSettingsStore(pool, authRuntime);
 await serverSettings.initialize();
-const app = createApp(config.env, logger, authRuntime, oauthSettings, serverSettings);
+const projectRepository = new PostgresProjectRepository(config.env);
+const projectService = new ProjectService(projectRepository, projectRepository);
+const app = createApp(config.env, logger, authRuntime, oauthSettings, serverSettings, projectService);
 const server = app.listen(config.port, config.host, () => {
   logger.info({ host: config.host, port: config.port }, "CNTXT API listening");
 });

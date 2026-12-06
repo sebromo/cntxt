@@ -1,6 +1,6 @@
 import { Client } from "pg";
 import type { BackendEnv } from "../env";
-import { HttpError } from "../errors";
+import { ApplicationError } from "../application/errors";
 
 export const withClient = async <T>(env: BackendEnv, operation: (client: Client) => Promise<T>): Promise<T> => {
   if (env.PG_POOL) {
@@ -8,7 +8,7 @@ export const withClient = async <T>(env: BackendEnv, operation: (client: Client)
     try {
       client = await env.PG_POOL.connect();
     } catch {
-      throw new HttpError(503, "DATABASE_UNAVAILABLE", "No fue posible completar la operación de base de datos.");
+      throw new ApplicationError("DATABASE_UNAVAILABLE", "No fue posible completar la operación de base de datos.");
     }
     try {
       return await operation(client);
@@ -19,13 +19,13 @@ export const withClient = async <T>(env: BackendEnv, operation: (client: Client)
 
   const connectionString = env.DATABASE_URL;
   if (!connectionString) {
-    throw new HttpError(503, "DATABASE_UNAVAILABLE", "No fue posible completar la operación de base de datos.");
+    throw new ApplicationError("DATABASE_UNAVAILABLE", "No fue posible completar la operación de base de datos.");
   }
   const client = new Client({ connectionString });
   try {
     await client.connect();
   } catch {
-    throw new HttpError(503, "DATABASE_UNAVAILABLE", "No fue posible completar la operación de base de datos.");
+    throw new ApplicationError("DATABASE_UNAVAILABLE", "No fue posible completar la operación de base de datos.");
   }
   try {
     return await operation(client);

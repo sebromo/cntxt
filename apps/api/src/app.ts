@@ -18,12 +18,14 @@ import {
   recordSiteBrandingChange,
   type BackendEnv
 } from "@cntxt/backend";
+import type { ProjectService } from "@cntxt/backend/application/projects/project-service";
 import { isAllowedGoogleIdentity, type createAuth } from "./auth";
 import type { AuthRuntimeSnapshot } from "./auth-runtime";
 import { readAcademicCsv } from "./academic-csv";
 import { OAuthSettingsValidationError } from "./oauth-settings";
 import type { OAuthSettingsStore } from "./oauth-settings-store";
 import { ServerSettingsStore, ServerSettingsValidationError } from "./server-settings-store";
+import { createProjectRouter } from "./http/routes/projects";
 
 type AuthInstance = ReturnType<typeof createAuth>;
 type AuthSnapshot = Pick<
@@ -192,7 +194,8 @@ export const createApp = (
   logger: Logger,
   auth?: AuthSource,
   oauthSettings?: OAuthSettingsStore,
-  serverSettings?: ServerSettingsStore
+  serverSettings?: ServerSettingsStore,
+  projectService?: ProjectService
 ) => {
   const app = express();
   app.set("trust proxy", process.env.TRUST_PROXY ?? "loopback");
@@ -676,6 +679,39 @@ export const createApp = (
       next(error);
     }
   });
+  if (projectService) {
+    app.use(
+      createProjectRouter(projectService, async (request, response) => {
+        const snapshot = snapshotFor(request);
+        if (!snapshot) {
+          response.status(401).json({
+            error: { code: "AUTH_REQUIRED", message: "Se requiere autenticación." }
+          });
+          return null;
+        }
+        const origin = request.get("origin");
+        if (origin && !snapshot.allowedOrigins.includes(origin)) {
+          response.status(403).json({
+            error: { code: "ORIGIN_NOT_ALLOWED", message: "El origen no está autorizado." }
+          });
+          return null;
+        }
+        const session = await snapshot.auth.api.getSession({ headers: fromNodeHeaders(request.headers) });
+        const user = session?.user;
+        const trusted =
+          user?.emailVerified === true &&
+          (isAllowedGoogleIdentity({ email: user.email, emailVerified: user.emailVerified }, snapshot.allowedDomains) ||
+            (await isAcademicAdmin(env, user.id)));
+        if (!user || !trusted) {
+          response.status(401).json({
+            error: { code: "AUTH_REQUIRED", message: "Se requiere una sesión institucional verificada." }
+          });
+          return null;
+        }
+        return { id: user.id, email: user.email, name: user.name };
+      })
+    );
+  }
   app.use(express.raw({ type: "*/*", limit: process.env.JSON_BODY_LIMIT ?? "1mb" }));
   app.use((request, response, next) => {
     const snapshot = snapshotFor(request);
@@ -710,13 +746,18 @@ export const createApp = (
 
   const errorHandler: ErrorRequestHandler = (error: unknown, _request, response, _next) => {
     void _next;
-    const tooLarge =
-      typeof error === "object" && error !== null && "type" in error && error.type === "entity.too.large";
+    const bodyParserError = typeof error === "object" && error !== null && "type" in error ? error.type : undefined;
+    const tooLarge = bodyParserError === "entity.too.large";
+    const invalidJson = bodyParserError === "entity.parse.failed";
     logger.error({ err: error }, "Express request failed before API handling");
-    response.status(tooLarge ? 413 : 500).json({
+    response.status(tooLarge ? 413 : invalidJson ? 400 : 500).json({
       error: {
-        code: tooLarge ? "PAYLOAD_TOO_LARGE" : "INTERNAL_ERROR",
-        message: tooLarge ? "El cuerpo de la solicitud es demasiado grande." : "Ocurrió un error interno."
+        code: tooLarge ? "PAYLOAD_TOO_LARGE" : invalidJson ? "INVALID_JSON" : "INTERNAL_ERROR",
+        message: tooLarge
+          ? "El cuerpo de la solicitud es demasiado grande."
+          : invalidJson
+            ? "El cuerpo debe ser JSON válido."
+            : "Ocurrió un error interno."
       }
     });
   };

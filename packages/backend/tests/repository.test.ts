@@ -7,7 +7,7 @@ const { withClient } = vi.hoisted(() => ({ withClient: vi.fn() }));
 
 vi.mock("../src/db/postgres", () => ({ withClient }));
 
-import { CntxtRepository } from "../src/repositories/cntxt";
+import { CntxtRepository } from "../src/infrastructure/postgres/repositories/cntxt";
 
 const env = {
   PERIODO_MATRICULAS: "20262",
@@ -55,8 +55,8 @@ describe("CNTXT PostgreSQL repository", () => {
     withClient.mockImplementation(async (_env, operation) => operation({ query } as unknown as Client));
 
     await expect(new CntxtRepository(env).studentsForGroup("ME0017-001", user)).rejects.toMatchObject({
-      status: 403,
-      code: "GROUP_FORBIDDEN"
+      code: "GROUP_FORBIDDEN",
+      message: "El grupo no está asignado al usuario."
     });
     expect(query).toHaveBeenCalledTimes(2);
   });

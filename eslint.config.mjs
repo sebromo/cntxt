@@ -32,6 +32,86 @@ export default tseslint.config(
     }
   },
   {
+    files: ["packages/backend/src/domain/**/*.ts"],
+    rules: {
+      "no-restricted-imports": [
+        "error",
+        {
+          paths: ["express", "pg", "pg-copy-streams", "react", "react-dom"],
+          patterns: [
+            {
+              group: [
+                "@cntxt/backend/application/**",
+                "@cntxt/backend/infrastructure/**",
+                "**/application/**",
+                "**/infrastructure/**",
+                "@cntxt/api/**",
+                "@cntxt/web/**"
+              ],
+              message: "Domain rules cannot depend on application, infrastructure, API, or frontend modules."
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
+    files: ["packages/backend/src/application/**/*.ts"],
+    rules: {
+      "no-restricted-imports": [
+        "error",
+        {
+          paths: ["express", "pg", "pg-copy-streams", "react", "react-dom"],
+          patterns: [
+            {
+              group: ["@cntxt/backend/infrastructure/**", "**/infrastructure/**", "@cntxt/api/**", "@cntxt/web/**"],
+              message: "Application use cases must depend on ports rather than infrastructure or transport."
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
+    files: ["packages/backend/src/infrastructure/**/*.ts"],
+    rules: {
+      "no-restricted-imports": [
+        "error",
+        {
+          paths: ["express", "react", "react-dom"],
+          patterns: [
+            {
+              group: ["@cntxt/api/**", "@cntxt/web/**", "**/apps/api/**", "**/apps/web/**"],
+              message: "Infrastructure cannot depend on the API transport or frontend."
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
+    files: ["apps/api/src/http/**/*.ts"],
+    rules: {
+      "no-restricted-imports": [
+        "error",
+        {
+          paths: ["pg", "pg-copy-streams"],
+          patterns: [
+            {
+              group: [
+                "@cntxt/backend/infrastructure/**",
+                "@cntxt/backend/repositories/**",
+                "**/infrastructure/**",
+                "**/repositories/**"
+              ],
+              message: "HTTP controllers must invoke application use cases, not persistence implementations."
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
     files: ["apps/web/src/**/*.{ts,tsx}"],
     rules: {
       "no-restricted-imports": [

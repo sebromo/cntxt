@@ -4,6 +4,8 @@ import pino from "pino";
 import { Pool } from "pg";
 import { testUtils, type TestHelpers } from "better-auth/plugins";
 import { createApp } from "../src/app";
+import { ProjectService } from "@cntxt/backend/application/projects/project-service";
+import { PostgresProjectRepository } from "@cntxt/backend/infrastructure/postgres/repositories/project-repository";
 import { createAuth } from "../src/auth";
 import { assertDedicatedDatabaseUrl } from "../src/database-safety";
 import { fixturePassword, fixtureTeachers } from "../src/test-database";
@@ -79,7 +81,9 @@ describe.skipIf(!databaseUrl)("Better Auth Express sessions", () => {
       cleanupExpiredSessions: vi.fn(async () => 0),
       recordTemporaryUploadCleanup: vi.fn(async () => undefined)
     } as unknown as Parameters<typeof createApp>[4];
-    const app = createApp(authEnv, pino({ level: "silent" }), auth, oauthSettings, serverSettings);
+    const projectRepository = new PostgresProjectRepository(authEnv);
+    const projectService = new ProjectService(projectRepository, projectRepository);
+    const app = createApp(authEnv, pino({ level: "silent" }), auth, oauthSettings, serverSettings, projectService);
     server = app.listen(0);
     await new Promise<void>((resolve) => server.once("listening", resolve));
     const address = server.address();
