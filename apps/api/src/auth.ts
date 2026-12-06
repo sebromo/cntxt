@@ -17,6 +17,8 @@ export interface AuthConfig {
   allowedOrigins: string[];
   allowedDomain: string;
   allowPasswordSignUp?: boolean;
+  sessionLifetimeSeconds?: number;
+  sessionRefreshSeconds?: number;
 }
 
 export const isAllowedGoogleIdentity = (
@@ -89,8 +91,8 @@ export const createAuth = (pool: Pool, config: AuthConfig, plugins: BetterAuthOp
         }
       : {}),
     session: {
-      expiresIn: 60 * 60 * 24 * 7,
-      updateAge: 60 * 60 * 24
+      expiresIn: config.sessionLifetimeSeconds ?? 60 * 60 * 24 * 7,
+      updateAge: config.sessionRefreshSeconds ?? 60 * 60 * 24
     },
     advanced: {
       useSecureCookies: secureCookies,

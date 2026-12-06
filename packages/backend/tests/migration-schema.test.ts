@@ -52,6 +52,10 @@ const rolesTeamEvaluationSql = readFile(
   new URL("../src/db/migrations/015_roles_team_evaluation.sql", import.meta.url),
   "utf8"
 );
+const serverAdministrationSql = readFile(
+  new URL("../src/db/migrations/016_server_administration.sql", import.meta.url),
+  "utf8"
+);
 
 describe("initial CNTXT PostgreSQL migration", () => {
   it("creates the relational entities in the isolated schema", async () => {
@@ -218,6 +222,16 @@ describe("initial CNTXT PostgreSQL migration", () => {
     expect(sql).toContain("google_client_secret_ciphertext text");
     expect(sql).toContain("google_client_id <> '' AND google_client_secret_ciphertext IS NOT NULL");
     expect(sql).not.toMatch(/\b(DROP|TRUNCATE)\b/i);
+  });
+
+  it("adds versioned server settings while preserving legacy auth settings", async () => {
+    const sql = await serverAdministrationSql;
+    expect(sql).toContain("ALTER TABLE cntxt.installation_auth_settings DROP CONSTRAINT");
+    expect(sql).toContain("cardinality(allowed_domains)");
+    expect(sql).toContain("CREATE TABLE cntxt.server_settings");
+    expect(sql).toContain("session_lifetime_minutes");
+    expect(sql).toContain("maintenance_enabled");
+    expect(sql).not.toMatch(/\b(TRUNCATE|DELETE FROM)\b/i);
   });
 
   it("adds institutional student email without changing existing identifiers", async () => {

@@ -4,6 +4,11 @@ This repository does not select a backup destination, encryption system,
 retention period, or recovery objective. Operators must provide an
 operator-controlled, off-host encrypted destination and protect dumps as
 institutional data. Never put backups in the repository or a container image.
+The PostgreSQL dump does not contain the Better Auth signing/encryption
+secret. Back up the Compose `cntxt-auth-secret` volume separately and restore
+it together with the database; losing or mismatching it invalidates sessions
+and prevents decrypting saved Google OAuth credentials. Protect this volume
+backup with the same controls as the database dump.
 
 ## Create a logical backup
 

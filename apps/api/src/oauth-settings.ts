@@ -56,18 +56,17 @@ export const normalizeOAuthSettings = (input: unknown): NormalizedOAuthSettings 
   ];
   if (
     !Array.isArray(value.allowedDomains) ||
-    value.allowedDomains.length === 0 ||
     value.allowedDomains.length > 20 ||
     value.allowedDomains.some((domain) => typeof domain !== "string")
   ) {
-    throw new OAuthSettingsValidationError("Indica entre 1 y 20 dominios permitidos.");
+    throw new OAuthSettingsValidationError("Indica hasta 20 dominios permitidos.");
   }
   const allowedDomains = normalizeEmailDomains(value.allowedDomains as string[]);
   const validDomain = (domain: string): boolean =>
     domain.length <= 253 &&
     domain.split(".").length >= 2 &&
     domain.split(".").every((label) => /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(label));
-  if (allowedDomains.length === 0 || allowedDomains.some((domain) => !validDomain(domain))) {
+  if (allowedDomains.some((domain) => !validDomain(domain))) {
     throw new OAuthSettingsValidationError("Uno o más dominios permitidos no tienen un formato válido.");
   }
   if (typeof value.passwordEnabled !== "boolean")
@@ -75,6 +74,8 @@ export const normalizeOAuthSettings = (input: unknown): NormalizedOAuthSettings 
   const googleClientId = typeof value.googleClientId === "string" ? value.googleClientId.trim() : "";
   if (googleClientId.length > 512)
     throw new OAuthSettingsValidationError("El Client ID de Google supera el límite permitido.");
+  if (googleClientId && allowedDomains.length === 0)
+    throw new OAuthSettingsValidationError("Configura al menos un dominio permitido antes de habilitar Google.");
   if (!value.passwordEnabled && !googleClientId)
     throw new OAuthSettingsValidationError("Debe habilitarse al menos un método de acceso.");
   return { authBaseURL, allowedOrigins, allowedDomains, passwordEnabled: value.passwordEnabled, googleClientId };

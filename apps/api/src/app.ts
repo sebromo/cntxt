@@ -3,7 +3,8 @@ import multer from "multer";
 import { createHash, randomUUID } from "node:crypto";
 import { mkdtempSync } from "node:fs";
 import { createReadStream } from "node:fs";
-import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { access, lstat, mkdir, readFile, readdir, rename, rm, writeFile } from "node:fs/promises";
+import { constants as fsConstants } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fromNodeHeaders, toNodeHandler } from "better-auth/node";
@@ -12,7 +13,6 @@ import type { Logger } from "pino";
 import { normalizeEmailDomains, type AuthUser } from "@cntxt/shared";
 import {
   fetchApi,
-  hasSitePermission,
   isAcademicAdmin,
   prepareAcademicImport,
   recordSiteBrandingChange,
@@ -23,6 +23,7 @@ import type { AuthRuntimeSnapshot } from "./auth-runtime";
 import { readAcademicCsv } from "./academic-csv";
 import { OAuthSettingsValidationError } from "./oauth-settings";
 import type { OAuthSettingsStore } from "./oauth-settings-store";
+import { ServerSettingsStore, ServerSettingsValidationError } from "./server-settings-store";
 
 type AuthInstance = ReturnType<typeof createAuth>;
 type AuthSnapshot = Pick<
@@ -68,6 +69,89 @@ const imageMimeType = (file: Buffer): BrandingMetadata["mimeType"] | null => {
   return null;
 };
 
+const cleanupTemporaryUploads = async (): Promise<number> => {
+  const entries = await readdir(tmpdir(), { withFileTypes: true });
+  let deleted = 0;
+  for (const entry of entries) {
+    if (!entry.name.startsWith("cntxt-academic-upload-")) continue;
+    const path = join(tmpdir(), entry.name);
+    const metadata = await lstat(path);
+    if (!metadata.isDirectory() || metadata.isSymbolicLink() || Date.now() - metadata.mtimeMs < 24 * 60 * 60 * 1000) {
+      continue;
+    }
+    await rm(path, { recursive: true, force: false });
+    deleted += 1;
+  }
+  return deleted;
+};
+
+const readServerDiagnostics = async (env: BackendEnv) => {
+  let databaseAvailable = false;
+  let migrationVersion: number | null = null;
+  let migrationCount = 0;
+  if (env.PG_POOL) {
+    try {
+      const result = await env.PG_POOL.query<{ version: number; count: string }>(
+        `SELECT COALESCE(MAX(version), 0)::integer AS version, count(*)::text AS count
+         FROM cntxt.schema_migrations`
+      );
+      databaseAvailable = true;
+      migrationVersion = result.rows[0]?.version ?? 0;
+      migrationCount = Number(result.rows[0]?.count ?? 0);
+    } catch {
+      databaseAvailable = false;
+    }
+  }
+  const storage = {
+    temporary: false,
+    branding: false
+  };
+  try {
+    await access(tmpdir(), fsConstants.R_OK | fsConstants.W_OK);
+    storage.temporary = true;
+  } catch {
+    storage.temporary = false;
+  }
+  try {
+    await access(brandingDirectory(), fsConstants.R_OK | fsConstants.W_OK);
+    storage.branding = true;
+  } catch {
+    storage.branding = false;
+  }
+  const pool = env.PG_POOL;
+  const packageManifest: unknown = JSON.parse(
+    await readFile(new URL("../../../package.json", import.meta.url), "utf8")
+  );
+  const packageVersion =
+    typeof packageManifest === "object" &&
+    packageManifest !== null &&
+    "version" in packageManifest &&
+    typeof packageManifest.version === "string"
+      ? packageManifest.version
+      : "no especificada";
+  return {
+    applicationVersion: process.env.APP_VERSION ?? packageVersion,
+    nodeVersion: process.version,
+    environment: process.env.NODE_ENV ?? "development",
+    uptimeSeconds: Math.floor(process.uptime()),
+    database: {
+      available: databaseAvailable,
+      migrationVersion,
+      migrationCount,
+      pool: pool
+        ? { total: pool.totalCount, idle: pool.idleCount, waiting: pool.waitingCount }
+        : { total: 0, idle: 0, waiting: 0 }
+    },
+    storage,
+    trustProxy: process.env.TRUST_PROXY ?? "loopback",
+    paths: {
+      application: process.cwd(),
+      temporary: tmpdir(),
+      branding: brandingDirectory()
+    }
+  };
+};
+
 const staticAuthSnapshot = (auth: AuthInstance, env: BackendEnv): AuthSnapshot => {
   const mode = process.env.AUTH_MODE ?? "password";
   return {
@@ -103,7 +187,13 @@ const sendApiResponse = async (
   response.status(apiResponse.status).send(Buffer.from(await apiResponse.arrayBuffer()));
 };
 
-export const createApp = (env: BackendEnv, logger: Logger, auth?: AuthSource, oauthSettings?: OAuthSettingsStore) => {
+export const createApp = (
+  env: BackendEnv,
+  logger: Logger,
+  auth?: AuthSource,
+  oauthSettings?: OAuthSettingsStore,
+  serverSettings?: ServerSettingsStore
+) => {
   const app = express();
   app.set("trust proxy", process.env.TRUST_PROXY ?? "loopback");
   app.use(pinoHttp({ logger }));
@@ -113,6 +203,37 @@ export const createApp = (env: BackendEnv, logger: Logger, auth?: AuthSource, oa
   };
   const requestSnapshots = new WeakMap<Request, AuthSnapshot>();
   const snapshotFor = (request: Request): AuthSnapshot | undefined => requestSnapshots.get(request) ?? authSnapshot();
+  const requireServerAdministrator = async (request: Request, response: Response): Promise<string | null> => {
+    const snapshot = snapshotFor(request);
+    if (!snapshot) {
+      response.status(503).json({
+        error: { code: "SERVER_SETTINGS_UNAVAILABLE", message: "La configuración del servidor no está disponible." }
+      });
+      return null;
+    }
+    const origin = request.get("origin");
+    const isMutation = request.method !== "GET";
+    if (
+      (isMutation && (!origin || !snapshot.allowedOrigins.includes(origin))) ||
+      (origin && !snapshot.allowedOrigins.includes(origin))
+    ) {
+      response.status(403).json({ error: { code: "ORIGIN_NOT_ALLOWED", message: "El origen no está autorizado." } });
+      return null;
+    }
+    const session = await snapshot.auth.api.getSession({ headers: fromNodeHeaders(request.headers) });
+    const user = session?.user;
+    if (!user || user.emailVerified !== true) {
+      response.status(401).json({ error: { code: "AUTH_REQUIRED", message: "Se requiere una sesión verificada." } });
+      return null;
+    }
+    if (!(await isAcademicAdmin(env, user.id))) {
+      response
+        .status(403)
+        .json({ error: { code: "ADMIN_REQUIRED", message: "Se requiere autorización de administrador del sitio." } });
+      return null;
+    }
+    return user.id;
+  };
   app.use((request, response, next) => {
     const snapshot = authSnapshot();
     if (snapshot) requestSnapshots.set(request, snapshot);
@@ -146,6 +267,18 @@ export const createApp = (env: BackendEnv, logger: Logger, auth?: AuthSource, oa
       googleEnabled: googleDomains.length > 0,
       googleDomains
     });
+    app.get("/api/site/maintenance", (_request, response, next) => {
+      if (!serverSettings) {
+        response.status(503).json({
+          error: { code: "SERVER_SETTINGS_UNAVAILABLE", message: "La configuración del servidor no está disponible." }
+        });
+        return;
+      }
+      void serverSettings
+        .maintenanceStatus()
+        .then((settings) => response.json(settings))
+        .catch(next);
+    });
   });
   app.all("/api/auth/*splat", (request, response, next) => {
     const snapshot = snapshotFor(request);
@@ -176,26 +309,13 @@ export const createApp = (env: BackendEnv, logger: Logger, auth?: AuthSource, oa
       return;
     }
     try {
-      const session = await snapshot.auth.api.getSession({ headers: fromNodeHeaders(request.headers) });
-      const user = session?.user;
-      if (
-        !user ||
-        !isAllowedGoogleIdentity({ email: user.email, emailVerified: user.emailVerified }, snapshot.allowedDomains)
-      ) {
-        response.status(401).json({ error: { code: "AUTH_REQUIRED", message: "Se requiere una sesión verificada." } });
-        return;
-      }
-      if (!(await hasSitePermission(env, user.id, "academic.import"))) {
-        response
-          .status(403)
-          .json({ error: { code: "PERMISSION_REQUIRED", message: "No tienes permiso para importar datos." } });
-        return;
-      }
+      const actorUserId = await requireServerAdministrator(request, response);
+      if (!actorUserId) return;
       if (request.method === "GET") {
         response.json(await oauthSettings.read());
         return;
       }
-      const settings = await oauthSettings.update(request.body, user.id);
+      const settings = await oauthSettings.update(request.body, actorUserId);
       response.json(settings);
     } catch (error) {
       if (error instanceof OAuthSettingsValidationError) {
@@ -205,8 +325,76 @@ export const createApp = (env: BackendEnv, logger: Logger, auth?: AuthSource, oa
       next(error);
     }
   };
+  app.get("/api/admin/server/authentication", handleAuthSettings);
+  app.put("/api/admin/server/authentication", express.json({ limit: "16kb" }), handleAuthSettings);
   app.get("/api/admin/auth-settings", handleAuthSettings);
   app.put("/api/admin/auth-settings", express.json({ limit: "16kb" }), handleAuthSettings);
+  const withServerSettings = async (
+    request: Request,
+    response: Response,
+    next: (error?: unknown) => void,
+    operation: (store: ServerSettingsStore, actorUserId: string) => Promise<unknown>
+  ): Promise<void> => {
+    if (!serverSettings) {
+      response.status(503).json({
+        error: { code: "SERVER_SETTINGS_UNAVAILABLE", message: "La configuración del servidor no está disponible." }
+      });
+      return;
+    }
+    try {
+      const actorUserId = await requireServerAdministrator(request, response);
+      if (!actorUserId) return;
+      response.json(await operation(serverSettings, actorUserId));
+    } catch (error) {
+      if (error instanceof ServerSettingsValidationError) {
+        response.status(422).json({ error: { code: "INVALID_SERVER_SETTINGS", message: error.message } });
+        return;
+      }
+      next(error);
+    }
+  };
+  app.get("/api/admin/server/settings", (request, response, next) => {
+    void withServerSettings(request, response, next, (store) => store.read());
+  });
+  app.put("/api/admin/server/general", express.json({ limit: "16kb" }), (request, response, next) => {
+    void withServerSettings(request, response, next, (store, actor) => store.updateGeneral(request.body, actor));
+  });
+  app.put("/api/admin/server/sessions", express.json({ limit: "16kb" }), (request, response, next) => {
+    void withServerSettings(request, response, next, (store, actor) => store.updateSessions(request.body, actor));
+  });
+  app.put("/api/admin/server/maintenance", express.json({ limit: "16kb" }), (request, response, next) => {
+    void withServerSettings(request, response, next, (store, actor) => store.updateMaintenance(request.body, actor));
+  });
+  app.post("/api/admin/server/cleanup", express.json({ limit: "2kb" }), async (request, response, next) => {
+    if (!serverSettings) {
+      response.status(503).json({
+        error: { code: "SERVER_SETTINGS_UNAVAILABLE", message: "La configuración del servidor no está disponible." }
+      });
+      return;
+    }
+    const actorUserId = await requireServerAdministrator(request, response);
+    if (!actorUserId) return;
+    if (request.body?.confirm !== true) {
+      response.status(422).json({
+        error: { code: "CONFIRMATION_REQUIRED", message: "Confirma expresamente la limpieza de datos temporales." }
+      });
+      return;
+    }
+    const settingsStore = serverSettings;
+    void (async () => {
+      const expiredSessions = await settingsStore.cleanupExpiredSessions(actorUserId);
+      const temporaryUploads = await cleanupTemporaryUploads();
+      await settingsStore.recordTemporaryUploadCleanup(actorUserId, temporaryUploads);
+      response.json({ expiredSessions, temporaryUploads });
+    })().catch(next);
+  });
+  app.get("/api/admin/server/diagnostics", async (request, response, next) => {
+    const actorUserId = await requireServerAdministrator(request, response);
+    if (!actorUserId) return;
+    void readServerDiagnostics(env)
+      .then((diagnostics) => response.json(diagnostics))
+      .catch(next);
+  });
   app.get("/api/site/branding", (_request, response, next) => {
     void readBrandingMetadata()
       .then((metadata) => response.json({ logoUrl: metadata ? "/api/site/branding/logo" : null }))
@@ -331,6 +519,42 @@ export const createApp = (env: BackendEnv, logger: Logger, auth?: AuthSource, oa
   });
   app.delete("/api/admin/branding/logo", (request, response, next) => {
     void handleBrandingLogo(request, response, next, true);
+  });
+  app.use((request, response, next) => {
+    if (
+      !serverSettings ||
+      !request.path.startsWith("/api/") ||
+      request.path === "/api/auth/options" ||
+      request.path === "/api/site/maintenance" ||
+      request.path.startsWith("/api/auth/")
+    ) {
+      next();
+      return;
+    }
+    void serverSettings
+      .maintenanceStatus()
+      .then(async (maintenance) => {
+        if (!maintenance.enabled) {
+          next();
+          return;
+        }
+        const snapshot = snapshotFor(request);
+        const session = snapshot
+          ? await snapshot.auth.api.getSession({ headers: fromNodeHeaders(request.headers) })
+          : null;
+        const isAdministrator = session?.user ? await isAcademicAdmin(env, session.user.id) : false;
+        if (isAdministrator) {
+          next();
+          return;
+        }
+        response.status(503).json({
+          error: {
+            code: "MAINTENANCE_MODE",
+            message: maintenance.message || "CNTXT está en mantenimiento. Intenta de nuevo más tarde."
+          }
+        });
+      })
+      .catch(next);
   });
   const uploadDirectories = new WeakMap<Request, string>();
   const uploadCsv = multer({
@@ -463,18 +687,22 @@ export const createApp = (env: BackendEnv, logger: Logger, auth?: AuthSource, oa
 
     void snapshot.auth.api
       .getSession({ headers: fromNodeHeaders(request.headers) })
-      .then((session) => {
+      .then(async (session) => {
         const user = session?.user;
-        const trustedUser: AuthUser | null =
+        const verified = user?.emailVerified === true;
+        const trusted =
           user &&
-          isAllowedGoogleIdentity({ email: user.email, emailVerified: user.emailVerified }, snapshot.allowedDomains)
-            ? {
-                email: user.email,
-                name: user.name,
-                picture: user.image ?? undefined,
-                subject: user.id
-              }
-            : null;
+          verified &&
+          (isAllowedGoogleIdentity({ email: user.email, emailVerified: user.emailVerified }, snapshot.allowedDomains) ||
+            (await isAcademicAdmin(env, user.id)));
+        const trustedUser: AuthUser | null = trusted
+          ? {
+              email: user.email,
+              name: user.name,
+              picture: user.image ?? undefined,
+              subject: user.id
+            }
+          : null;
         return sendApiResponse(request, response, requestEnv, trustedUser);
       })
       .catch(next);

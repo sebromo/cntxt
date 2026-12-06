@@ -93,9 +93,26 @@ export const api = {
     return request<{ logoUrl: string }>("/api/admin/branding/logo", { method: "PUT", body });
   },
   removeLogo: () => request<{ logoUrl: null }>("/api/admin/branding/logo", { method: "DELETE" }),
-  adminAuthSettings: () => request<AdminAuthSettings>("/api/admin/auth-settings"),
+  adminAuthSettings: () => request<AdminAuthSettings>("/api/admin/server/authentication"),
   updateAdminAuthSettings: (settings: AuthSettingsUpdate) =>
-    request<AdminAuthSettings>("/api/admin/auth-settings", { method: "PUT", body: JSON.stringify(settings) }),
+    request<AdminAuthSettings>("/api/admin/server/authentication", {
+      method: "PUT",
+      body: JSON.stringify(settings)
+    }),
+  serverSettings: () => request<ServerSettings>("/api/admin/server/settings"),
+  updateServerGeneral: (settings: ServerSettings["general"]) =>
+    request<ServerSettings>("/api/admin/server/general", { method: "PUT", body: JSON.stringify(settings) }),
+  updateServerSessions: (settings: ServerSettings["sessions"]) =>
+    request<ServerSettings>("/api/admin/server/sessions", { method: "PUT", body: JSON.stringify(settings) }),
+  updateServerMaintenance: (settings: ServerSettings["maintenance"]) =>
+    request<ServerSettings>("/api/admin/server/maintenance", { method: "PUT", body: JSON.stringify(settings) }),
+  serverDiagnostics: () => request<ServerDiagnostics>("/api/admin/server/diagnostics"),
+  cleanupServer: () =>
+    request<{ expiredSessions: number; temporaryUploads: number }>("/api/admin/server/cleanup", {
+      method: "POST",
+      body: JSON.stringify({ confirm: true })
+    }),
+  maintenanceStatus: () => request<ServerSettings["maintenance"]>("/api/site/maintenance"),
   adminImports: () => request<AdminImport[]>("/api/admin/imports"),
   adminImport: (id: string) => request<AdminImport>(`/api/admin/imports/${encodeURIComponent(id)}`),
   deleteAcademicImport: (id: string) =>
@@ -302,6 +319,40 @@ export interface AuthSettingsUpdate {
   googleClientId: string;
   googleClientSecret?: string;
   clearGoogleClient?: boolean;
+}
+
+export interface ServerSettings {
+  general: {
+    supportContact: string;
+    supportEmail: string;
+    institutionalContact: string;
+  };
+  sessions: {
+    lifetimeMinutes: number;
+    refreshMinutes: number;
+  };
+  maintenance: {
+    enabled: boolean;
+    message: string;
+  };
+  settingsVersion: number;
+  updatedAt: string;
+}
+
+export interface ServerDiagnostics {
+  applicationVersion: string;
+  nodeVersion: string;
+  environment: string;
+  uptimeSeconds: number;
+  database: {
+    available: boolean;
+    migrationVersion: number | null;
+    migrationCount: number;
+    pool: { total: number; idle: number; waiting: number };
+  };
+  storage: { temporary: boolean; branding: boolean };
+  trustProxy: string;
+  paths: { application: string; temporary: string; branding: string };
 }
 
 export type AdminEntity = "teacher" | "student" | "course" | "group" | "enrollment";

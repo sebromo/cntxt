@@ -1,7 +1,9 @@
 import { config as loadDotEnv } from "dotenv";
 import { resolve } from "node:path";
 import { Pool } from "pg";
-import { createAuth, isAllowedInstitutionalEmail, LOCAL_AUTH_DEFAULTS } from "./auth";
+import { createAuth, LOCAL_AUTH_DEFAULTS } from "./auth";
+import { loadOrCreateAuthSecret } from "./auth-secret";
+import { resolveBootstrapEmailDomain } from "./bootstrap-admin-settings";
 
 const currentDirectory = process.cwd();
 loadDotEnv({
@@ -17,8 +19,10 @@ const email = rawEmail?.trim().toLowerCase() ?? "";
 const name = nameParts.join(" ").trim();
 const password = process.env.AUTH_BOOTSTRAP_PASSWORD ?? "";
 const connectionString = process.env.DATABASE_URL;
-const authSecret =
-  process.env.BETTER_AUTH_SECRET ?? (process.env.NODE_ENV === "development" ? LOCAL_AUTH_DEFAULTS.secret : undefined);
+const authSecret = process.env.CNTXT_AUTH_SECRET_FILE
+  ? loadOrCreateAuthSecret()
+  : (process.env.BETTER_AUTH_SECRET ??
+    (process.env.NODE_ENV === "development" ? LOCAL_AUTH_DEFAULTS.secret : undefined));
 
 if (!email || !name || !password || !connectionString || !authSecret) {
   throw new Error(
@@ -39,13 +43,35 @@ try {
   }>(`SELECT auth_base_url, allowed_origins, allowed_domains
       FROM cntxt.installation_auth_settings WHERE singleton = true`);
   const savedSettings = settingsResult.rows[0];
-  const allowedDomains =
-    savedSettings?.allowed_domains.join(",") ??
-    process.env.GOOGLE_ALLOWED_DOMAINS ??
-    process.env.GOOGLE_ALLOWED_DOMAIN ??
-    "";
-  if (name.length > 200 || !isAllowedInstitutionalEmail(email, allowedDomains)) {
-    throw new Error("The bootstrap identity must use a configured email domain and a name of at most 200 characters.");
+  const configuredDomains = savedSettings?.allowed_domains ?? [];
+  const allowedDomains = resolveBootstrapEmailDomain(email, configuredDomains);
+  if (name.length > 200) {
+    throw new Error("The bootstrap identity name must be at most 200 characters.");
+  }
+  if (configuredDomains.length === 0 && savedSettings) {
+    await pool.query(
+      `UPDATE cntxt.installation_auth_settings
+       SET allowed_domains = $1 WHERE singleton = true AND cardinality(allowed_domains) = 0`,
+      [allowedDomains.split(",")]
+    );
+  }
+  if (!savedSettings) {
+    const origin = process.env.ALLOWED_ORIGIN ?? "http://localhost:5173";
+    await pool.query(
+      `INSERT INTO cntxt.installation_auth_settings (
+        singleton, auth_base_url, allowed_origins, allowed_domains, password_enabled,
+        google_client_id, google_client_secret_ciphertext, updated_by
+      ) VALUES (true, $1, $2, $3, true, '', NULL, 'system-bootstrap')
+      ON CONFLICT (singleton) DO NOTHING`,
+      [
+        process.env.BETTER_AUTH_URL ?? LOCAL_AUTH_DEFAULTS.baseURL,
+        origin
+          .split(",")
+          .map((value) => value.trim())
+          .filter(Boolean),
+        allowedDomains.split(",")
+      ]
+    );
   }
   const auth = createAuth(pool, {
     mode: "password",

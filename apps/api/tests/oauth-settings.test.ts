@@ -47,6 +47,26 @@ describe("OAuth settings security", () => {
     });
   });
 
+  it("allows an empty initial domain policy but never enables Google without one", () => {
+    const initial = normalizeOAuthSettings({
+      authBaseURL: "http://localhost:3000",
+      allowedOrigins: ["http://localhost:5173"],
+      allowedDomains: [],
+      passwordEnabled: true,
+      googleClientId: ""
+    });
+    expect(initial.allowedDomains).toEqual([]);
+    expect(() =>
+      normalizeOAuthSettings({
+        authBaseURL: "https://auth.example.test",
+        allowedOrigins: ["https://web.example.test"],
+        allowedDomains: [],
+        passwordEnabled: true,
+        googleClientId: "google-client"
+      })
+    ).toThrow("al menos un dominio");
+  });
+
   it("rejects insecure public URLs, wildcard origins, invalid domains, and no login method", () => {
     const settings = {
       authBaseURL: "https://auth.example.test",

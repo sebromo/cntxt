@@ -1,8 +1,8 @@
 import { useEffect, useState, type FormEvent } from "react";
-import { api, type AdminAuthSettings, type AdminEntity, type AdminImport, type SitePermission } from "./api";
+import { api, type AdminEntity, type AdminImport, type SitePermission } from "./api";
 import { BrandingWorkspace, RolePermissionsWorkspace } from "./SiteSettingsPanel";
 
-type AdminTab = "imports" | "records" | "identities" | "audit" | "auth" | "roles" | "branding";
+type AdminTab = "imports" | "records" | "identities" | "audit" | "roles" | "branding";
 type Row = Record<string, unknown>;
 
 const entityLabels: Record<AdminEntity, string> = {
@@ -118,7 +118,7 @@ export function AdminPanel({
   const tabs: AdminTab[] = [
     ...(permissions.includes("academic.import") || isSiteAdmin ? (["imports"] as const) : []),
     ...(permissions.includes("academic.manage") || isSiteAdmin ? (["records"] as const) : []),
-    ...(isSiteAdmin ? (["identities", "audit", "auth", "roles", "branding"] as const) : [])
+    ...(isSiteAdmin ? (["identities", "audit", "roles", "branding"] as const) : [])
   ];
   useEffect(() => {
     if (!tabs.includes(tab)) setTab(tabs[0] ?? "imports");
@@ -155,11 +155,9 @@ export function AdminPanel({
                   ? "Vínculos docentes"
                   : item === "audit"
                     ? "Auditoría"
-                    : item === "auth"
-                      ? "Autenticación"
-                      : item === "roles"
-                        ? "Roles y accesos"
-                        : "Marca del sitio"}
+                    : item === "roles"
+                      ? "Roles y accesos"
+                      : "Marca del sitio"}
           </button>
         ))}
       </nav>
@@ -177,169 +175,9 @@ export function AdminPanel({
       {tab === "records" && <RecordWorkspace setError={setError} setNotice={setNotice} />}
       {tab === "identities" && <IdentityWorkspace setError={setError} setNotice={setNotice} />}
       {tab === "audit" && <AuditWorkspace setError={setError} />}
-      {tab === "auth" && <AuthSettingsWorkspace setError={setError} setNotice={setNotice} />}
       {tab === "roles" && <RolePermissionsWorkspace />}
       {tab === "branding" && <BrandingWorkspace />}
     </section>
-  );
-}
-
-const splitSettingsList = (value: string): string[] =>
-  value
-    .split(/[\n,]/)
-    .map((item) => item.trim())
-    .filter(Boolean);
-
-function AuthSettingsWorkspace({
-  setError,
-  setNotice
-}: {
-  setError: (value: string) => void;
-  setNotice: (value: string) => void;
-}) {
-  const [settings, setSettings] = useState<AdminAuthSettings | null>(null);
-  const [authBaseURL, setAuthBaseURL] = useState("");
-  const [allowedOrigins, setAllowedOrigins] = useState("");
-  const [allowedDomains, setAllowedDomains] = useState("");
-  const [passwordEnabled, setPasswordEnabled] = useState(true);
-  const [googleClientId, setGoogleClientId] = useState("");
-  const [googleClientSecret, setGoogleClientSecret] = useState("");
-  const [busy, setBusy] = useState(false);
-
-  const applySettings = (value: AdminAuthSettings) => {
-    setSettings(value);
-    setAuthBaseURL(value.authBaseURL);
-    setAllowedOrigins(value.allowedOrigins.join("\n"));
-    setAllowedDomains(value.allowedDomains.join("\n"));
-    setPasswordEnabled(value.passwordEnabled);
-    setGoogleClientId(value.googleClientId);
-  };
-
-  useEffect(() => {
-    void api
-      .adminAuthSettings()
-      .then(applySettings)
-      .catch((reason: unknown) => setError(errorMessage(reason)));
-  }, []);
-
-  const save = async (clearGoogleClient = false) => {
-    setBusy(true);
-    setError("");
-    setNotice("");
-    try {
-      const saved = await api.updateAdminAuthSettings({
-        authBaseURL,
-        allowedOrigins: splitSettingsList(allowedOrigins),
-        allowedDomains: splitSettingsList(allowedDomains),
-        passwordEnabled,
-        googleClientId,
-        ...(googleClientSecret ? { googleClientSecret } : {}),
-        ...(clearGoogleClient ? { clearGoogleClient: true } : {})
-      });
-      applySettings(saved);
-      setGoogleClientSecret("");
-      setNotice("Configuración de autenticación actualizada.");
-    } catch (reason) {
-      setError(errorMessage(reason));
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  if (!settings)
-    return (
-      <section className="admin-section" aria-busy="true">
-        Cargando configuración…
-      </section>
-    );
-  return (
-    <div className="admin-content">
-      <section className="admin-section" aria-labelledby="auth-settings-title">
-        <div className="admin-section-title">
-          <h3 id="auth-settings-title">Google OAuth y dominios</h3>
-          <span className={`admin-status ${settings.googleConfigured ? "ready" : ""}`}>
-            {settings.googleConfigured ? "Google configurado" : "Google no configurado"}
-          </span>
-        </div>
-        <div className="record-form-grid">
-          <label className="field-label">
-            URL pública de autenticación
-            <input type="url" required value={authBaseURL} onChange={(event) => setAuthBaseURL(event.target.value)} />
-          </label>
-          <label className="field-label">
-            Google Client ID
-            <input
-              type="text"
-              autoComplete="off"
-              value={googleClientId}
-              onChange={(event) => setGoogleClientId(event.target.value)}
-            />
-          </label>
-          <label className="field-label">
-            Orígenes web permitidos
-            <textarea
-              rows={3}
-              required
-              value={allowedOrigins}
-              onChange={(event) => setAllowedOrigins(event.target.value)}
-            />
-          </label>
-          <label className="field-label">
-            Dominios de correo permitidos
-            <textarea
-              rows={3}
-              required
-              value={allowedDomains}
-              onChange={(event) => setAllowedDomains(event.target.value)}
-            />
-          </label>
-          <label className="field-label">
-            Google Client Secret
-            <input
-              type="password"
-              autoComplete="new-password"
-              value={googleClientSecret}
-              onChange={(event) => setGoogleClientSecret(event.target.value)}
-              placeholder={
-                settings.googleConfigured ? "Dejar vacío para conservar el secreto" : "Ingresa el secreto del cliente"
-              }
-            />
-          </label>
-        </div>
-        <fieldset className="checks">
-          <legend>Métodos de acceso</legend>
-          <label>
-            <input
-              type="checkbox"
-              checked={passwordEnabled}
-              onChange={(event) => setPasswordEnabled(event.target.checked)}
-            />{" "}
-            Correo y contraseña
-          </label>
-        </fieldset>
-        <div className="context-strip">
-          <span>
-            URI de redireccionamiento<b>{settings.redirectUri}</b>
-          </span>
-          <span>
-            Versión<b>{settings.settingsVersion}</b>
-          </span>
-        </div>
-        <small className="admin-muted">
-          Un inicio de Google ya iniciado antes de guardar puede requerir un nuevo intento.
-        </small>
-        <div className="admin-actions">
-          <button className="button primary" disabled={busy} onClick={() => void save()}>
-            {busy ? "Guardando…" : "Guardar configuración"}
-          </button>
-          {settings.googleConfigured && (
-            <button className="button danger" disabled={busy || !passwordEnabled} onClick={() => void save(true)}>
-              Quitar Google
-            </button>
-          )}
-        </div>
-      </section>
-    </div>
   );
 }
 

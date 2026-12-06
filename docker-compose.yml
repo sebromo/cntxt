@@ -21,9 +21,6 @@ services:
     environment:
       NODE_ENV: production
       DATABASE_URL: ${DATABASE_URL:?Set DATABASE_URL in .env}
-      BETTER_AUTH_URL: ${COMPOSE_PUBLIC_ORIGIN:-http://localhost:8080}
-      BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET:?Set BETTER_AUTH_SECRET in .env}
-      ALLOWED_ORIGIN: ${COMPOSE_PUBLIC_ORIGIN:-http://localhost:8080}
     command: ["sh", "-c", "node apps/api/dist/migrate.js && node apps/api/dist/migrate-auth.js"]
     depends_on:
       db:
@@ -38,11 +35,11 @@ services:
     environment:
       NODE_ENV: production
       DATABASE_URL: ${DATABASE_URL:?Set DATABASE_URL in .env}
-      BETTER_AUTH_URL: ${COMPOSE_PUBLIC_ORIGIN:-http://localhost:8080}
-      BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET:?Set BETTER_AUTH_SECRET in .env}
-      GOOGLE_ALLOWED_DOMAINS: ${GOOGLE_ALLOWED_DOMAINS:-}
-      ALLOWED_ORIGIN: ${COMPOSE_PUBLIC_ORIGIN:-http://localhost:8080}
+      BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET:-}
+      CNTXT_AUTH_SECRET_FILE: /var/lib/cntxt/auth/better-auth-secret
       AUTH_BOOTSTRAP_PASSWORD: ${AUTH_BOOTSTRAP_PASSWORD:-}
+    volumes:
+      - cntxt-auth-secret:/var/lib/cntxt/auth
     depends_on:
       api:
         condition: service_healthy
@@ -53,19 +50,17 @@ services:
     build: .
     environment:
       NODE_ENV: production
-      AUTH_MODE: ${AUTH_MODE:-password}
+      AUTH_MODE: password
       HOST: 0.0.0.0
       PORT: 3000
       LOG_LEVEL: ${LOG_LEVEL:-info}
       TRUST_PROXY: ${TRUST_PROXY:-loopback}
       DATABASE_URL: ${DATABASE_URL:?Set DATABASE_URL in .env}
-      ALLOWED_ORIGIN: ${COMPOSE_PUBLIC_ORIGIN:-http://localhost:8080}
-      BETTER_AUTH_URL: ${COMPOSE_PUBLIC_ORIGIN:-http://localhost:8080}
-      BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET:?Set BETTER_AUTH_SECRET in .env}
+      ALLOWED_ORIGIN: http://localhost:8080
+      BETTER_AUTH_URL: http://localhost:8080
+      BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET:-}
+      CNTXT_AUTH_SECRET_FILE: /var/lib/cntxt/auth/better-auth-secret
       LEGACY_AUTH_SETTINGS_ENCRYPTION_KEY: ${LEGACY_AUTH_SETTINGS_ENCRYPTION_KEY:-}
-      GOOGLE_ALLOWED_DOMAINS: ${GOOGLE_ALLOWED_DOMAINS:-}
-      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
-      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
       PERIODO_MATRICULAS: ${PERIODO_MATRICULAS:-20262}
       PERIODO_OPERATIVO: ${PERIODO_OPERATIVO:-20262}
       JSON_BODY_LIMIT: ${JSON_BODY_LIMIT:-1mb}
@@ -76,6 +71,7 @@ services:
       - "3000"
     volumes:
       - cntxt-branding:/var/lib/cntxt/branding
+      - cntxt-auth-secret:/var/lib/cntxt/auth
     depends_on:
       db:
         condition: service_healthy
@@ -115,3 +111,4 @@ services:
 volumes:
   cntxt-postgres:
   cntxt-branding:
+  cntxt-auth-secret:

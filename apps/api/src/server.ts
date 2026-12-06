@@ -4,6 +4,7 @@ import { createApp } from "./app";
 import { AuthRuntime } from "./auth-runtime";
 import { loadConfig } from "./config";
 import { OAuthSettingsStore } from "./oauth-settings-store";
+import { ServerSettingsStore } from "./server-settings-store";
 
 const config = loadConfig();
 const logger = pino({
@@ -29,7 +30,9 @@ const oauthSettings = new OAuthSettingsStore(
   process.env.LEGACY_AUTH_SETTINGS_ENCRYPTION_KEY
 );
 await oauthSettings.initialize();
-const app = createApp(config.env, logger, authRuntime, oauthSettings);
+const serverSettings = new ServerSettingsStore(pool, authRuntime);
+await serverSettings.initialize();
+const app = createApp(config.env, logger, authRuntime, oauthSettings, serverSettings);
 const server = app.listen(config.port, config.host, () => {
   logger.info({ host: config.host, port: config.port }, "CNTXT API listening");
 });

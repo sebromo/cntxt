@@ -99,14 +99,6 @@ export class OAuthSettingsStore {
           : undefined;
         next = this.runtime.prepare(configFor(settings, secret, this.stableConfig));
       } else {
-        if (
-          process.env.NODE_ENV === "production" &&
-          (!process.env.BETTER_AUTH_URL?.trim() || !process.env.ALLOWED_ORIGIN?.trim())
-        ) {
-          throw new Error(
-            "BETTER_AUTH_URL and ALLOWED_ORIGIN are required to initialize auth settings on an empty production database."
-          );
-        }
         const initial = normalizeOAuthSettings({
           authBaseURL: this.stableConfig.baseURL,
           allowedOrigins: this.stableConfig.allowedOrigins,
@@ -170,6 +162,9 @@ export class OAuthSettingsStore {
     }
     const body = input as Record<string, unknown>;
     const settings = normalizeOAuthSettings(body);
+    if (settings.allowedDomains.length === 0) {
+      throw new OAuthSettingsValidationError("Mantén al menos un dominio permitido para conservar el acceso seguro.");
+    }
     if (body.clearGoogleClient !== undefined && typeof body.clearGoogleClient !== "boolean") {
       throw new OAuthSettingsValidationError("La opción para eliminar la configuración Google no es válida.");
     }

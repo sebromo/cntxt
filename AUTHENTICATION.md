@@ -4,7 +4,7 @@ This document describes authentication and authorization for the Node API and id
 
 ## 1. Authentication
 
-- The Node frontend uses Better Auth sessions stored with users and accounts in PostgreSQL under the `cntxt` schema. An installation settings row controls password/Google login, canonical URL, frontend origins, and allowed email domains; new settings activate in-process without rebuilding the frontend or restarting the API.
+- The Node frontend uses Better Auth sessions stored with users and accounts in PostgreSQL under the `cntxt` schema. **Servidor → Autenticación** controls password/Google login and allowed email domains; **Servidor → HTTP** controls the canonical URL and frontend origins. Changes activate in-process without rebuilding the frontend or restarting the API.
 - Google sign-in requires a verified email whose domain exactly matches one of the configured domains. The `hd` parameter can guide Google account selection, but CNTXT enforces the allowlist server-side during OAuth and on API sessions. Gmail consumer accounts do not use a hosted-domain hint.
 - Public password sign-up is disabled. The one-time `admin:bootstrap` CLI creates the first administrator without requiring an active teacher row. The `auth:provision` CLI remains available for active teachers; neither command creates teacher identity links.
 - The institutional email is verified contact metadata, not an authorization key. Administrators explicitly link a Better Auth user ID and provider subject to a teacher ID; email matching never auto-claims an academic identity.
@@ -14,7 +14,9 @@ This document describes authentication and authorization for the Node API and id
 - The login page shows Google sign-in and its configured-domain selector only when the active auth runtime has Google credentials and at least one allowed domain. Password login remains available whenever enabled, independent of Google configuration. The selector sends `hd` as an account-selection hint for non-Gmail domains; the server still validates the verified email against the configured allowlist.
 - The API accepts Better Auth's HttpOnly, SameSite=Lax session cookie; cookies are Secure when `BETTER_AUTH_URL` uses HTTPS. The API rechecks the persisted user's verified email and domain before creating the trusted identity passed to the shared route handler.
 - The Node browser client does not store or send identity tokens. It uses the Better Auth session and sends cookies with API requests.
-- The site administrator role is backed by the existing `admin_users` allowlist and always retains full control. Administrators can assign the administrative and guest roles and configure the supported permissions for teacher, student, administrative, and guest roles.
+- The site administrator role is backed by the existing `admin_users` allowlist. Every Server endpoint checks this table on the backend, independently of navigation visibility or academic permissions. Administrators can assign the administrative and guest roles and configure the supported permissions for teacher, student, administrative, and guest roles.
+- Session lifetime and refresh intervals are persistent Server settings. Updates rebuild the in-process Better Auth runtime and cap existing session expirations when the configured lifetime is reduced. Maintenance mode is enforced by the API for ordinary users while preserving administrator access to Server.
+- Server diagnostics expose only selected runtime, database, storage, and migration status; environment contents, database credentials, authentication secrets, and secret file contents are never returned.
 
 ## 2. Resource-Level Authorization
 
@@ -47,8 +49,8 @@ The following remain important verification points:
 
 ## 4. Secure Configuration and Operations
 
-- For an empty installation, set `GOOGLE_ALLOWED_DOMAINS` to the initial admin domain and temporarily set `AUTH_BOOTSTRAP_PASSWORD` in the private `.env`; run `npm run admin:bootstrap -w @cntxt/api -- <email> <name>`. The CLI is one-time and has no public HTTP equivalent.
-- Configure Google Client ID/Secret, URL, exact origins, and one or more allowed domains from **Administration → Autenticación**. Register the calculated callback URI in Google Cloud Console; changes apply to new requests without an API restart.
+- For an empty installation, temporarily set `AUTH_BOOTSTRAP_PASSWORD` in the private `.env`; run `npm run admin:bootstrap -w @cntxt/api -- <email> <name>`. The one-time CLI derives the initial exact allowlisted domain from the administrator's bootstrap email and has no public HTTP equivalent.
+- Configure Google Client ID/Secret and allowed domains in **Servidor → Autenticación**; configure the public URL and exact origins in **Servidor → HTTP**. Register the calculated callback URI in Google Cloud Console; changes apply to new requests without an API restart. Google OAuth cannot be enabled without credentials and at least one exact allowed domain.
 - Keep `DATABASE_URL` pointed at the intended application database. Docker Compose uses that same URL for its one-shot application and Better Auth migrations and the API; source deployments use it for the explicit schema commands as well. Integration setup uses one isolated `AUTH_TEST_DATABASE_URL` for migrations and API tests.
 - Grant or revoke academic-admin access only with verified Better Auth user IDs. The explicit CLI requires `DATABASE_URL` and does not load `.env` or infer authority from email:
 
@@ -60,7 +62,7 @@ DATABASE_URL="$DATABASE_URL" npm run admin:access -w @cntxt/api -- revoke <targe
 - Link a teacher to an already verified Better Auth account in the admin workspace. Review the teacher and account IDs before confirming; links are unique and audited.
 - Never commit private keys, service-account credentials, or access tokens to the repository.
 - Never include server-side secrets in the frontend bundle.
-- `BETTER_AUTH_SECRET` must be stable and backed up: HKDF derives the encryption key for stored OAuth credentials from it, and Better Auth also uses it for signing.
+- Docker generates the Better Auth secret once in the persistent `cntxt-auth-secret` volume, outside PostgreSQL. The API and first-admin bootstrap share it. Back up and restore the secret volume with the database; losing it invalidates sessions and prevents decryption of stored OAuth credentials. Source deployments must supply `BETTER_AUTH_SECRET` or protect a persisted `CNTXT_AUTH_SECRET_FILE`.
 - Database migrations use a PostgreSQL advisory lock and run once in the deployment migration service, not on HTTP requests or API startup.
 
 Environment-specific settings must be configured and verified independently. A successful staging login does not, by itself, establish that production authentication or authorization is correctly configured.

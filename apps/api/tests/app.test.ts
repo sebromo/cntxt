@@ -48,6 +48,7 @@ describe.skipIf(!databaseUrl)("Better Auth Express sessions", () => {
   let server: ReturnType<ReturnType<typeof createApp>["listen"]>;
   let baseUrl: string;
   let userId: string;
+  let maintenanceEnabled = false;
 
   beforeAll(async () => {
     const context = await auth.$context;
@@ -65,7 +66,20 @@ describe.skipIf(!databaseUrl)("Better Auth Express sessions", () => {
       },
       forceAllowId: true
     });
-    const app = createApp(authEnv, pino({ level: "silent" }), auth);
+    const oauthSettings = { read: vi.fn(), update: vi.fn() } as unknown as Parameters<typeof createApp>[3];
+    const serverSettings = {
+      maintenanceStatus: async () => ({
+        enabled: maintenanceEnabled,
+        message: "Mantenimiento de prueba."
+      }),
+      read: vi.fn(async () => ({})),
+      updateGeneral: vi.fn(async () => ({})),
+      updateSessions: vi.fn(async () => ({})),
+      updateMaintenance: vi.fn(async () => ({})),
+      cleanupExpiredSessions: vi.fn(async () => 0),
+      recordTemporaryUploadCleanup: vi.fn(async () => undefined)
+    } as unknown as Parameters<typeof createApp>[4];
+    const app = createApp(authEnv, pino({ level: "silent" }), auth, oauthSettings, serverSettings);
     server = app.listen(0);
     await new Promise<void>((resolve) => server.once("listening", resolve));
     const address = server.address();
@@ -197,12 +211,68 @@ describe.skipIf(!databaseUrl)("Better Auth Express sessions", () => {
     });
     expect(signUpResponse.status).not.toBe(200);
   });
+
+  it("denies authenticated non-administrators every Server settings endpoint", async () => {
+    const login = await (await test).test.login({ userId });
+    const headers = new Headers(login.headers);
+    headers.set("origin", allowedOrigin);
+    const routes: Array<{ path: string; method: string; body?: string }> = [
+      { path: "/api/admin/server/settings", method: "GET" },
+      { path: "/api/admin/server/general", method: "PUT", body: "{}" },
+      { path: "/api/admin/server/sessions", method: "PUT", body: "{}" },
+      { path: "/api/admin/server/maintenance", method: "PUT", body: "{}" },
+      { path: "/api/admin/server/cleanup", method: "POST", body: '{"confirm":true}' },
+      { path: "/api/admin/server/diagnostics", method: "GET" },
+      { path: "/api/admin/server/authentication", method: "GET" },
+      { path: "/api/admin/server/authentication", method: "PUT", body: "{}" },
+      { path: "/api/admin/auth-settings", method: "GET" },
+      { path: "/api/admin/auth-settings", method: "PUT", body: "{}" }
+    ];
+    for (const route of routes) {
+      const response = await fetch(`${baseUrl}${route.path}`, {
+        method: route.method,
+        headers: {
+          ...Object.fromEntries(headers),
+          ...(route.body ? { "content-type": "application/json" } : {})
+        },
+        ...(route.body ? { body: route.body } : {})
+      });
+      expect(response.status, `${route.method} ${route.path}`).toBe(403);
+      await expect(response.json()).resolves.toMatchObject({ error: { code: "ADMIN_REQUIRED" } });
+    }
+  });
+
+  it("enforces maintenance mode for ordinary users while preserving administrator access", async () => {
+    const login = await (await test).test.login({ userId });
+    const headers = new Headers(login.headers);
+    headers.set("origin", allowedOrigin);
+    maintenanceEnabled = true;
+    try {
+      const denied = await fetch(`${baseUrl}/api/admin/access`, { headers });
+      expect(denied.status).toBe(503);
+      await expect(denied.json()).resolves.toMatchObject({
+        error: { code: "MAINTENANCE_MODE", message: "Mantenimiento de prueba." }
+      });
+
+      await pool.query("INSERT INTO cntxt.admin_users (auth_user_id, granted_by) VALUES ($1, $1)", [userId]);
+      const administrator = await fetch(`${baseUrl}/api/admin/access`, { headers });
+      expect(administrator.status).toBe(200);
+      await expect(administrator.json()).resolves.toMatchObject({ isAdmin: true });
+    } finally {
+      await pool.query("DELETE FROM cntxt.admin_users WHERE auth_user_id = $1", [userId]);
+      maintenanceEnabled = false;
+    }
+  });
 });
 const env = { ALLOWED_ORIGIN: "https://cntxt.example" } as BackendEnv;
 const servers: Array<ReturnType<ReturnType<typeof createApp>["listen"]>> = [];
 
-const startServer = async (auth?: Parameters<typeof createApp>[2], oauthSettings?: Parameters<typeof createApp>[3]) => {
-  const server = createApp(env, pino({ level: "silent" }), auth, oauthSettings).listen(0);
+const startServer = async (
+  auth?: Parameters<typeof createApp>[2],
+  oauthSettings?: Parameters<typeof createApp>[3],
+  serverSettings?: Parameters<typeof createApp>[4]
+) => {
+  const server = createApp(env, pino({ level: "silent" }), auth, oauthSettings, serverSettings).listen(0);
   servers.push(server);
   await new Promise<void>((resolve) => server.once("listening", resolve));
   const address = server.address();
@@ -311,5 +381,57 @@ describe("Express API adapter", () => {
     expect(response.status).toBe(401);
     await expect(response.json()).resolves.toMatchObject({ error: { code: "AUTH_REQUIRED" } });
     expect(settingsMock.read).not.toHaveBeenCalled();
+  });
+
+  it("requires a site administrator for every Server configuration route", async () => {
+    const getSession = vi.fn().mockResolvedValue(null);
+    const authRuntime = {
+      snapshot: () => ({
+        auth: { api: { getSession } } as unknown as ReturnType<typeof createAuth>,
+        allowedDomains: ["example.test"],
+        allowedOrigins: [env.ALLOWED_ORIGIN],
+        passwordEnabled: true,
+        googleEnabled: false
+      })
+    };
+    const oauthStore = { read: vi.fn(), update: vi.fn() };
+    const serverStore = {
+      maintenanceStatus: vi.fn(async () => ({ enabled: false, message: "" })),
+      read: vi.fn(),
+      updateGeneral: vi.fn(),
+      updateSessions: vi.fn(),
+      updateMaintenance: vi.fn(),
+      cleanupExpiredSessions: vi.fn(),
+      recordTemporaryUploadCleanup: vi.fn()
+    };
+    const baseUrl = await startServer(
+      authRuntime,
+      oauthStore as unknown as Parameters<typeof createApp>[3],
+      serverStore as unknown as Parameters<typeof createApp>[4]
+    );
+    const routes: Array<{ path: string; method: string; body?: string }> = [
+      { path: "/api/admin/server/settings", method: "GET" },
+      { path: "/api/admin/server/general", method: "PUT", body: "{}" },
+      { path: "/api/admin/server/sessions", method: "PUT", body: "{}" },
+      { path: "/api/admin/server/maintenance", method: "PUT", body: "{}" },
+      { path: "/api/admin/server/cleanup", method: "POST", body: '{"confirm":true}' },
+      { path: "/api/admin/server/diagnostics", method: "GET" },
+      { path: "/api/admin/server/authentication", method: "GET" },
+      { path: "/api/admin/server/authentication", method: "PUT", body: "{}" }
+    ];
+    for (const route of routes) {
+      const response = await fetch(`${baseUrl}${route.path}`, {
+        method: route.method,
+        headers: {
+          origin: env.ALLOWED_ORIGIN,
+          ...(route.body ? { "content-type": "application/json" } : {})
+        },
+        ...(route.body ? { body: route.body } : {})
+      });
+      expect(response.status, `${route.method} ${route.path}`).toBe(401);
+      await expect(response.json()).resolves.toMatchObject({ error: { code: "AUTH_REQUIRED" } });
+    }
+    expect(serverStore.read).not.toHaveBeenCalled();
+    expect(oauthStore.read).not.toHaveBeenCalled();
   });
 });

@@ -17,20 +17,15 @@ docker compose up --build -d
 
 Set these values in `.env`:
 
-| Variable                 | Meaning                                                                                                      |
-| ------------------------ | ------------------------------------------------------------------------------------------------------------ |
-| `POSTGRES_DB`            | Database initialized by the official PostgreSQL image. Use `cntxt`.                                          |
-| `POSTGRES_USER`          | Initial database owner and the sole CNTXT account. Use `cntxt`.                                              |
-| `POSTGRES_PASSWORD`      | Password for that account. Choose a strong random value.                                                     |
-| `DATABASE_URL`           | PostgreSQL URL used by both migrations and the API. Inside Compose, the host is `db` and the port is `5432`. |
-| `BETTER_AUTH_SECRET`     | Stable, randomly generated secret used by Better Auth and as HKDF input for OAuth-secret encryption.         |
-| `COMPOSE_PUBLIC_ORIGIN`  | Browser-visible origin, such as `http://localhost:8080` or the public HTTPS origin behind Cloudflare Tunnel. |
-| `GOOGLE_ALLOWED_DOMAINS` | Exact institution email domain(s), used to seed first-install authentication settings.                       |
-
-Use the same database name, user, and password in `DATABASE_URL`. URL-encode
-reserved characters in its username or password. The example uses a
-URL-safe password placeholder; replace it in both settings. The application
-authentication secret and database password are separate secrets.
+| Variable                                                                     | Meaning                                                                                                      |
+| ---------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| `POSTGRES_DB`                                                                | Database initialized by the official PostgreSQL image. Use `cntxt`.                                          |
+| `POSTGRES_USER`                                                              | Initial database owner and the sole CNTXT account. Use `cntxt`.                                              |
+| `POSTGRES_PASSWORD`                                                          | Password for that account. Choose a strong random value.                                                     |
+| `DATABASE_URL`                                                               | PostgreSQL URL used by both migrations and the API. Inside Compose, the host is `db` and the port is `5432`. |
+| Use the same database name, user, and password in `DATABASE_URL`. URL-encode |
+| reserved characters in its username or password. The example uses a          |
+| URL-safe password placeholder; replace it in both settings.                  |
 
 The official PostgreSQL image creates the `cntxt` database and account on
 first initialization, with UTF-8 encoding; the account owns the database and
@@ -43,10 +38,19 @@ protect its password accordingly.
 The database has a private Compose-network address; PostgreSQL has no host
 port published.
 
-The `cntxt-postgres` named volume preserves PostgreSQL data. The separate
-`cntxt-branding` named volume preserves uploaded site branding. `docker
-compose down` preserves both volumes. Never use `docker compose down -v`
-unless you intentionally want to delete both sets of data.
+The `cntxt-postgres` named volume preserves PostgreSQL data, `cntxt-branding`
+preserves uploaded site branding, and `cntxt-auth-secret` preserves the
+generated Better Auth signing/encryption secret. `docker compose down`
+preserves these volumes. Never use `docker compose down -v` unless you
+intentionally want to delete all three.
+
+On first API startup, CNTXT atomically generates a cryptographically random
+Better Auth secret in `cntxt-auth-secret`. API and bootstrap processes share
+this volume; the secret is not stored in PostgreSQL or exposed through the
+Server interface. Back up and restore this volume with the database. Existing
+deployments may keep their current `BETTER_AUTH_SECRET` in private `.env` for
+the first upgrade startup; it is copied to the persistent volume if that
+volume has no secret yet. Subsequent startups use the persisted value.
 
 PostgreSQL initialization variables are read only when the data directory is
 empty. Changing `POSTGRES_DB`, `POSTGRES_USER`, or `POSTGRES_PASSWORD` after
@@ -89,8 +93,10 @@ curl --fail http://localhost:3000/health
 
 The API and web ports bind to loopback by default. A Cloudflare Tunnel can
 forward the public hostname to `http://localhost:8080`; do not publish
-PostgreSQL or expose the VM's application ports directly. Set
-`COMPOSE_PUBLIC_ORIGIN` to the exact browser-facing origin.
+PostgreSQL or expose the VM's application ports directly. The initial
+authentication URL is `http://localhost:8080`. Sign in from the host or a
+local tunnel first, then set the final browser-facing URL and allowed origins
+in **Servidor → HTTP** before using the public hostname.
 
 ## First administrator and Google sign-in
 
@@ -100,16 +106,17 @@ records. To create the initial password administrator, temporarily set
 
 ```bash
 docker compose --profile admin-bootstrap run --rm admin-bootstrap \
-  admin@example.edu "CNTXT Administrator"
+  admin@institution.edu "CNTXT Administrator"
 ```
 
-The email domain must match `GOOGLE_ALLOWED_DOMAINS`. Remove the temporary
-password from `.env` after the one-time bootstrap. The administrator can then
-configure Google OAuth in **Administration → Autenticación**. OAuth secrets
-are encrypted with AES-256-GCM using an HKDF-SHA-256 key derived from
-`BETTER_AUTH_SECRET` with a CNTXT-specific context. Keep that secret stable
-and backed up; losing it prevents session validation and decryption of saved
-OAuth credentials.
+The one-time bootstrap derives the initial exact allowed email domain from
+the administrator identity. No `GOOGLE_ALLOWED_DOMAINS` setting or
+institutional-domain placeholder is required. Remove the temporary password
+from `.env` after bootstrap. Configure the final URL, allowed domains, and
+Google OAuth later through **Servidor**. Google OAuth remains disabled until
+an administrator configures a valid client and allowed domain. Its client
+secret is encrypted in PostgreSQL using an HKDF-SHA-256 key derived from the
+persisted Better Auth secret.
 
 For an existing installation with credentials encrypted by the previous
 standalone key, temporarily set `LEGACY_AUTH_SETTINGS_ENCRYPTION_KEY` to the
@@ -140,7 +147,9 @@ database. Ensure `DATABASE_URL` targets a database dedicated to CNTXT.
 
 Install Node.js 26 and npm, set `DATABASE_URL` to a reachable PostgreSQL
 database (use `localhost` when Node runs on the host), and provide
-`BETTER_AUTH_SECRET` and local auth origins. Then run:
+`BETTER_AUTH_SECRET` or configure `CNTXT_AUTH_SECRET_FILE` to persist one
+outside the database. Development uses a fixed local-only secret when neither
+is supplied. Then run:
 
 ```bash
 npm ci

@@ -13,6 +13,7 @@ import academicImportProgress from "./migrations/012_academic_import_progress.sq
 import academicLoadPipeline from "./migrations/013_academic_load_pipeline.sql";
 import courseProgramAliases from "./migrations/014_course_program_aliases.sql";
 import rolesTeamEvaluation from "./migrations/015_roles_team_evaluation.sql";
+import serverAdministration from "./migrations/016_server_administration.sql";
 import type { BackendEnv } from "../env";
 import { withClient } from "./postgres";
 
@@ -31,7 +32,8 @@ const migrations = [
   { version: 12, name: "academic_import_progress", sql: academicImportProgress },
   { version: 13, name: "academic_load_pipeline", sql: academicLoadPipeline },
   { version: 14, name: "course_program_aliases", sql: courseProgramAliases },
-  { version: 15, name: "roles_team_evaluation", sql: rolesTeamEvaluation }
+  { version: 15, name: "roles_team_evaluation", sql: rolesTeamEvaluation },
+  { version: 16, name: "server_administration", sql: serverAdministration }
 ] as const;
 
 interface DatabaseInspection {

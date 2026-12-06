@@ -26,7 +26,9 @@ import { api, ApiClientError, type AuthOptions, type SiteAccess, type SitePermis
 import { authClient } from "./auth";
 import { FORM_HELP } from "./formHelp";
 import { AdminPanel } from "./AdminPanel";
+import { ServerAdminPanel } from "./ServerAdminPanel";
 import { GuestWorkspace, ResultsWorkspace, StudentWorkspace, TeacherEvaluationWorkspace } from "./PortalViews";
+import { getMainNavigation, type PortalView } from "./navigation";
 
 const blankTeam = (number: number): ProyectoEquipo => ({
   numeroProyecto: number,
@@ -36,9 +38,6 @@ const blankTeam = (number: number): ProyectoEquipo => ({
   integraciones: [],
   estudiantes: []
 });
-
-type PortalView =
-  "home" | "site-admin" | "academic-admin" | "register" | "evaluate" | "student-work" | "results" | "guest";
 
 const DropdownContext = createContext<{
   openId: string | null;
@@ -59,6 +58,7 @@ export function App() {
   const [drafts, setDrafts] = useState<ProyectoBorradorResumen[]>([]);
   const [draftsLoading, setDraftsLoading] = useState(false);
   const [siteAccess, setSiteAccess] = useState<SiteAccess | null>(null);
+  const [maintenance, setMaintenance] = useState<{ enabled: boolean; message: string } | null>(null);
   const [logoUrl, setLogoUrl] = useState<string | null>(null);
   const [activeView, setActiveView] = useState<PortalView>("home");
   const [busy, setBusy] = useState(false);
@@ -80,6 +80,32 @@ export function App() {
       .catch((reason: unknown) =>
         setError(reason instanceof Error ? reason.message : "No fue posible cargar la identidad visual.")
       );
+  }, [authenticated]);
+
+  useEffect(() => {
+    if (!authenticated) {
+      setMaintenance(null);
+      return;
+    }
+    let active = true;
+    const refresh = () => {
+      void api
+        .maintenanceStatus()
+        .then((status) => {
+          if (active) setMaintenance(status);
+        })
+        .catch((reason: unknown) => {
+          if (active) {
+            setError(reason instanceof Error ? reason.message : "No fue posible consultar el estado del servidor.");
+          }
+        });
+    };
+    refresh();
+    const timer = window.setInterval(refresh, 15_000);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+    };
   }, [authenticated]);
 
   useEffect(() => {
@@ -223,6 +249,20 @@ export function App() {
       </Shell>
     );
   if (!authenticated) return <Login error={error} />;
+  if (maintenance?.enabled && siteAccess?.isAdmin !== true) {
+    return (
+      <Shell>
+        <main className="maintenance-screen" role="status">
+          <span className="eyebrow">CNTXT / MANTENIMIENTO</span>
+          <h1>El sitio está temporalmente en mantenimiento</h1>
+          <p>{maintenance.message || "Intenta de nuevo más tarde."}</p>
+          <button className="button subtle" onClick={logout}>
+            Cerrar sesión
+          </button>
+        </main>
+      </Shell>
+    );
+  }
   if (!siteAccess)
     return (
       <Shell>
@@ -237,24 +277,13 @@ export function App() {
     permissions.includes("results.view_own") ||
     permissions.includes("results.view_assigned") ||
     permissions.includes("results.view_all");
-  const canManageAcademicData = permissions.includes("academic.import") || permissions.includes("academic.manage");
-  const navItems: Array<{ view: PortalView; label: string }> = [
-    { view: "home", label: "Inicio" },
-    ...(siteAccess.isAdmin
-      ? [{ view: "site-admin" as const, label: "Administración del sitio" }]
-      : canManageAcademicData
-        ? [{ view: "academic-admin" as const, label: "Administración académica" }]
-        : []),
-    ...(canRegister ? [{ view: "register" as const, label: "Registrar proyecto" }] : []),
-    ...(canEvaluate ? [{ view: "evaluate" as const, label: "Evaluar proyectos" }] : []),
-    ...(!siteAccess.isAdmin && (permissions.includes("team.choose") || permissions.includes("team.submit"))
-      ? [{ view: "student-work" as const, label: "Equipos y entrega" }]
-      : []),
-    ...(canSeeResults ? [{ view: "results" as const, label: "Consultar resultados" }] : []),
-    ...(!siteAccess.isAdmin && permissions.includes("guest.summary")
-      ? [{ view: "guest" as const, label: "Resúmenes asignados" }]
-      : [])
-  ];
+  const navItems = getMainNavigation({
+    isSiteAdmin: siteAccess.isAdmin,
+    permissions,
+    canRegister,
+    canEvaluate,
+    canSeeResults
+  });
   const adminView = activeView === "site-admin" || activeView === "academic-admin";
 
   return (
@@ -285,6 +314,9 @@ export function App() {
       </header>
       {adminView && (
         <AdminPanel isSiteAdmin={siteAccess.isAdmin} permissions={permissions} onClose={() => setActiveView("home")} />
+      )}
+      {activeView === "server-admin" && siteAccess.isAdmin && (
+        <ServerAdminPanel onClose={() => setActiveView("home")} />
       )}
       {activeView === "register" &&
         (context && catalogs ? (

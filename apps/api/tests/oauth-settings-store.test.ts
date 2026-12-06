@@ -83,6 +83,26 @@ const pools: Pool[] = [];
 afterEach(() => vi.clearAllMocks());
 
 describe("OAuthSettingsStore", () => {
+  it("initializes safely with password access and no Google domain policy", async () => {
+    const fake = createFakePool();
+    pools.push(fake.pool);
+    const configWithoutDomains = { ...baseConfig, allowedDomain: "" };
+    const runtime = new AuthRuntime(fake.pool, configWithoutDomains);
+    const store = new OAuthSettingsStore(fake.pool, runtime, configWithoutDomains);
+    await store.initialize();
+
+    expect(await store.read()).toMatchObject({
+      allowedDomains: [],
+      passwordEnabled: true,
+      googleConfigured: false
+    });
+    expect(runtime.snapshot()).toMatchObject({
+      allowedDomains: [],
+      passwordEnabled: true,
+      googleEnabled: false
+    });
+  });
+
   it("persists only ciphertext and activates new domains without restarting", async () => {
     const fake = createFakePool();
     pools.push(fake.pool);

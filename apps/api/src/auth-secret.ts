@@ -1,0 +1,64 @@
+import {
+  closeSync,
+  chmodSync,
+  existsSync,
+  fsyncSync,
+  linkSync,
+  lstatSync,
+  mkdirSync,
+  openSync,
+  readFileSync,
+  unlinkSync,
+  writeFileSync
+} from "node:fs";
+import { dirname } from "node:path";
+import { randomBytes } from "node:crypto";
+import { LOCAL_AUTH_DEFAULTS } from "./auth";
+
+const validateSecret = (secret: string): string => {
+  if (secret.length < 32) throw new Error("BETTER_AUTH_SECRET must contain at least 32 characters.");
+  return secret;
+};
+
+const readSecretFile = (filePath: string): string | undefined => {
+  if (!existsSync(filePath)) return undefined;
+  const metadata = lstatSync(filePath);
+  if (!metadata.isFile()) throw new Error("The Better Auth secret path must be a regular file.");
+  chmodSync(filePath, 0o600);
+  return validateSecret(readFileSync(filePath, "utf8").trim());
+};
+
+const persistSecretAtomically = (filePath: string, secret: string): string => {
+  const directory = dirname(filePath);
+  mkdirSync(directory, { recursive: true, mode: 0o700 });
+  chmodSync(directory, 0o700);
+  const temporaryPath = `${filePath}.${process.pid}.${randomBytes(8).toString("hex")}.tmp`;
+  const descriptor = openSync(temporaryPath, "wx", 0o600);
+  try {
+    writeFileSync(descriptor, `${validateSecret(secret)}\n`, "utf8");
+    fsyncSync(descriptor);
+  } finally {
+    closeSync(descriptor);
+  }
+  try {
+    linkSync(temporaryPath, filePath);
+  } catch (error) {
+    if (!existsSync(filePath)) throw error;
+  } finally {
+    unlinkSync(temporaryPath);
+  }
+  return readSecretFile(filePath) ?? validateSecret(secret);
+};
+
+export const loadOrCreateAuthSecret = (): string => {
+  const configuredSecret = process.env.BETTER_AUTH_SECRET?.trim();
+  const secretPath = process.env.CNTXT_AUTH_SECRET_FILE;
+  if (secretPath) {
+    const persistedSecret = readSecretFile(secretPath);
+    if (persistedSecret) return persistedSecret;
+    return persistSecretAtomically(secretPath, configuredSecret ?? randomBytes(32).toString("hex"));
+  }
+  if (configuredSecret) return validateSecret(configuredSecret);
+  if (process.env.NODE_ENV === "development") return LOCAL_AUTH_DEFAULTS.secret;
+  throw new Error("BETTER_AUTH_SECRET is required when persistent secret storage is not configured.");
+};

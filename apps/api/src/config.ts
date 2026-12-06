@@ -3,6 +3,7 @@ import { resolve } from "node:path";
 import type { BackendEnv } from "@cntxt/backend";
 import { normalizeEmailDomains } from "@cntxt/shared";
 import { LOCAL_AUTH_DEFAULTS, type AuthConfig } from "./auth";
+import { loadOrCreateAuthSecret } from "./auth-secret";
 
 const currentDirectory = process.cwd();
 loadDotEnv({
@@ -29,7 +30,6 @@ export interface ApiConfig {
 }
 
 export const loadConfig = (): ApiConfig => {
-  const localDevelopment = process.env.NODE_ENV === "development";
   const requestedAuthMode = process.env.AUTH_MODE ?? (process.env.NODE_ENV === "production" ? "both" : "password");
   if (requestedAuthMode !== "google" && requestedAuthMode !== "password" && requestedAuthMode !== "both") {
     throw new Error("AUTH_MODE must be 'google', 'password', or 'both'.");
@@ -47,8 +47,9 @@ export const loadConfig = (): ApiConfig => {
   }
 
   const databaseUrl = required("DATABASE_URL");
-  const configuredDomains = process.env.GOOGLE_ALLOWED_DOMAINS ?? process.env.GOOGLE_ALLOWED_DOMAIN ?? "";
-  const allowedDomains = normalizeEmailDomains(configuredDomains);
+  const allowedDomains = normalizeEmailDomains(
+    process.env.GOOGLE_ALLOWED_DOMAINS ?? process.env.GOOGLE_ALLOWED_DOMAIN ?? ""
+  );
   const env: BackendEnv = {
     DATABASE_URL: databaseUrl,
     ALLOWED_ORIGIN: process.env.ALLOWED_ORIGIN ?? "http://localhost:5173",
@@ -63,9 +64,7 @@ export const loadConfig = (): ApiConfig => {
     .filter(Boolean);
   const googleClientId = googleEnabled ? configuredClientId : undefined;
   const googleClientSecret = googleEnabled ? configuredClientSecret : undefined;
-  const authSecret =
-    process.env.BETTER_AUTH_SECRET?.trim() ||
-    (localDevelopment ? LOCAL_AUTH_DEFAULTS.secret : required("BETTER_AUTH_SECRET"));
+  const authSecret = loadOrCreateAuthSecret();
   const authBaseURL = process.env.BETTER_AUTH_URL?.trim() || LOCAL_AUTH_DEFAULTS.baseURL;
   return {
     env,
