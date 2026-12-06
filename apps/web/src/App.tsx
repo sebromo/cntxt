@@ -54,6 +54,7 @@ const DropdownContext = createContext<{
 export function App() {
   const { data: session, isPending: authPending } = authClient.useSession();
   const authenticated = Boolean(session?.user);
+  const [authCheckTimedOut, setAuthCheckTimedOut] = useState(false);
   const [siteAccess, setSiteAccess] = useState<SiteAccess | null>(null);
   const [maintenance, setMaintenance] = useState<{ enabled: boolean; message: string } | null>(null);
   const [logoUrl, setLogoUrl] = useState<string | null>(null);
@@ -77,6 +78,15 @@ export function App() {
     save,
     saveDraft
   } = useProjectWorkflow({ authenticated, siteAccess, setBusy, setError, setMessage });
+
+  useEffect(() => {
+    if (!authPending) {
+      setAuthCheckTimedOut(false);
+      return;
+    }
+    const timeout = window.setTimeout(() => setAuthCheckTimedOut(true), 10_000);
+    return () => window.clearTimeout(timeout);
+  }, [authPending]);
 
   useEffect(() => {
     if (!authenticated) return;
@@ -127,7 +137,7 @@ export function App() {
     };
   }, [authenticated]);
 
-  if (authPending)
+  if (authPending && !authCheckTimedOut)
     return (
       <Shell>
         <div className="loading">
@@ -136,6 +146,8 @@ export function App() {
         </div>
       </Shell>
     );
+  if (authPending && authCheckTimedOut && !authenticated)
+    return <Login error="No fue posible verificar la sesión. Puedes intentar iniciar sesión." />;
   if (!authenticated) return <Login error={error} />;
   if (maintenance?.enabled && siteAccess?.isAdmin !== true) {
     return (
@@ -400,22 +412,41 @@ function Login({ error }: { error: string }) {
   const [password, setPassword] = useState("");
   const [googleDomain, setGoogleDomain] = useState("");
   const [authOptions, setAuthOptions] = useState<AuthOptions | null>(null);
+  const [authOptionsError, setAuthOptionsError] = useState("");
+  const [authOptionsRetry, setAuthOptionsRetry] = useState(0);
   const [siteLogoUrl, setSiteLogoUrl] = useState<string | null>(null);
   useEffect(() => {
+    let active = true;
     void api
       .authOptions()
-      .then(setAuthOptions)
+      .then((options) => {
+        if (active) {
+          setAuthOptions(options);
+          setAuthOptionsError("");
+        }
+      })
       .catch((reason: unknown) => {
-        setLocalError(reason instanceof Error ? reason.message : "No fue posible cargar los métodos de acceso.");
+        if (active) {
+          setAuthOptionsError(
+            reason instanceof Error ? reason.message : "No fue posible cargar los métodos de acceso."
+          );
+        }
       });
     void api
       .siteBranding()
-      .then(({ logoUrl }) => setSiteLogoUrl(logoUrl))
-      .catch((reason: unknown) =>
-        setLocalError(reason instanceof Error ? reason.message : "No fue posible cargar el logo del sitio.")
-      );
-  }, []);
-  const passwordLoginEnabled = authOptions?.passwordEnabled === true;
+      .then(({ logoUrl }) => {
+        if (active) setSiteLogoUrl(logoUrl);
+      })
+      .catch((reason: unknown) => {
+        if (active) {
+          setLocalError(reason instanceof Error ? reason.message : "No fue posible cargar el logo del sitio.");
+        }
+      });
+    return () => {
+      active = false;
+    };
+  }, [authOptionsRetry]);
+  const passwordLoginEnabled = authOptions?.passwordEnabled ?? true;
   const googleDomains = authOptions?.googleEnabled ? authOptions.googleDomains : [];
   const googleLoginEnabled = googleDomains.length > 0;
   const selectedGoogleDomain = googleDomains.includes(googleDomain) ? googleDomain : (googleDomains[0] ?? "");
@@ -532,7 +563,27 @@ function Login({ error }: { error: string }) {
               <small>La selección orienta el acceso; el servidor valida el dominio del correo verificado.</small>
             </>
           )}
-          {!authOptions && !localError && <small role="status">Cargando métodos de acceso…</small>}
+          {!authOptions && !localError && !authOptionsError && <small role="status">Cargando métodos de acceso…</small>}
+          {authOptionsError && (
+            <div className="login-options-warning" role="status">
+              <span>No se pudieron confirmar los métodos configurados. El servidor seguirá validando tu cuenta.</span>
+              <button
+                className="button subtle"
+                type="button"
+                onClick={() => {
+                  setAuthOptionsError("");
+                  setAuthOptionsRetry((attempt) => attempt + 1);
+                }}
+              >
+                Reintentar
+              </button>
+            </div>
+          )}
+          {authOptions && !passwordLoginEnabled && !googleLoginEnabled && (
+            <div className="login-options-warning" role="status">
+              No hay métodos de acceso disponibles. Contacta al administrador del sistema.
+            </div>
+          )}
           {(error || localError) && (
             <div className="alert error" role="alert">
               {error || localError}
