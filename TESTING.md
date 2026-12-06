@@ -55,25 +55,25 @@ Do not run the full suite repeatedly just because a test failed. Diagnose the fa
 
 Use this matrix to select tests based on the actual change.
 
-| Changed area                                                       | Minimum relevant validation                                                                        |
-| ------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------- |
-| Markdown, README, architecture documentation                       | Review changed content; run Markdown/link checks if configured                                     |
-| Comments or formatting without behavior changes                    | No application tests; run the relevant formatter if needed                                         |
-| Shared types, schemas, or API contracts                            | Shared package tests, typechecking, and affected API/frontend checks                               |
-| Domain or application logic                                        | Targeted unit tests for the affected use cases and rules                                           |
-| PostgreSQL repositories or transactions                            | Targeted repository tests and PostgreSQL integration tests                                         |
-| SQL schema or migrations                                           | Fresh-database migration tests, upgrade tests, and migration reapplication checks                  |
-| Authentication, sessions, or authorization                         | API tests and relevant PostgreSQL/authentication integration tests                                 |
-| React components or frontend workflows                             | Affected frontend tests, typechecking, and frontend build                                          |
-| API routes, middleware, or HTTP contracts                          | Affected API tests and contract/client checks                                                      |
-| CSV parsing, normalization, or row validation                      | Targeted import tests and import integration tests                                                 |
-| CSV staging, preview, or transactional application                 | Import integration tests using an isolated PostgreSQL database                                     |
-| CSV upload or administrator UI workflow                            | The documented disposable Docker CSV browser acceptance procedure and relevant automated E2E tests |
-| Docker, Nginx, Compose, environment variables, or startup behavior | Configuration validation and the relevant disposable container/browser smoke tests                 |
-| Migration-runner or database-account changes                       | Isolated PostgreSQL migration and same-account integration tests; verify container startup         |
-| Authentication UI or protected frontend navigation                 | Relevant browser workflow tests                                                                    |
-| Dependencies, Node.js version, lockfile, or build configuration    | Clean installation, affected builds, broader validation, and dependency/security checks            |
-| Broad architectural refactoring                                    | Targeted checks at each milestone, followed by full validation                                     |
+| Changed area                                                       | Minimum relevant validation                                                                         |
+| ------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------- |
+| Markdown, README, architecture documentation                       | Review changed content; run Markdown/link checks if configured                                      |
+| Comments or formatting without behavior changes                    | No application tests; run the relevant formatter if needed                                          |
+| Shared types, schemas, or API contracts                            | Shared package tests, typechecking, and affected API/frontend checks                                |
+| Domain or application logic                                        | Targeted unit tests for the affected use cases and rules                                            |
+| PostgreSQL repositories or transactions                            | Targeted repository tests and PostgreSQL integration tests                                          |
+| SQL schema or migrations                                           | Fresh-database migration tests, upgrade tests, and migration reapplication checks                   |
+| Authentication, sessions, or authorization                         | API tests and relevant PostgreSQL/authentication integration tests                                  |
+| React components or frontend workflows                             | Affected frontend tests, typechecking, and frontend build                                           |
+| API routes, middleware, or HTTP contracts                          | Affected API tests and contract/client checks                                                       |
+| CSV parsing, normalization, or row validation                      | Targeted import tests and import integration tests                                                  |
+| CSV staging, preview, or transactional application                 | Import integration tests using an isolated PostgreSQL database                                      |
+| CSV upload or administrator UI workflow                            | `npm run test:e2e`, which creates isolated PostgreSQL 19 databases and runs the browser regressions |
+| Docker, Nginx, Compose, environment variables, or startup behavior | Configuration validation and the relevant disposable container/browser smoke tests                  |
+| Migration-runner or database-account changes                       | Isolated PostgreSQL migration and same-account integration tests; verify container startup          |
+| Authentication UI or protected frontend navigation                 | Relevant browser workflow tests                                                                     |
+| Dependencies, Node.js version, lockfile, or build configuration    | Clean installation, affected builds, broader validation, and dependency/security checks             |
+| Broad architectural refactoring                                    | Targeted checks at each milestone, followed by full validation                                      |
 
 Apply dependency impact, not just file location. For example, a shared contract change may affect both the API and frontend even if only one package contains the modified source file.
 
@@ -102,11 +102,10 @@ According to the current root scripts, this aggregates:
 - Production builds for the API and web application.
 
 `npm run test:all` does not create or start PostgreSQL, run the opt-in
-PostgreSQL integration suites, start API/Vite for Playwright, install
-Chromium, or run the protected Docker CSV browser acceptance workflow. The
-database-backed test groups are skipped by the regular unit-test run when
-their dedicated URL is absent; the integration and browser procedures below
-must be run separately.
+PostgreSQL integration suites, start API/Vite for Playwright, or install
+Chromium. The database-backed test groups are skipped by the regular unit-test
+run when their dedicated URL is absent; run `npm run test:e2e` separately for
+the isolated database and browser regressions.
 
 Run it at the end of a substantial implementation task, before final delivery, or at a completed milestone where repository-wide compatibility needs to be verified.
 
@@ -177,88 +176,54 @@ the application, staging, or production `DATABASE_URL` for destructive tests.
 
 When a test requires database initialization or cleanup, ensure it can affect only its explicitly designated test database.
 
-The disposable Docker CSV workflow and other browser-test environments must remain isolated from one another and from operational data.
+The local browser-test runner creates a fresh, isolated PostgreSQL environment
+and removes its test container and temporary database storage after the run.
+It must never connect to or alter operational data.
 
-## 4. Disposable Docker CSV Test
+## 4. Local PostgreSQL and Browser Acceptance
 
-All protected CSV acceptance checks run against the graphical browser UI backed by the isolated Compose project `cntxt-csv-test`, configured by the local, ignored `.env.docker-test` file. Create it from `.env.example` with `cp .env.example .env.docker-test`, then set a disposable database password in both `POSTGRES_PASSWORD` and `DATABASE_URL`, a random `BETTER_AUTH_SECRET`, an `AUTH_BOOTSTRAP_PASSWORD` for the synthetic test administrator, and the test ports `PORT=13001` and `WEB_PORT=18081`. Never reuse production credentials or commit `.env.docker-test`.
+`npm run test:e2e` follows the isolated PostgreSQL and fixture setup used by
+CI. It builds the repository's PostgreSQL 19 image, starts one local
+PostgreSQL container on a dynamically assigned loopback port, and creates
+separate fresh databases for academic-import integration, authentication
+integration, and browser acceptance. Passwords and the Better Auth secret are
+generated for that run and are not printed.
 
-Compose image builds require Docker Compose v2 with the Buildx/BuildKit plugin;
-the Dockerfiles use BuildKit npm-cache mounts. Do not fall back to a different
-build mechanism or test project when BuildKit is unavailable.
+The runner then applies migrations, runs the academic-import and API
+authentication/authorization PostgreSQL suites, prepares synthetic browser
+fixtures, starts the API and Vite, and runs all three Playwright workflows. It
+installs Chromium if needed.
+The CSV browser test previews both repository fixtures and never clicks
+**Confirmar aplicación**; each fixture retains the 60-second timeout.
 
-Its web URL is `http://localhost:18081`; its API health URL is `http://localhost:13001/health`.
+The runner requires Node.js 26 or newer, installed npm dependencies, the
+Docker CLI/daemon, `curl`, and free local ports 3000 and 5173. It binds
+PostgreSQL and the API to loopback; Vite uses the fixed port 5173. Docker
+access may be direct or
+authorized non-interactive `sudo -n`; the script never prompts for a password.
+It does not require Docker Compose, `.env.docker-test`, a named test volume,
+or manual database/admin setup.
 
-Never use the normal Compose stack or an institutional database for these tests.
+`Dockerfile.postgres` declares a data volume, but this runner uses only the
+container's anonymous volume. The exit and signal cleanup removes the exact
+container with its temporary volume, along with the temporary image tag,
+Playwright results, and logs. No named or retained database or branding volume
+is created or modified. Successful completion and ordinary
+failures/interruption both invoke cleanup.
+Do not use the test server for operational data.
 
-### 4.1 Agent-Owned CSV Acceptance Workflow
-
-CSV acceptance is the agent's responsibility; do not ask the user to run commands, open URLs, inspect logs, provision users, or verify results.
-
-Do not substitute a direct API call, another port, another Compose project, or another database for the protected browser acceptance test.
-
-1. Start every run with:
-
-   ```bash
-   bash scripts/docker-test-stack.sh up
-   ```
-
-   This checks for active API database work, closes the prior idle test stack without deleting its volume, rebuilds the latest workspace changes, force-recreates the same project, runs the one-shot migration service before the API, and bootstraps the fixture admin if missing.
-
-2. Confirm the web UI and API health are available, then use the integrated browser to sign in as `test-admin@example.test`. The password comes from `.env.docker-test`; never print it or ask the user to sign in.
-
-3. Upload `EstudiantesMatriculados-Hoja1.csv` and `EstudiantesMatriculados.csv` from the repository root through the admin UI, one at a time. Inspect the preview and never click **Confirmar aplicación**.
-
-4. Allow at most 60 seconds per file. If it is still `parsing`, record a timeout and the visible progress, do not start the next upload, and stop the test stack. Do not wait indefinitely or report the import as passed.
-
-5. Always close the stack after each test, including failure or timeout:
-
-   ```bash
-   bash scripts/docker-test-stack.sh down
-   ```
-
-`down` removes only containers and networks; it preserves the dedicated
-`cntxt-csv-test-postgres19` database volume and branding volume. The existing
-default-project database volume is not mounted or modified by this workflow.
-On the next `up`, any `parsing` imports left by the previous shutdown are
-marked failed as interrupted.
-
-The `cntxt` database and its single owner account are initialized automatically on a fresh test volume. The one-shot migration service must complete before the API server starts, and the admin is bootstrapped automatically if absent. No manual database/admin setup is part of a test run.
-
-The stack script uses direct Docker access or authorized `sudo -n`; it never opens an interactive privilege prompt. The host must grant the agent Docker access once through rootless Docker, docker-group membership, or authorized non-interactive sudo.
-
-Do not ask the user to run repeated sudo commands or provide a password.
-
-If neither access path is available, state the exact host permission blocker and stop; do not silently substitute another test route.
-
-Use:
+Run the complete isolated regression set with:
 
 ```bash
-bash scripts/docker-test-stack.sh reset
+npm run test:e2e
 ```
 
-only when a clean test database is required.
+Additional Playwright CLI options can be passed after `--`. These options
+filter browser specs only; the database-backed integration suites still run:
 
-This explicitly deletes and recreates only the dedicated
-`cntxt-csv-test-postgres19` database volume configured by
-`docker-compose.csv-test.yml` for the pinned `cntxt-csv-test` project.
-
-The script pins both Compose files and the project so a host `COMPOSE_FILE`
-override cannot redirect the reset to another database.
-
-It does not touch `cntxt-first-install-test`, `cntxt-integrated-test-postgres-v1`, or the normal Compose project.
-
-Do not use this environment for operational data.
-
-The legacy `npm run docker:test:reset` delegates to this same guarded reset workflow.
-
-### 4.2 Protected CSV Acceptance Versus Automated E2E Testing
-
-The protected CSV acceptance procedure above is intentionally preview-only. It must never click **Confirmar aplicación**.
-
-Playwright E2E tests run against their own isolated environment, dedicated
-synthetic PostgreSQL database, and Better Auth fixtures. They do not reuse the
-protected `cntxt-csv-test` database.
+```bash
+npm run test:e2e -- --grep "project draft"
+```
 
 The current browser suite contains three workflows:
 
@@ -268,42 +233,12 @@ The current browser suite contains three workflows:
 - `team-evaluation.spec.ts` checks student team/submission, teacher evaluation,
   and results workflows.
 
-These browser tests require PostgreSQL, an API process, Vite, the Better Auth
-test configuration and synthetic accounts/academic fixtures. CI installs
-Playwright's Chromium browser and runs all three against the dedicated
-PostgreSQL 19 `cntxt_csv_e2e_test` database. It seeds a synthetic teacher,
-student/team, and admin and uses the two repository CSV fixtures for preview;
-the CSV test checks preview status and row counts and never clicks
-**Confirmar aplicación**. Browser tests and their cleanup must never affect
-the development database, normal Compose database, institutional data, or
-protected CSV acceptance volume.
-
-To run the project-draft and CSV-preview tests locally, provision a dedicated
-PostgreSQL 19 test database. Set `AUTH_TEST_DATABASE_URL` to that database for
-`npm run db:setup-test -w @cntxt/api`; set `DATABASE_URL` to the same isolated
-database for administrator bootstrap and the API process. Bootstrap a
-synthetic administrator using a process-only `AUTH_BOOTSTRAP_PASSWORD`:
-
-```bash
-npm run admin:bootstrap -w @cntxt/api -- test-admin@example.test "CNTXT E2E Administrator"
-```
-
-Start API and Vite using the same database, origin, periods, and Better Auth
-settings. Install Chromium with `npx playwright install chromium`, then select
-the desired specs:
-
-```bash
-CNTXT_TEST_WEB_URL=http://localhost:5173 \
-CNTXT_TEST_TEACHER_EMAIL=docente.alpha@example.test \
-CNTXT_TEST_TEACHER_PASSWORD=cntxt-local-2026 \
-CNTXT_TEST_ADMIN_EMAIL=test-admin@example.test \
-CNTXT_TEST_ADMIN_PASSWORD="$AUTH_BOOTSTRAP_PASSWORD" \
-npm run test:e2e --workspace @cntxt/web -- project-draft.spec.ts import-preview.spec.ts
-```
-
-The team/evaluation/results spec also requires the synthetic student link and
-team fixtures used by CI. Do not run it against a normal or institutional
-database.
+These browser tests require PostgreSQL, an API process, Vite, Better Auth's
+test configuration, and synthetic accounts/academic fixtures. CI and the
+local runner use a dedicated PostgreSQL 19 `cntxt_csv_e2e_test` database and
+seed the same teacher, student/team, and admin fixtures. Browser tests and
+cleanup must not affect development or deployment databases or institutional
+data.
 
 ### 4.3 Existing Automated Coverage
 

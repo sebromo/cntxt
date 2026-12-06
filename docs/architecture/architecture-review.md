@@ -74,11 +74,10 @@ acceptance. PostgreSQL integration tests use dedicated databases and are
 separate from that command. `TESTING.md` documents the current commands and CI
 workflow.
 
-The protected CSV browser acceptance workflow is preview-only and uses its
-own Compose project and persistent test volume. If the PostgreSQL 19
-old-volume guard rejects that volume, preserve it and report the blocker;
-do not reset it as part of routine application testing. Google OAuth against
-the external provider, live reverse-proxy/TLS behavior, deployment-specific
-credentials and privileges, and external image vulnerability scanning
-require their own environment-specific evidence and must not be inferred from
-unit or mocked tests.
+The local CSV preview browser acceptance runner creates a fresh PostgreSQL 19
+container and synthetic fixtures for each run, then removes the container and
+its temporary database storage. It does not depend on a persistent test
+volume. Google OAuth against the external provider, live reverse-proxy/TLS
+behavior, deployment-specific credentials and privileges, and external
+image vulnerability scanning require their own environment-specific evidence
+and must not be inferred from unit or mocked tests.

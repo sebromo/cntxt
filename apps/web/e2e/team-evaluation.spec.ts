@@ -62,9 +62,12 @@ test("selects a team, saves its submission, publishes an evaluation, and views r
   ]) {
     await team.getByLabel(criterion).selectOption("5");
   }
+  await expect(team.locator(".evaluation-total")).toContainText("5.00 / 5");
   await team.getByLabel("Observaciones", { exact: true }).fill("Synthetic evaluation feedback.");
   page.once("dialog", (dialog) => dialog.accept());
-  await team.getByRole("button", { name: "Publicar evaluación" }).click();
+  const publishButton = team.getByRole("button", { name: "Publicar evaluación" });
+  await expect(publishButton).toBeEnabled();
+  await publishButton.click();
   await expect(page.locator(".alert.success")).toContainText("Evaluación publicada. Total del equipo: 5.00 / 5.");
 
   await page.getByRole("button", { name: "Consultar resultados", exact: true }).click();

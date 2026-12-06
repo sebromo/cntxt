@@ -464,6 +464,43 @@ describeWithDatabase("academic load PostgreSQL integration", () => {
     return load;
   };
 
+  it("does not serialize separate imports behind a global or another import's advisory lock", async () => {
+    const repository = new PostgresAcademicImportRepository(env);
+    const importId = await repository.create(createHash("sha256").update("lock-scope").digest("hex"), actorId);
+    loadIds.push(importId);
+    const plan = await buildAcademicLoadPlan(records([fixture(studentIds[0] ?? "CNTXT-TEST-STUDENT")]));
+    const otherImportId = randomUUID();
+    const blocker = await pool.connect();
+    let staging: Promise<void> | undefined;
+    let timeout: ReturnType<typeof setTimeout> | undefined;
+    let outcome: "completed" | "blocked";
+
+    try {
+      await blocker.query("BEGIN");
+      await blocker.query("SELECT pg_advisory_xact_lock(hashtext($1))", ["cntxt-academic-import-operation"]);
+      await blocker.query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", [
+        `cntxt-academic-import-operation:${otherImportId}`
+      ]);
+      staging = repository.stagePlan(importId, plan);
+      outcome = await Promise.race([
+        staging.then(() => "completed" as const),
+        new Promise<"blocked">((resolve) => {
+          timeout = setTimeout(() => resolve("blocked"), 5_000);
+        })
+      ]);
+    } finally {
+      if (timeout) clearTimeout(timeout);
+      try {
+        await blocker.query("ROLLBACK");
+      } finally {
+        blocker.release();
+      }
+    }
+
+    await staging;
+    expect(outcome).toBe("completed");
+  });
+
   it("protects project- and draft-referenced group identities during preparation", async () => {
     const projectGroupId = `${courseCode}-01`;
     const draftGroupId = `${courseCode}-02`;

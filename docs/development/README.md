@@ -37,4 +37,6 @@ Run `npm run test:all` for typechecking, lint, formatting, unit tests, and
 production API/web builds. It does not create a database or run browser
 acceptance. PostgreSQL integration tests and Playwright acceptance require
 separate isolated environments; follow [TESTING.md](../../TESTING.md). The
-protected Docker CSV acceptance procedure is separate and preview-only.
+local `npm run test:e2e` runner creates fresh PostgreSQL 19 test databases,
+uses synthetic fixtures, and removes its temporary database container and
+storage automatically.

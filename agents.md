@@ -181,7 +181,7 @@ Read and follow:
 - `.github/copilot-instructions.md` when using Copilot.
 - The scripts and Compose configuration referenced by those documents.
 
-The existing disposable `cntxt-csv-test` workflow is intentional. Do not bypass it or substitute another database, Compose project, port, or manual test path for its acceptance procedure.
+Use `npm run test:e2e` for local PostgreSQL integration and browser acceptance. The runner creates fresh PostgreSQL 19 databases with synthetic fixtures and removes its exact temporary container and anonymous data volume automatically. Do not use persistent test databases, operational databases, or the normal application Compose database.
 
 For code changes:
 
@@ -196,7 +196,7 @@ A successful type check or image build is not proof that the application works.
 
 Never claim a test passed unless it was actually executed and its result inspected. Never silently skip a failing or inconvenient test. Report environmental blockers precisely.
 
-If the test workflow, migration lifecycle, Compose topology, or test ports change, update the scripts, `TESTING.md`, and `.github/copilot-instructions.md` together. Preserve the documented acceptance behavior.
+If the test workflow, migration lifecycle, Compose topology, or test ports change, update the scripts, `TESTING.md`, and `.github/copilot-instructions.md` together. Preserve database isolation and automatic cleanup.
 
 ## 9. Security, privacy, and reliability
 

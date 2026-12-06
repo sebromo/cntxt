@@ -41,37 +41,24 @@
   - Tests blocked by unavailable infrastructure or external services.
 - Never claim a browser, Docker, database, or deployment test passed based only on unit tests, a health response, or a successful image build.
 
-## 4. Protected CSV Acceptance Environment
+## 4. Isolated PostgreSQL and Browser Acceptance
 
-The disposable CSV acceptance workflow is an established test contract.
-
-- Follow the exact procedure in `TESTING.md`.
-- Use only the `cntxt-csv-test` Compose project and `.env.docker-test`.
-- Use `bash scripts/docker-test-stack.sh up` to start each acceptance run.
-- Use the documented graphical browser workflow.
-- Use the repository's two documented CSV fixtures.
-- Inspect previews only. Never click **Confirmar aplicación**.
-- Enforce the documented 60-second limit per file.
-- Use Docker Compose v2 with Buildx/BuildKit; do not bypass the Dockerfile cache-mount build requirements.
-- Always execute `bash scripts/docker-test-stack.sh down` after each run, including failures and timeouts.
-- Preserve the test database and branding volumes unless an explicitly authorized reset is required.
-- Never use institutional or production databases.
+- Follow the current `TESTING.md` procedure; run `npm run test:e2e` for local PostgreSQL integration and browser regressions.
+- The runner creates fresh PostgreSQL 19 databases and synthetic fixtures, then removes its exact temporary container, anonymous database volume, image tag, and logs on exit.
+- Do not use a persistent test database, `.env.docker-test`, a named test volume, an institutional database, or the normal application Compose database.
+- The CSV preview browser test must use the repository fixtures, preserve the per-file 60-second limit, and never click **Confirmar aplicación**.
 - Never print credentials, tokens, connection strings, or CSV personal data.
-- Do not run CSV acceptance for unrelated application changes.
-
-The stack script must use direct Docker access or authorized non-interactive `sudo -n`. Never initiate an interactive privilege prompt or ask the user for a password.
-
-If Docker access is unavailable, report the exact blocker. Do not substitute another Compose project, port, database, or test route.
+- The runner requires direct Docker access or authorized non-interactive `sudo -n`; never initiate an interactive privilege prompt or ask the user for a password.
+- If Docker is unavailable, report the exact blocker. Do not use an operational database or bypass the isolated runner.
 
 ## 5. Test Infrastructure Changes
 
 If implementation changes affect Compose services, migration execution, database initialization, health checks, environment variables, or test startup behavior:
 
 - Update the relevant scripts and `TESTING.md`.
-- Preserve the isolation of all disposable test environments.
-- Preserve the CSV acceptance contract unless the user explicitly approves a change.
+- Preserve test database isolation and automatic cleanup.
 - Ensure migrations complete successfully before dependent services and acceptance tests start.
-- Verify that cleanup cannot remove volumes belonging to other Compose projects.
+- Verify that cleanup can remove only resources created by the current isolated run.
 - Verify that no test environment can connect accidentally to institutional or production databases.
 
 Keep the test instructions, scripts, and actual implementation consistent.

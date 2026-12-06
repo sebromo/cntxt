@@ -2,7 +2,7 @@ import { defineConfig } from "@playwright/test";
 
 export default defineConfig({
   testDir: "./e2e",
-  outputDir: "/tmp/cntxt-playwright-results",
+  outputDir: process.env.CNTXT_PLAYWRIGHT_OUTPUT_DIR ?? "/tmp/cntxt-playwright-results",
   fullyParallel: false,
   workers: 1,
   forbidOnly: true,

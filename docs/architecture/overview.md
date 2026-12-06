@@ -133,5 +133,6 @@ bridge, broad `CntxtRepository`, and retired mixed modules.
 
 `npm run test:all` runs typechecks, lint, formatting, unit tests, and production
 API/web builds. It does not itself provision PostgreSQL or run browser
-acceptance. The PostgreSQL 19 integration, Playwright, and protected CSV
-acceptance procedures are documented in [TESTING.md](../../TESTING.md).
+acceptance. The PostgreSQL 19 integration and Playwright acceptance procedure
+uses fresh, isolated databases and automatic cleanup; see
+[TESTING.md](../../TESTING.md).

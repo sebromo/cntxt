@@ -1,8 +1,0 @@
-services:
-  db:
-    volumes:
-      - cntxt-postgres:/var/lib/postgresql
-
-volumes:
-  cntxt-postgres:
-    name: cntxt-csv-test-postgres19

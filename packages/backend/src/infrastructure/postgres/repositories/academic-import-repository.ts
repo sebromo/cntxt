@@ -592,12 +592,15 @@ const pageArgs = (limit: number, offset: number): void => {
 const withImportTransaction = async <T>(
   env: BackendEnv,
   isolation: "READ COMMITTED" | "REPEATABLE READ" | "SERIALIZABLE",
+  importId: string,
   operation: (client: Client) => Promise<T>
 ): Promise<T> =>
   withClient(env, async (client) => {
     await client.query(`BEGIN ISOLATION LEVEL ${isolation}`);
     try {
-      await client.query("SELECT pg_advisory_xact_lock(hashtext($1))", [IMPORT_OPERATION_LOCK]);
+      await client.query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", [
+        `${IMPORT_OPERATION_LOCK}:${importId}`
+      ]);
       const result = await operation(client);
       await client.query("COMMIT");
       return result;
@@ -640,7 +643,7 @@ const updateAcademicImportProgress = async (
 };
 
 const stageAcademicImportPlan = async (env: BackendEnv, importId: string, plan: AcademicLoadPlan): Promise<void> =>
-  withImportTransaction(env, "READ COMMITTED", async (client) => {
+  withImportTransaction(env, "READ COMMITTED", importId, async (client) => {
     await copyPlan(client, importId, plan);
     await copyIssues(client, importId, plan.issues);
   });
@@ -670,7 +673,7 @@ const completeAcademicImportPreparation = async (
   conflicts: readonly AcademicLoadGroupConflict[],
   summarize: (comparison: AcademicLoadComparison) => AcademicLoadSummary
 ): Promise<AcademicLoadView> =>
-  withImportTransaction(env, "REPEATABLE READ", async (client) => {
+  withImportTransaction(env, "REPEATABLE READ", importId, async (client) => {
     await getLoadWithClient(client, importId, true);
     const currentConflicts = await findReferencedGroupConflicts(client, importId);
     if (!sameConflicts(conflicts, currentConflicts)) {
@@ -747,7 +750,7 @@ const refreshAcademicImportPreview = async (
   importId: string,
   summarize: (current: AcademicLoadSummary, comparison: AcademicLoadComparison) => AcademicLoadSummary
 ): Promise<AcademicLoadView> =>
-  withImportTransaction(env, "REPEATABLE READ", async (client) => {
+  withImportTransaction(env, "REPEATABLE READ", importId, async (client) => {
     const load = await getLoadWithClient(client, importId, true);
     if (load.status !== "ready") {
       throw new ApplicationError(
@@ -771,7 +774,7 @@ const refreshAcademicImportPreview = async (
   });
 
 const deleteAcademicImport = async (env: BackendEnv, importId: string, actorUserId: string): Promise<void> =>
-  withImportTransaction(env, "READ COMMITTED", async (client) => {
+  withImportTransaction(env, "READ COMMITTED", importId, async (client) => {
     const load = await getLoadWithClient(client, importId, true);
     if (load.status === "parsing" && Date.now() - new Date(load.uploaded_at).getTime() < 5 * 60_000) {
       throw new ApplicationError(
@@ -1122,7 +1125,7 @@ const applyAcademicImport = async (
   import: AcademicLoadView;
   written: { courses: number; teachers: number; groups: number; students: number; enrollments: number };
 }> =>
-  withImportTransaction(env, "SERIALIZABLE", async (client) => {
+  withImportTransaction(env, "SERIALIZABLE", importId, async (client) => {
     const { written } = await applyLoad(client, importId, actorUserId, summarize);
     const load = await getLoadWithClient(client, importId);
     return { import: viewFromRow(load), written };
