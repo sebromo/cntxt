@@ -1,35 +1,41 @@
-# Environment Variables
+# Environment Configuration
 
-Values below are references, not defaults for production. Keep `.env`, URLs,
-passwords, OAuth client secrets, and encryption keys out of Git and browser
-builds.
+The standard deployment settings are listed in the root `.env.example`.
+Keep `.env`, connection URLs, passwords, OAuth client secrets, and auth
+secrets out of Git and browser builds.
 
-| Variable                                                                     | Consumer                                       | Purpose                                                               |
-| ---------------------------------------------------------------------------- | ---------------------------------------------- | --------------------------------------------------------------------- |
-| `DATABASE_URL`                                                               | API and provisioning CLIs                      | CNTXT PostgreSQL URL using the restricted runtime role                |
-| `MIGRATION_DATABASE_URL`                                                     | One-shot migrator and explicit migration CLIs  | Same database as `DATABASE_URL`, using the separate schema-owner role |
-| `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB`                          | Local PostgreSQL container                     | Bootstrap administrator for first initialization; not the API role    |
-| `CNTXT_DB_NAME`                                                              | Local PostgreSQL/Compose                       | Dedicated CNTXT database name                                         |
-| `CNTXT_MIGRATOR_USER`, `CNTXT_MIGRATOR_PASSWORD`                             | PostgreSQL initialization and migrator service | Restricted schema-owner credentials                                   |
-| `CNTXT_APP_USER`, `CNTXT_APP_PASSWORD`                                       | PostgreSQL initialization and runtime services | Restricted runtime credentials                                        |
-| `BETTER_AUTH_URL`, `BETTER_AUTH_SECRET`                                      | API and migrator                               | Canonical authentication URL and session-signing secret               |
-| `AUTH_SETTINGS_ENCRYPTION_KEY`                                               | API                                            | Encryption key for stored OAuth client secrets                        |
-| `GOOGLE_ALLOWED_DOMAINS`                                                     | API and first-admin bootstrap                  | Exact allowed institutional email domains                             |
-| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`                                   | API                                            | Optional server-side Google OAuth credentials                         |
-| `AUTH_MODE`                                                                  | API                                            | `password`, `google`, or `both`; public signup remains disabled       |
-| `ALLOWED_ORIGIN`                                                             | API                                            | Comma-separated exact browser origins for local development           |
-| `COMPOSE_PUBLIC_ORIGIN`                                                      | Compose                                        | Browser-visible canonical origin used for auth settings               |
-| `TRUST_PROXY`                                                                | API                                            | Express trusted-proxy policy; configure for the real network path     |
-| `HOST`, `PORT`, `WEB_PORT`                                                   | API/Compose                                    | Bind address and loopback-published ports                             |
-| `LOG_LEVEL`, `JSON_BODY_LIMIT`, `DATABASE_POOL_MAX`                          | API                                            | Operational logging, request limit, and pool sizing                   |
-| `PERIODO_MATRICULAS`, `PERIODO_OPERATIVO`                                    | API                                            | Current academic and operational period identifiers                   |
-| `AUTH_BOOTSTRAP_PASSWORD`                                                    | One-shot admin bootstrap                       | Temporary first-admin password; remove after use                      |
-| `AUTH_TEST_DATABASE_URL`, `AUTH_TEST_MIGRATION_DATABASE_URL`                 | Explicit API integration setup                 | Separate roles for a disposable database with `test` in its name      |
-| `CNTXT_IMPORT_TEST_DATABASE_URL`, `CNTXT_IMPORT_TEST_MIGRATION_DATABASE_URL` | `npm run test:integration`                     | Separate roles for a dedicated academic-import test database          |
-| `VITE_API_BASE_URL`                                                          | Optional local web development                 | API URL override; leave unset for same-origin `/api` requests         |
+| Variable                                                           | Consumer                               | Purpose                                                                                                    |
+| ------------------------------------------------------------------ | -------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
+| `POSTGRES_DB`                                                      | Default Compose PostgreSQL service     | Database initialized on an empty data volume; use `cntxt`.                                                 |
+| `POSTGRES_USER`                                                    | Default Compose PostgreSQL service     | Single CNTXT database account and owner; use `cntxt`.                                                      |
+| `POSTGRES_PASSWORD`                                                | Default Compose PostgreSQL service     | Password for the CNTXT account.                                                                            |
+| `DATABASE_URL`                                                     | Migrations, API, and provisioning CLIs | The single PostgreSQL connection URL. Compose uses hostname `db` and port `5432`.                          |
+| `BETTER_AUTH_SECRET`                                               | API and deployment migration job       | Stable Better Auth signing secret and HKDF input for OAuth-secret encryption.                              |
+| `COMPOSE_PUBLIC_ORIGIN`                                            | Compose                                | Browser-visible canonical application origin.                                                              |
+| `GOOGLE_ALLOWED_DOMAINS`                                           | API and first-admin bootstrap          | Exact institutional email domains used to seed first-install settings.                                     |
+| `AUTH_BOOTSTRAP_PASSWORD`                                          | One-time admin bootstrap               | Temporary first-admin password; remove it after use.                                                       |
+| `LEGACY_AUTH_SETTINGS_ENCRYPTION_KEY`                              | API, only during legacy transition     | Optional previous 32-byte hex key for decrypting old OAuth ciphertext; remove after saving settings again. |
+| `AUTH_MODE`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`            | API                                    | Optional initial auth configuration; the database becomes authoritative after first initialization.        |
+| `ALLOWED_ORIGIN`, `BETTER_AUTH_URL`                                | API                                    | Local/source-development auth origins; Compose seeds them from `COMPOSE_PUBLIC_ORIGIN`.                    |
+| `TRUST_PROXY`, `LOG_LEVEL`, `JSON_BODY_LIMIT`, `DATABASE_POOL_MAX` | API                                    | Proxy trust, logging, request size, and pool sizing.                                                       |
+| `PORT`, `WEB_PORT`                                                 | Compose                                | Loopback-published API and frontend ports.                                                                 |
+| `PERIODO_MATRICULAS`, `PERIODO_OPERATIVO`                          | API                                    | Academic and operational period identifiers.                                                               |
+| `AUTH_TEST_DATABASE_URL`                                           | API integration tests                  | One isolated PostgreSQL test database; used for migrations and test API access.                            |
+| `CNTXT_IMPORT_TEST_DATABASE_URL`                                   | Academic-import integration tests      | One dedicated PostgreSQL database whose name includes `test`.                                              |
+| `VITE_API_BASE_URL`                                                | Optional local web development         | API URL override; leave unset for same-origin `/api` requests.                                             |
 
-For external PostgreSQL on Linux, container URLs must use a host reachable from
-inside the container. `host.docker.internal` is mapped to the host gateway by
-the external Compose file; `localhost` inside a container is not the host.
-Prefer a private interface and database firewall allowlist; do not expose
-PostgreSQL to the public internet.
+The URL credentials must match `POSTGRES_USER` and `POSTGRES_PASSWORD`.
+URL-encode reserved characters in credentials. The example uses Compose's
+internal hostname `db`; when running Node directly on the host, use a
+host-reachable address such as `localhost`.
+
+The official PostgreSQL image uses `POSTGRES_DB`, `POSTGRES_USER`, and
+`POSTGRES_PASSWORD` only on the first initialization of an empty data
+directory. Updating those variables does not change a database or credentials
+in an existing persistent volume.
+
+For external PostgreSQL on Linux, container URLs must use a host reachable
+from inside the container. `host.docker.internal` is mapped to the host
+gateway by the external Compose file; `localhost` inside a container is not
+the host. Prefer a private interface and database firewall allowlist; do not
+expose PostgreSQL to the public internet.

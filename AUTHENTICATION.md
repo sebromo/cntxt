@@ -10,7 +10,7 @@ This document describes authentication and authorization for the Node API and id
 - The institutional email is verified contact metadata, not an authorization key. Administrators explicitly link a Better Auth user ID and provider subject to a teacher ID; email matching never auto-claims an academic identity.
 - Student identity is also linked explicitly by an administrator from a verified Better Auth account to a student record; matching email or identification text alone never grants access.
 - Google implicit sign-up is disabled. A verified institutional Google account may link to the pre-provisioned Better Auth user with the same email; a different or unverified email is rejected.
-- The frontend reads enabled login methods from `/api/auth/options`; `VITE_AUTH_MODE` is no longer the source of truth. The Google Client Secret is encrypted in PostgreSQL with `AUTH_SETTINGS_ENCRYPTION_KEY`, never returned by the settings API, and never included in the frontend bundle.
+- The frontend reads enabled login methods from `/api/auth/options`; `VITE_AUTH_MODE` is no longer the source of truth. The Google Client Secret is encrypted in PostgreSQL with AES-256-GCM using an HKDF-SHA-256 key derived from `BETTER_AUTH_SECRET` with a CNTXT-specific context. It is never returned by the settings API or included in the frontend bundle.
 - The login page shows Google sign-in and its configured-domain selector only when the active auth runtime has Google credentials and at least one allowed domain. Password login remains available whenever enabled, independent of Google configuration. The selector sends `hd` as an account-selection hint for non-Gmail domains; the server still validates the verified email against the configured allowlist.
 - The API accepts Better Auth's HttpOnly, SameSite=Lax session cookie; cookies are Secure when `BETTER_AUTH_URL` uses HTTPS. The API rechecks the persisted user's verified email and domain before creating the trusted identity passed to the shared route handler.
 - The Node browser client does not store or send identity tokens. It uses the Better Auth session and sends cookies with API requests.
@@ -43,26 +43,25 @@ The following remain important verification points:
 - Invalid, expired, incorrectly targeted, or unverified tokens are rejected.
 - Accounts outside all configured domains, including lookalikes and subdomains, are rejected.
 - Teachers cannot read or modify groups or projects assigned to another teacher, and a verified email match alone does not establish teacher access.
-- Database permissions support the required application operations without granting unnecessary privileges.
+- The single database account can perform application and migration operations; keep its PostgreSQL service private and its password protected.
 
 ## 4. Secure Configuration and Operations
 
 - For an empty installation, set `GOOGLE_ALLOWED_DOMAINS` to the initial admin domain and temporarily set `AUTH_BOOTSTRAP_PASSWORD` in the private `.env`; run `npm run admin:bootstrap -w @cntxt/api -- <email> <name>`. The CLI is one-time and has no public HTTP equivalent.
 - Configure Google Client ID/Secret, URL, exact origins, and one or more allowed domains from **Administration → Autenticación**. Register the calculated callback URI in Google Cloud Console; changes apply to new requests without an API restart.
-- Keep `DATABASE_URL` pointed at the intended application database for both methods. Docker Compose uses `MIGRATION_DATABASE_URL` for the two startup migrations, then removes it from the `server.js` process; source deployments use it only for explicit schema commands. Integration setup uses `AUTH_TEST_MIGRATION_DATABASE_URL` and runs API tests with `AUTH_TEST_DATABASE_URL`, on the same isolated `cntxt_test` database but with different roles.
-- Grant or revoke academic-admin access only with verified Better Auth user IDs. The explicit CLI requires `MIGRATION_DATABASE_URL` and does not load `.env` or infer authority from email:
+- Keep `DATABASE_URL` pointed at the intended application database. Docker Compose uses that same URL for its one-shot application and Better Auth migrations and the API; source deployments use it for the explicit schema commands as well. Integration setup uses one isolated `AUTH_TEST_DATABASE_URL` for migrations and API tests.
+- Grant or revoke academic-admin access only with verified Better Auth user IDs. The explicit CLI requires `DATABASE_URL` and does not load `.env` or infer authority from email:
 
 ```bash
-MIGRATION_DATABASE_URL="$MIGRATION_DATABASE_URL" npm run admin:access -w @cntxt/api -- grant <target-user-id> <operator-user-id>
-MIGRATION_DATABASE_URL="$MIGRATION_DATABASE_URL" npm run admin:access -w @cntxt/api -- revoke <target-user-id> <operator-user-id>
+DATABASE_URL="$DATABASE_URL" npm run admin:access -w @cntxt/api -- grant <target-user-id> <operator-user-id>
+DATABASE_URL="$DATABASE_URL" npm run admin:access -w @cntxt/api -- revoke <target-user-id> <operator-user-id>
 ```
 
 - Link a teacher to an already verified Better Auth account in the admin workspace. Review the teacher and account IDs before confirming; links are unique and audited.
 - Never commit private keys, service-account credentials, or access tokens to the repository.
 - Never include server-side secrets in the frontend bundle.
-- `AUTH_SETTINGS_ENCRYPTION_KEY` must be a stable 32-byte hex key. Preserve a protected backup; losing it makes the saved Google Client Secret unreadable.
-- Apply least privilege to PostgreSQL roles. Only the separate migrator role receives schema DDL permissions.
-- Database migration operations require the additional `ENVIRONMENT=migration` setting and a short-lived secret, as specified by the migration mechanism.
+- `BETTER_AUTH_SECRET` must be stable and backed up: HKDF derives the encryption key for stored OAuth credentials from it, and Better Auth also uses it for signing.
+- Database migrations use a PostgreSQL advisory lock and run once in the deployment migration service, not on HTTP requests or API startup.
 
 Environment-specific settings must be configured and verified independently. A successful staging login does not, by itself, establish that production authentication or authorization is correctly configured.
 

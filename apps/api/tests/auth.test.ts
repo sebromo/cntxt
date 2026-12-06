@@ -1,11 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { googleHostedDomainHint, isAllowedGoogleIdentity, LOCAL_AUTH_DEFAULTS } from "../src/auth";
 import { loadConfig } from "../src/config";
-import {
-  assertDedicatedDatabaseUrl,
-  assertSameDatabaseDifferentRoles,
-  isLoopbackPostgresUrl
-} from "../src/database-safety";
+import { assertDedicatedDatabaseUrl, isLoopbackPostgresUrl } from "../src/database-safety";
 
 afterEach(() => vi.unstubAllEnvs());
 
@@ -130,27 +126,6 @@ describe("authentication mode policy", () => {
         "postgres://other-user@localhost:5432/cntxt_test"
       ])
     ).toThrow(/separate/);
-  });
-
-  it("requires separate migration and runtime roles on the same test database", () => {
-    expect(() =>
-      assertSameDatabaseDifferentRoles(
-        "postgres://migrator@localhost/cntxt_test",
-        "postgres://runtime@localhost:5432/cntxt_test"
-      )
-    ).not.toThrow();
-    expect(() =>
-      assertSameDatabaseDifferentRoles(
-        "postgres://migrator@localhost/cntxt_test",
-        "postgres://runtime@localhost/cntxt_other_test"
-      )
-    ).toThrow(/same isolated database/);
-    expect(() =>
-      assertSameDatabaseDifferentRoles(
-        "postgres://runtime@localhost/cntxt_test",
-        "postgres://runtime@localhost/cntxt_test"
-      )
-    ).toThrow(/different PostgreSQL roles/);
   });
 
   it("loads password auth on the application database without Google credentials", () => {

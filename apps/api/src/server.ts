@@ -26,7 +26,7 @@ const oauthSettings = new OAuthSettingsStore(
   pool,
   authRuntime,
   config.auth,
-  process.env.AUTH_SETTINGS_ENCRYPTION_KEY ?? ""
+  process.env.LEGACY_AUTH_SETTINGS_ENCRYPTION_KEY
 );
 await oauthSettings.initialize();
 const app = createApp(config.env, logger, authRuntime, oauthSettings);

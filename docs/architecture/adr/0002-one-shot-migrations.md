@@ -6,25 +6,25 @@ Accepted.
 
 ## Context
 
-The runtime database role is intentionally restricted to DML. Running schema
-migrations in the API process requires the migrator credential to be supplied
-to that container, even if the process later unsets it.
+Schema migrations must run deterministically, be serialized across deployment
+attempts, and finish before API replicas start. Making the API account the
+database owner allows both application queries and DDL migrations to use one
+connection URL without granting a separate migration credential.
 
 ## Decision
 
 Compose runs application and Better Auth migrations in a dedicated one-shot
-`migrate` service. API startup depends on successful completion. The migration
-service receives `MIGRATION_DATABASE_URL`; the long-running API and
-administrator provisioning tools use only `DATABASE_URL`.
+`migrate` service. API startup depends on successful completion. The
+migration service and the long-running API receive the same `DATABASE_URL`.
+Both migration mechanisms use a PostgreSQL advisory lock; versioned SQL
+migrations retain their existing history, checksums, ordering, and ledger.
 
-The application SQL migration ledger, checksums, ordering, advisory lock, and
-existing SQL files are retained. The API source-development commands continue
-to run migrations explicitly as an operator-controlled step.
+The API does not run schema migrations on HTTP requests or during its own
+startup. Source-development commands run migrations explicitly against the
+same `DATABASE_URL`.
 
 ## Consequences
 
-A migration failure blocks application startup, and the runtime process never
-receives the migration URL. Deployments must inspect the migration task's exit
-status and logs. Existing Compose modes still have separate YAML files, so
-service definitions must be kept behaviorally consistent until shared Compose
-configuration is adopted.
+A migration failure blocks application startup, and deployment logs identify
+the failed migration task. The single database account owns the CNTXT
+database/schema. Existing SQL migrations remain unchanged.

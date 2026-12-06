@@ -11,7 +11,7 @@ import {
   prepareAcademicImport,
   refreshAcademicImportPreview
 } from "../src/academic-loads/service";
-import { assertDedicatedDatabaseUrl, assertSameDatabaseDifferentRoles } from "../../../apps/api/src/database-safety";
+import { assertDedicatedDatabaseUrl } from "../../../apps/api/src/database-safety";
 
 const record = (changes: Partial<InstitutionalCsvRecord> = {}): InstitutionalCsvRecord => ({
   Periodo: "20262",
@@ -236,26 +236,15 @@ describe("academic load normalization", () => {
 });
 
 const databaseUrl = process.env.CNTXT_IMPORT_TEST_DATABASE_URL;
-const migrationDatabaseUrl = process.env.CNTXT_IMPORT_TEST_MIGRATION_DATABASE_URL;
-if (databaseUrl && !migrationDatabaseUrl) {
-  throw new Error("CNTXT_IMPORT_TEST_MIGRATION_DATABASE_URL is required with a separate migration role.");
-}
-if (migrationDatabaseUrl && !databaseUrl) {
-  throw new Error("CNTXT_IMPORT_TEST_DATABASE_URL is required with its separate migration-role URL.");
-}
-if (databaseUrl && migrationDatabaseUrl) {
-  assertSameDatabaseDifferentRoles(migrationDatabaseUrl, databaseUrl);
+if (databaseUrl) {
   assertDedicatedDatabaseUrl(databaseUrl, "test", [process.env.DATABASE_URL, process.env.AUTH_TEST_DATABASE_URL]);
-  assertDedicatedDatabaseUrl(migrationDatabaseUrl, "test", [
-    process.env.DATABASE_URL,
-    process.env.AUTH_TEST_DATABASE_URL
-  ]);
 }
-const describeWithDatabase = databaseUrl && migrationDatabaseUrl ? describe : describe.skip;
+const describeWithDatabase = databaseUrl ? describe : describe.skip;
 
 describeWithDatabase("academic load PostgreSQL integration", () => {
+  if (!databaseUrl) return;
   const pool = new Pool({ connectionString: databaseUrl });
-  const migrationPool = new Pool({ connectionString: migrationDatabaseUrl });
+  const migrationPool = new Pool({ connectionString: databaseUrl });
   const runId = randomUUID().replaceAll("-", "");
   const env = {
     PG_POOL: pool,
@@ -273,11 +262,16 @@ describeWithDatabase("academic load PostgreSQL integration", () => {
 
   beforeAll(async () => {
     const [migrationIdentity, runtimeIdentity] = await Promise.all([
-      migrationPool.query<{ database: string }>("SELECT current_database() AS database"),
-      pool.query<{ database: string }>("SELECT current_database() AS database")
+      migrationPool.query<{ database: string; user: string }>(
+        "SELECT current_database() AS database, current_user AS user"
+      ),
+      pool.query<{ database: string; user: string }>("SELECT current_database() AS database, current_user AS user")
     ]);
-    if (migrationIdentity.rows[0]?.database !== runtimeIdentity.rows[0]?.database) {
-      throw new Error("Academic load migration and runtime roles must connect to the same isolated test database.");
+    if (
+      migrationIdentity.rows[0]?.database !== runtimeIdentity.rows[0]?.database ||
+      migrationIdentity.rows[0]?.user !== runtimeIdentity.rows[0]?.user
+    ) {
+      throw new Error("Academic load migration and runtime connections must use the same test database account.");
     }
     const schema = await migrationPool.query<{
       has_students: boolean;

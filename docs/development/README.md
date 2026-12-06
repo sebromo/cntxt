@@ -6,9 +6,9 @@
 - PostgreSQL for local API development.
 - Docker Compose v2 for container and isolated database workflows.
 
-Run `npm ci` from the repository root. Set `DATABASE_URL` to a dedicated
-runtime role and `MIGRATION_DATABASE_URL` to a separate schema-owner role for
-the same development database. Keep `.env` local and never use an institutional
+Run `npm ci` from the repository root. Set the single `DATABASE_URL` to a
+development database owned by the configured account. The same URL is used by
+the migration commands and API. Keep `.env` local and never use an institutional
 or production database for tests.
 
 Apply database changes explicitly before starting development servers:

@@ -113,13 +113,13 @@ export const applyMigrations = async (env: BackendEnv): Promise<number[]> =>
       }
       if (!state.cntxtSchemaExists && !state.databaseCreateAllowed) {
         throw new Error(
-          "CNTXT_MIGRATION_PERMISSION_REQUIRED: the migration role must be able to create schema cntxt in this database, typically by owning the database."
+          "CNTXT_MIGRATION_PERMISSION_REQUIRED: the database account must be able to create schema cntxt in this database, typically by owning the database."
         );
       }
       const cntxtSchema = state.schemas.find((schema) => schema.name === "cntxt");
       if (state.cntxtSchemaExists && (!cntxtSchema?.usageAllowed || !cntxtSchema.createAllowed)) {
         throw new Error(
-          "CNTXT_MIGRATION_PERMISSION_REQUIRED: the migration role needs USAGE and CREATE on schema cntxt."
+          "CNTXT_MIGRATION_PERMISSION_REQUIRED: the database account needs USAGE and CREATE on schema cntxt."
         );
       }
 

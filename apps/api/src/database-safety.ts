@@ -20,17 +20,6 @@ const databaseIdentity = (value: string): string => {
   return `${url.hostname.toLowerCase()}:${url.port || "5432"}/${decodeURIComponent(url.pathname.slice(1))}`;
 };
 
-export const assertSameDatabaseDifferentRoles = (migrationUrl: string, runtimeUrl: string): void => {
-  if (databaseIdentity(migrationUrl) !== databaseIdentity(runtimeUrl)) {
-    throw new Error("The test migration and runtime URLs must target the same isolated database.");
-  }
-  const migrationUser = decodeURIComponent(new URL(migrationUrl).username);
-  const runtimeUser = decodeURIComponent(new URL(runtimeUrl).username);
-  if (!migrationUser || !runtimeUser || migrationUser === runtimeUser) {
-    throw new Error("The test migration and runtime URLs must use different PostgreSQL roles.");
-  }
-};
-
 export const assertDedicatedDatabaseUrl = (
   value: string,
   purpose: DedicatedDatabasePurpose,

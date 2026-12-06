@@ -70,7 +70,7 @@ Use this matrix to select tests based on the actual change.
 | CSV staging, preview, or transactional application                 | Import integration tests using an isolated PostgreSQL database                                     |
 | CSV upload or administrator UI workflow                            | The documented disposable Docker CSV browser acceptance procedure and relevant automated E2E tests |
 | Docker, Nginx, Compose, environment variables, or startup behavior | Configuration validation and the relevant disposable container/browser smoke tests                 |
-| Migration-runner or database-role changes                          | Isolated PostgreSQL migration and runtime-role tests; verify container startup                     |
+| Migration-runner or database-account changes                       | Isolated PostgreSQL migration and same-account integration tests; verify container startup         |
 | Authentication UI or protected frontend navigation                 | Relevant browser workflow tests                                                                    |
 | Dependencies, Node.js version, lockfile, or build configuration    | Clean installation, affected builds, broader validation, and dependency/security checks            |
 | Broad architectural refactoring                                    | Targeted checks at each milestone, followed by full validation                                     |
@@ -164,7 +164,8 @@ Never use:
 - Real student or teacher personal information.
 - The normal application Compose database for destructive integration tests.
 
-Use dedicated database roles and separate runtime and migration credentials.
+Use one database account and one URL per isolated test database. Never reuse
+the application, staging, or production `DATABASE_URL` for destructive tests.
 
 When a test requires database initialization or cleanup, ensure it can affect only its explicitly designated test database.
 
@@ -172,7 +173,7 @@ The disposable Docker CSV workflow and other browser-test environments must rema
 
 ## 4. Disposable Docker CSV Test
 
-All protected CSV acceptance checks run against the graphical browser UI backed by the isolated Compose project `cntxt-csv-test`, configured by the local, ignored `.env.docker-test` file. Create it from `.env.example` with `cp .env.example .env.docker-test`, then set disposable test-only database passwords, a random `BETTER_AUTH_SECRET`, a 64-character hexadecimal `AUTH_SETTINGS_ENCRYPTION_KEY`, and an `AUTH_BOOTSTRAP_PASSWORD` for the synthetic test administrator. Never reuse production credentials or commit `.env.docker-test`.
+All protected CSV acceptance checks run against the graphical browser UI backed by the isolated Compose project `cntxt-csv-test`, configured by the local, ignored `.env.docker-test` file. Create it from `.env.example` with `cp .env.example .env.docker-test`, then set a disposable database password in both `POSTGRES_PASSWORD` and `DATABASE_URL`, a random `BETTER_AUTH_SECRET`, an `AUTH_BOOTSTRAP_PASSWORD` for the synthetic test administrator, and the test ports `PORT=13001` and `WEB_PORT=18081`. Never reuse production credentials or commit `.env.docker-test`.
 
 Its web URL is `http://localhost:18081`; its API health URL is `http://localhost:13001/health`.
 
@@ -190,7 +191,7 @@ Do not substitute a direct API call, another port, another Compose project, or a
    bash scripts/docker-test-stack.sh up
    ```
 
-   This checks for active API database work, closes the prior idle test stack without deleting its volume, rebuilds the latest workspace changes, force-recreates the same project, reconciles least-privilege database grants on the retained test database, runs the one-shot migration service before the API, and bootstraps the fixture admin if missing.
+   This checks for active API database work, closes the prior idle test stack without deleting its volume, rebuilds the latest workspace changes, force-recreates the same project, runs the one-shot migration service before the API, and bootstraps the fixture admin if missing.
 
 2. Confirm the web UI and API health are available, then use the integrated browser to sign in as `test-admin@example.test`. The password comes from `.env.docker-test`; never print it or ask the user to sign in.
 
@@ -206,7 +207,7 @@ Do not substitute a direct API call, another port, another Compose project, or a
 
 `down` removes only containers and networks; it preserves the `cntxt-csv-test` database and branding volumes. On the next `up`, any `parsing` imports left by the previous shutdown are marked failed as interrupted.
 
-PostgreSQL roles are initialized automatically, the one-shot migration service must complete before the API server starts, and the admin is bootstrapped automatically if absent. No manual database/admin setup is part of a test run.
+The `cntxt` database and its single owner account are initialized automatically on a fresh test volume. The one-shot migration service must complete before the API server starts, and the admin is bootstrapped automatically if absent. No manual database/admin setup is part of a test run.
 
 The stack script uses direct Docker access or authorized `sudo -n`; it never opens an interactive privilege prompt. The host must grant the agent Docker access once through rootless Docker, docker-group membership, or authorized non-interactive sudo.
 
@@ -260,20 +261,18 @@ Passing these tests does not establish that a deployed Node API, PostgreSQL sche
 
 ## 5. PostgreSQL Integration Testing
 
-The Node API uses PostgreSQL through `DATABASE_URL` with the restricted runtime role.
+The Node API and its migration commands use the same PostgreSQL `DATABASE_URL`.
 
-Migration setup uses `MIGRATION_DATABASE_URL` with the dedicated schema owner.
+The database account owns the isolated test database and can create and alter its CNTXT schema.
 
 CNTXT stores its data in the `cntxt` schema.
 
 The development database contains imported institutional data, including catalogs, groups, students, enrollments, and curricula. These records are not substitutes for isolated test fixtures.
 
-The opt-in academic-load integration suite uses:
-
-- `CNTXT_IMPORT_TEST_DATABASE_URL` for the runtime role.
-- `CNTXT_IMPORT_TEST_MIGRATION_DATABASE_URL` for a distinct migration role.
-
-Both must target the same dedicated PostgreSQL database with `test` in its name; the suite rejects URLs matching `DATABASE_URL` or `AUTH_TEST_DATABASE_URL`.
+The opt-in academic-load integration suite uses `CNTXT_IMPORT_TEST_DATABASE_URL`
+for both migration and runtime connections. It must target a dedicated
+PostgreSQL database with `test` in its name; the suite rejects URLs matching
+`DATABASE_URL` or `AUTH_TEST_DATABASE_URL`.
 
 It applies schema migrations only in that isolated database and uses synthetic, test-prefixed identifiers.
 
@@ -342,25 +341,22 @@ If the external provider is unavailable, report that limitation separately from 
 
 The Express/PostgreSQL integration test is opt-in.
 
-A DBA must create an isolated PostgreSQL database named with a `test` suffix (for example, `cntxt_test`), owned by the migrator role, and grant the runtime role the same DML/default privileges used in CNTXT.
+A test operator must create an isolated PostgreSQL database named with a `test` suffix (for example, `cntxt_test`) and ensure the test account owns it.
 
-Configure `AUTH_TEST_MIGRATION_DATABASE_URL` and `AUTH_TEST_DATABASE_URL` for the same test database using different roles; both must remain separate from `DATABASE_URL`.
+Configure only `AUTH_TEST_DATABASE_URL`; it must be separate from `DATABASE_URL`.
 
-Fixture setup applies the app and Better Auth schemas using the migrator URL, then API tests connect with the runtime URL:
+Fixture setup applies the application and Better Auth schemas, and API tests connect using that same URL:
 
 ```bash
-export AUTH_TEST_MIGRATION_DATABASE_URL=postgres://cntxt_migrator:MIGRATOR_HEX_PASSWORD@localhost:5432/cntxt_test
-export AUTH_TEST_DATABASE_URL=postgres://cntxt_app:APP_HEX_PASSWORD@localhost:5432/cntxt_test
+export AUTH_TEST_DATABASE_URL=postgresql://cntxt:test-only-password@localhost:5432/cntxt_test
 
 npm run db:setup-test -w @cntxt/api
 npm run test -w @cntxt/api
 ```
 
-Use separate strong passwords (hex is URL-safe).
+Use a test-only password and URL-encode reserved characters. The setup command does not create the database; it only migrates and seeds the explicitly named test database.
 
-The setup command does not create a database or require `CREATEDB`; the DBA provisions the test database and role grants.
-
-The integration test uses synthetic fixtures and covers Better Auth email sign-in with public sign-up disabled, session persistence/expiry/revocation, teacher-scoped groups/projects, and shared curriculum/integration-course reads through the runtime role.
+The integration test uses synthetic fixtures and covers Better Auth email sign-in with public sign-up disabled, session persistence/expiry/revocation, teacher-scoped groups/projects, and shared curriculum/integration-course reads through the same account used for migrations.
 
 The regular test command skips the database suite when `AUTH_TEST_DATABASE_URL` is unset.
 

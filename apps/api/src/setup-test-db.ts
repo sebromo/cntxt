@@ -1,6 +1,5 @@
 import { config as loadDotEnv } from "dotenv";
 import { resolve } from "node:path";
-import { assertSameDatabaseDifferentRoles } from "./database-safety";
 import { setupTestDatabase } from "./test-database";
 
 const currentDirectory = process.cwd();
@@ -17,12 +16,8 @@ if (purpose !== "test") {
   throw new Error("Choose the explicit database target: test.");
 }
 
-const databaseUrl = process.env.AUTH_TEST_MIGRATION_DATABASE_URL;
-const runtimeDatabaseUrl = process.env.AUTH_TEST_DATABASE_URL;
-if (!databaseUrl || !runtimeDatabaseUrl) {
-  throw new Error("AUTH_TEST_MIGRATION_DATABASE_URL and AUTH_TEST_DATABASE_URL are required.");
-}
-assertSameDatabaseDifferentRoles(databaseUrl, runtimeDatabaseUrl);
+const databaseUrl = process.env.AUTH_TEST_DATABASE_URL;
+if (!databaseUrl) throw new Error("AUTH_TEST_DATABASE_URL is required.");
 
 const allowedDomain = process.env.GOOGLE_ALLOWED_DOMAINS ?? process.env.GOOGLE_ALLOWED_DOMAIN ?? "example.test";
 const allowedOrigins = (process.env.ALLOWED_ORIGIN ?? "http://localhost:5173")
@@ -41,6 +36,5 @@ await setupTestDatabase({
   authSecret: process.env.BETTER_AUTH_SECRET ?? "cntxt-local-fixture-secret-at-least-32-characters",
   baseURL: process.env.BETTER_AUTH_URL ?? "http://localhost:3000",
   allowedOrigins,
-  applicationRole: decodeURIComponent(new URL(runtimeDatabaseUrl).username),
   otherDatabaseUrls: [process.env.DATABASE_URL]
 });

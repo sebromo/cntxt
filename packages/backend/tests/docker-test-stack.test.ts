@@ -2,9 +2,10 @@ import { spawnSync } from "node:child_process";
 import { readFile } from "node:fs/promises";
 import { describe, expect, it } from "vitest";
 
-const rolesSql = readFile(new URL("../../../docker/postgres/init/10-cntxt-roles.sql", import.meta.url), "utf8");
 const stackScript = readFile(new URL("../../../scripts/docker-test-stack.sh", import.meta.url), "utf8");
 const guardLibrary = new URL("../../../scripts/docker-test-stack-guards.sh", import.meta.url).pathname;
+const composeFile = readFile(new URL("../../../docker-compose.yml", import.meta.url), "utf8");
+const envExample = readFile(new URL("../../../.env.example", import.meta.url), "utf8");
 
 const importReason = (lockBusy: string, legacyActive: string) =>
   spawnSync(
@@ -13,38 +14,37 @@ const importReason = (lockBusy: string, legacyActive: string) =>
     { encoding: "utf8" }
   );
 
-describe("Docker test PostgreSQL permissions", () => {
-  it("grants CONNECT but denies TEMPORARY and CREATE to the app role", async () => {
-    const sql = await rolesSql;
+describe("Docker PostgreSQL configuration", () => {
+  it("initializes one UTF-8 cntxt database and does not publish its port", async () => {
+    const compose = await composeFile;
+    const env = await envExample;
+    const databaseService = compose.slice(compose.indexOf("  db:"), compose.indexOf("  migrate:"));
+    const databaseSettings = env.split("# Application")[0] ?? "";
+    const databaseSettingNames = databaseSettings.match(/^[A-Z_]+=/gm)?.map((line) => line.slice(0, -1)) ?? [];
 
-    expect(sql).toContain('GRANT CONNECT ON DATABASE :"cntxt_database" TO :"cntxt_migrator_user", :"cntxt_app_user";');
-    expect(sql).toContain('REVOKE CONNECT, TEMPORARY ON DATABASE :"cntxt_database" FROM PUBLIC;');
-    expect(sql).not.toMatch(/GRANT\s+TEMPORARY\b/i);
-    expect(sql).not.toMatch(/GRANT\s+CREATE\b[^;]*cntxt_app_user/i);
+    expect(databaseSettingNames).toEqual(["POSTGRES_DB", "POSTGRES_USER", "POSTGRES_PASSWORD", "DATABASE_URL"]);
+    expect(databaseSettings).toMatch(/^POSTGRES_DB=cntxt$/m);
+    expect(databaseSettings).toMatch(/^POSTGRES_USER=cntxt$/m);
+    expect(databaseSettings).toMatch(/^DATABASE_URL=postgresql:\/\/cntxt:.*@db:5432\/cntxt$/m);
+    expect(env).not.toMatch(/MIGRATION_DATABASE_URL|CNTXT_DB_NAME|CNTXT_MIGRATOR_|CNTXT_APP_/);
+    expect(databaseService).toContain("POSTGRES_INITDB_ARGS: --encoding=UTF8");
+    expect(databaseService).toContain("cntxt-postgres:/var/lib/postgresql/data");
+    expect(databaseService).not.toContain("ports:");
+    expect(compose).not.toMatch(/CNTXT_DB_NAME|CNTXT_MIGRATOR|CNTXT_APP_|MIGRATION_DATABASE_URL/);
   });
 
-  it("rejects TEMPORARY and CREATE privileges on the runtime role", async () => {
+  it("runs migrations through DATABASE_URL before starting the API", async () => {
+    const compose = await composeFile;
     const script = await stackScript;
 
-    expect(script).toContain(
-      "OR has_database_privilege(\\$\\$${CNTXT_APP_USER}\\$\\$, current_database(), \\$\\$TEMPORARY\\$\\$)"
-    );
-    expect(script).toContain(
-      "has_database_privilege(\\$\\$${CNTXT_APP_USER}\\$\\$, current_database(), \\$\\$CREATE\\$\\$)"
-    );
-    expect(script).not.toContain("CREATE TEMP TABLE cntxt_runtime_permission_probe");
-    expect(script).toContain(
-      "has_table_privilege(\\$\\$${CNTXT_APP_USER}\\$\\$, \\$\\$cntxt.periods\\$\\$, \\$\\$INSERT\\$\\$)"
-    );
+    expect(compose.match(/DATABASE_URL: \$\{DATABASE_URL:\?Set DATABASE_URL in \.env\}/g)).toHaveLength(3);
+    expect(compose).toContain("condition: service_completed_successfully");
+    expect(compose).toContain("node apps/api/dist/migrate.js && node apps/api/dist/migrate-auth.js");
+    expect(compose).toContain("condition: service_healthy");
+    expect(script).toContain('psql -U "$POSTGRES_USER" -d "$POSTGRES_DB"');
+    expect(script).toContain('if [[ "$runtime_user" != "cntxt" ]]');
     expect(script).toContain("VALUES (\\$\\$CNTXT-PERMISSION-PROBE-\\$\\$ || txid_current())");
     expect(script).toContain("WHERE period_id = \\$\\$CNTXT-PERMISSION-PROBE-\\$\\$ || txid_current();");
-  });
-
-  it("reconciles database grants on the preserved CSV-test volume before migrations", async () => {
-    const script = await stackScript;
-
-    expect(script).toContain("prepare_database_roles");
-    expect(script).toContain("/opt/cntxt/prepare-existing.sql");
   });
 
   it("requires the course-alias migration before accepting the test stack", async () => {

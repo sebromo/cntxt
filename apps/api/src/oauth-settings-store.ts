@@ -79,7 +79,7 @@ export class OAuthSettingsStore {
     private readonly pool: Pool,
     private readonly runtime: AuthRuntime,
     private readonly stableConfig: AuthConfig,
-    private readonly encryptionKey: string
+    private readonly legacyEncryptionKey?: string
   ) {}
 
   async initialize(): Promise<void> {
@@ -91,7 +91,11 @@ export class OAuthSettingsStore {
       if (existing) {
         const settings = publicView(existing);
         const secret = existing.google_client_secret_ciphertext
-          ? decryptOAuthSecret(existing.google_client_secret_ciphertext, this.encryptionKey)
+          ? decryptOAuthSecret(
+              existing.google_client_secret_ciphertext,
+              this.stableConfig.secret,
+              this.legacyEncryptionKey
+            )
           : undefined;
         next = this.runtime.prepare(configFor(settings, secret, this.stableConfig));
       } else {
@@ -126,7 +130,7 @@ export class OAuthSettingsStore {
             initial.allowedDomains,
             initial.passwordEnabled,
             initial.googleClientId,
-            secret ? encryptOAuthSecret(secret, this.encryptionKey) : null
+            secret ? encryptOAuthSecret(secret, this.stableConfig.secret) : null
           ]
         );
       }
@@ -187,7 +191,11 @@ export class OAuthSettingsStore {
       const existing = await readSettingsRow(client, true);
       if (!existing) throw new Error("La configuración OAuth todavía no se ha inicializado.");
       const previousSecret = existing.google_client_secret_ciphertext
-        ? decryptOAuthSecret(existing.google_client_secret_ciphertext, this.encryptionKey)
+        ? decryptOAuthSecret(
+            existing.google_client_secret_ciphertext,
+            this.stableConfig.secret,
+            this.legacyEncryptionKey
+          )
         : undefined;
       let googleClientId = settings.googleClientId;
       let googleClientSecret: string | undefined;
@@ -198,10 +206,10 @@ export class OAuthSettingsStore {
           if (!googleClientId)
             throw new OAuthSettingsValidationError("Indica un Client ID para guardar el secreto de Google.");
           googleClientSecret = suppliedSecret;
-          encryptedSecret = encryptOAuthSecret(suppliedSecret, this.encryptionKey);
+          encryptedSecret = encryptOAuthSecret(suppliedSecret, this.stableConfig.secret);
         } else if (googleClientId && googleClientId === existing.google_client_id && previousSecret) {
           googleClientSecret = previousSecret;
-          encryptedSecret = existing.google_client_secret_ciphertext;
+          encryptedSecret = encryptOAuthSecret(previousSecret, this.stableConfig.secret);
         } else if (googleClientId || existing.google_client_id) {
           throw new OAuthSettingsValidationError(
             "Ingresa el secreto de Google para configurar o cambiar el Client ID."

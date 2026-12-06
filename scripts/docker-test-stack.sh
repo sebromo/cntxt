@@ -32,14 +32,14 @@ check_no_active_import() {
   fi
 
   loads_table="$("${compose[@]}" exec -T db sh -ec '
-    psql -U "$POSTGRES_USER" -d "$CNTXT_DB_NAME" -tA -c "SELECT to_regclass(\$\$cntxt.academic_loads\$\$) IS NOT NULL"
+    psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -tA -c "SELECT to_regclass(\$\$cntxt.academic_loads\$\$) IS NOT NULL"
   ' | tr -d '[:space:]')"
   if [[ "$loads_table" != "t" ]]; then
     return
   fi
 
   load_state="$("${compose[@]}" exec -T db sh -ec '
-    psql -U "$POSTGRES_USER" -d "$CNTXT_DB_NAME" -tA -F "|" -c "WITH lock_probe AS (
+    psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -tA -F "|" -c "WITH lock_probe AS (
       SELECT pg_try_advisory_lock(hashtext(\$\$cntxt-academic-import-operation\$\$)) AS acquired
     ), parsing AS (
       SELECT count(*) AS total,
@@ -98,7 +98,7 @@ quiesce_stack() {
 
 mark_interrupted_imports() {
   "${compose[@]}" exec -T db sh -ec '
-    psql -U "$POSTGRES_USER" -d "$CNTXT_DB_NAME" -v ON_ERROR_STOP=1 -c "WITH interrupted AS (
+    psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -v ON_ERROR_STOP=1 -c "WITH interrupted AS (
       UPDATE cntxt.academic_loads
       SET status = \$\$failed\$\$,
         rejected_rows = greatest(rejected_rows, 1),
@@ -118,7 +118,7 @@ mark_interrupted_imports() {
 ensure_test_admin() {
   local has_admin
   has_admin="$("${compose[@]}" exec -T db sh -ec '
-    psql -U "$POSTGRES_USER" -d "$CNTXT_DB_NAME" -tA -c "SELECT EXISTS (SELECT 1 FROM cntxt.admin_users)"
+    psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -tA -c "SELECT EXISTS (SELECT 1 FROM cntxt.admin_users)"
   ' | tr -d '[:space:]')"
   if [[ "$has_admin" != "t" ]]; then
     "${compose[@]}" --profile admin-bootstrap run --no-deps --rm admin-bootstrap \
@@ -128,32 +128,19 @@ ensure_test_admin() {
 
 verify_database_initialization() {
   "${compose[@]}" exec -T db sh -ec '
-    case "$CNTXT_APP_USER:$CNTXT_MIGRATOR_USER" in
-      (*[!a-zA-Z0-9_:]*) echo "Database role names must contain only letters, digits, and underscores." >&2; exit 1 ;;
-    esac
-
-    psql -U "$POSTGRES_USER" -d "$CNTXT_DB_NAME" -v ON_ERROR_STOP=1 -c "
+    psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -v ON_ERROR_STOP=1 -c "
       DO \$verify\$
       BEGIN
-        IF (SELECT count(*) FROM pg_roles WHERE rolname IN (\$\$${CNTXT_APP_USER}\$\$, \$\$${CNTXT_MIGRATOR_USER}\$\$)
-            AND rolcanlogin AND NOT rolsuper AND NOT rolcreatedb AND NOT rolcreaterole
-            AND NOT rolreplication AND NOT rolbypassrls AND NOT rolinherit) <> 2
-          OR EXISTS (
-            SELECT 1 FROM pg_auth_members membership
-            JOIN pg_roles member_role ON member_role.oid = membership.member
-            WHERE member_role.rolname IN (\$\$${CNTXT_APP_USER}\$\$, \$\$${CNTXT_MIGRATOR_USER}\$\$)
-          ) THEN
-          RAISE EXCEPTION \$\$CNTXT application/migrator roles are missing or overprivileged\$\$;
+        IF current_database() <> \$\$cntxt\$\$ OR current_user <> \$\$cntxt\$\$ THEN
+          RAISE EXCEPTION \$\$CNTXT database or database account is not cntxt\$\$;
         END IF;
-        IF NOT has_database_privilege(\$\$${CNTXT_APP_USER}\$\$, current_database(), \$\$CONNECT\$\$)
-          OR has_database_privilege(\$\$${CNTXT_APP_USER}\$\$, current_database(), \$\$TEMPORARY\$\$)
-          OR has_database_privilege(\$\$${CNTXT_APP_USER}\$\$, current_database(), \$\$CREATE\$\$) THEN
-          RAISE EXCEPTION \$\$CNTXT application database privileges are incorrect\$\$;
+        IF current_setting(\$\$server_encoding\$\$) <> \$\$UTF8\$\$ THEN
+          RAISE EXCEPTION \$\$CNTXT database encoding is not UTF8\$\$;
         END IF;
-        IF pg_get_userbyid((SELECT datdba FROM pg_database WHERE datname = current_database())) <> \$\$${CNTXT_MIGRATOR_USER}\$\$
-          OR NOT has_schema_privilege(\$\$${CNTXT_APP_USER}\$\$, \$\$cntxt\$\$, \$\$USAGE\$\$)
-          OR has_schema_privilege(\$\$${CNTXT_APP_USER}\$\$, \$\$cntxt\$\$, \$\$CREATE\$\$) THEN
-          RAISE EXCEPTION \$\$CNTXT schema/database ownership or privileges are incorrect\$\$;
+        IF pg_get_userbyid((SELECT datdba FROM pg_database WHERE datname = current_database())) <> current_user
+          OR pg_get_userbyid((SELECT nspowner FROM pg_namespace WHERE nspname = \$\$cntxt\$\$)) <> current_user
+          OR NOT has_schema_privilege(current_user, \$\$cntxt\$\$, \$\$CREATE\$\$) THEN
+          RAISE EXCEPTION \$\$CNTXT database account does not own its database and schema\$\$;
         END IF;
         IF (SELECT count(*) FROM cntxt.schema_migrations) <> 15
           OR (SELECT max(version) FROM cntxt.schema_migrations) <> 15 THEN
@@ -178,22 +165,22 @@ verify_database_initialization() {
           OR to_regclass(\$\$cntxt.team_evaluations\$\$) IS NULL THEN
           RAISE EXCEPTION \$\$CNTXT roles and team evaluation schema is missing\$\$;
         END IF;
-        IF NOT has_table_privilege(\$\$${CNTXT_APP_USER}\$\$, \$\$cntxt.periods\$\$, \$\$SELECT\$\$)
-          OR NOT has_table_privilege(\$\$${CNTXT_APP_USER}\$\$, \$\$cntxt.periods\$\$, \$\$INSERT\$\$)
-          OR NOT has_table_privilege(\$\$${CNTXT_APP_USER}\$\$, \$\$cntxt.periods\$\$, \$\$UPDATE\$\$)
-          OR NOT has_table_privilege(\$\$${CNTXT_APP_USER}\$\$, \$\$cntxt.periods\$\$, \$\$DELETE\$\$) THEN
-          RAISE EXCEPTION \$\$CNTXT runtime table DML privileges are incomplete\$\$;
+        IF NOT has_table_privilege(current_user, \$\$cntxt.periods\$\$, \$\$SELECT\$\$)
+          OR NOT has_table_privilege(current_user, \$\$cntxt.periods\$\$, \$\$INSERT\$\$)
+          OR NOT has_table_privilege(current_user, \$\$cntxt.periods\$\$, \$\$UPDATE\$\$)
+          OR NOT has_table_privilege(current_user, \$\$cntxt.periods\$\$, \$\$DELETE\$\$) THEN
+          RAISE EXCEPTION \$\$CNTXT database account lacks table access\$\$;
         END IF;
       END
       \$verify\$;"
 
-    runtime_user="$(PGPASSWORD="$CNTXT_APP_PASSWORD" psql -h 127.0.0.1 -U "$CNTXT_APP_USER" -d "$CNTXT_DB_NAME" -v ON_ERROR_STOP=1 -tA -c "SELECT current_user")"
-    if [[ "$runtime_user" != "$CNTXT_APP_USER" ]]; then
-      echo "Runtime smoke test connected as an unexpected database role." >&2
+    runtime_user="$(PGPASSWORD="$POSTGRES_PASSWORD" psql -h 127.0.0.1 -U "$POSTGRES_USER" -d "$POSTGRES_DB" -v ON_ERROR_STOP=1 -tA -c "SELECT current_user")"
+    if [[ "$runtime_user" != "cntxt" ]]; then
+      echo "Database smoke test did not connect as cntxt." >&2
       exit 1
     fi
 
-    PGPASSWORD="$CNTXT_APP_PASSWORD" psql -h 127.0.0.1 -U "$CNTXT_APP_USER" -d "$CNTXT_DB_NAME" -v ON_ERROR_STOP=1 -c "
+    PGPASSWORD="$POSTGRES_PASSWORD" psql -h 127.0.0.1 -U "$POSTGRES_USER" -d "$POSTGRES_DB" -v ON_ERROR_STOP=1 -c "
       BEGIN;
       WITH probe AS (
         INSERT INTO cntxt.periods (period_id)
@@ -212,17 +199,10 @@ verify_database_initialization() {
   '
 }
 
-prepare_database_roles() {
-  "${compose[@]}" exec -T db sh -ec '
-    psql -U "$POSTGRES_USER" -d "$CNTXT_DB_NAME" -v ON_ERROR_STOP=1 -f /opt/cntxt/prepare-existing.sql >/dev/null
-  '
-}
-
 start_stack() {
   "${compose[@]}" config --quiet
   "${compose[@]}" build
   "${compose[@]}" up --detach --force-recreate --wait db
-  prepare_database_roles
   "${compose[@]}" up --detach --force-recreate --wait api
   verify_database_initialization
   mark_interrupted_imports

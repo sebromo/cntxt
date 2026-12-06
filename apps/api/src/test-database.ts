@@ -3,7 +3,6 @@ import { Pool } from "pg";
 import type { BackendEnv } from "@cntxt/backend";
 import { createAuth } from "./auth";
 import { assertDedicatedDatabaseUrl, type DedicatedDatabasePurpose } from "./database-safety";
-import { revokeMigrationLedgerAccess } from "./database-permissions";
 import { applyMigrations } from "@cntxt/backend";
 
 export const fixturePassword = "cntxt-local-2026";
@@ -41,7 +40,6 @@ export interface SetupTestDatabaseOptions {
   authSecret: string;
   baseURL: string;
   allowedOrigins: string[];
-  applicationRole: string;
   otherDatabaseUrls?: Array<string | undefined>;
 }
 
@@ -69,7 +67,6 @@ export const setupTestDatabase = async (options: SetupTestDatabaseOptions): Prom
     });
     const authMigrations = await getMigrations(auth.options);
     await authMigrations.runMigrations();
-    await revokeMigrationLedgerAccess(pool, options.applicationRole);
     await seedAcademicFixtures(pool, options.periodId, options.operationalPeriodId);
     await seedFixtureAccounts(pool, auth, options);
   } finally {

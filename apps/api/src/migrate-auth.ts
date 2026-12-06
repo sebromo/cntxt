@@ -2,12 +2,9 @@ import "dotenv/config";
 import { getMigrations } from "better-auth/db/migration";
 import { Pool } from "pg";
 import { createAuth } from "./auth";
-import { revokeMigrationLedgerAccess } from "./database-permissions";
 
-const connectionString = process.env.MIGRATION_DATABASE_URL;
-if (!connectionString) throw new Error("MIGRATION_DATABASE_URL is required to migrate Better Auth.");
-const applicationRole = process.env.CNTXT_APP_USER;
-if (!applicationRole) throw new Error("CNTXT_APP_USER is required to restrict migration-ledger access.");
+const connectionString = process.env.DATABASE_URL;
+if (!connectionString) throw new Error("DATABASE_URL is required to migrate Better Auth.");
 
 const pool = new Pool({ connectionString, application_name: "cntxt-auth-migrations" });
 const baseURL = process.env.BETTER_AUTH_URL ?? "http://localhost:3000";
@@ -25,7 +22,6 @@ try {
   await lockClient.query("SELECT pg_advisory_lock(hashtext('cntxt-schema-migrations'))");
   const migrations = await getMigrations(auth.options);
   await migrations.runMigrations();
-  await revokeMigrationLedgerAccess(pool, applicationRole);
   console.info(
     JSON.stringify({
       created: migrations.toBeCreated.map((item) => item.table),

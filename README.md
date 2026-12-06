@@ -11,12 +11,12 @@ CNTXT is built as a TypeScript monorepo:
 
 - **Web:** React, TypeScript, and Vite.
 - **API:** Node.js 26 LTS and Express with TypeScript, backed by `packages/backend`.
-- **Database:** PostgreSQL with distinct runtime and migration roles. A one-shot Compose migration service receives `MIGRATION_DATABASE_URL`; the long-running API receives only `DATABASE_URL`.
+- **Database:** One PostgreSQL database (`cntxt`) and account (`cntxt`); the API and one-shot migration service use the same `DATABASE_URL`.
 - **Authentication:** Better Auth supports institutional email/password, Google OAuth, or both on one account.
 - **Institutional data:** PostgreSQL is the operational source. Administrators stage and confirm institutional CSV imports.
 - **Shared package:** Common contracts and validation rules.
 
-The migrator owns PostgreSQL schema changes; the API runtime role has DML-only access. PostgreSQL stores application data in the `cntxt` schema.
+The single `cntxt` account owns the database and application schema so deployment migrations can apply versioned changes. PostgreSQL stores application data in the `cntxt` schema.
 
 ## Repository structure
 
@@ -41,7 +41,7 @@ cd CNTXT
 cp .env.example .env
 ```
 
-In `.env`, set independent strong values for `POSTGRES_PASSWORD`, `CNTXT_MIGRATOR_PASSWORD`, `CNTXT_APP_PASSWORD`, `BETTER_AUTH_SECRET`, and `AUTH_SETTINGS_ENCRYPTION_KEY`. `openssl rand -hex 32` can generate each value. Keep `.env` private and do not reuse one password or key for multiple purposes. Set `GOOGLE_ALLOWED_DOMAINS` to the initial administrator's email domain(s); these are used only to seed a new installation. The defaults use password authentication and the local web origin `http://localhost:8080`.
+In `.env`, set a strong `POSTGRES_PASSWORD`, the same URL-encoded password in `DATABASE_URL`, and a random `BETTER_AUTH_SECRET` (for example, generate each with `openssl rand -hex 32`). Set `COMPOSE_PUBLIC_ORIGIN` and `GOOGLE_ALLOWED_DOMAINS` for the installation. Keep `.env` private. The defaults use password authentication and the local web origin `http://localhost:8080`.
 
 Build and start the application:
 
@@ -52,7 +52,7 @@ docker compose logs --tail=50 db api
 curl --fail http://localhost:3000/health
 ```
 
-Open <http://localhost:8080>. The one-shot `migrate` service applies application and Better Auth schema migrations before the API starts; a failed migration prevents API startup. Only the migration service receives `MIGRATION_DATABASE_URL`; the long-running API receives the restricted runtime `DATABASE_URL`. The PostgreSQL volume persists across restarts and normal upgrades; `docker compose down` does not remove it. Do not use `docker compose down -v` unless you intend to delete the local database.
+Open <http://localhost:8080>. PostgreSQL initializes database `cntxt` owned by account `cntxt`, using UTF-8. The one-shot `migrate` service applies application and Better Auth schema migrations from version-controlled files before the API starts; both migration stages and the API use `DATABASE_URL`. A failed migration prevents API startup. The named `cntxt-postgres` volume persists across restarts and upgrades; `docker compose down` does not remove it. Never use `docker compose down -v` unless you intend to delete the local database.
 
 This starts an empty database schema; it does not load institutional records or create an administrator. Academic use requires approved CNTXT data, an active teacher identity, and an explicitly authorized administrator. Coordinate initial data and account provisioning with the CNTXT database operator before treating a fresh installation as ready for users.
 
@@ -60,7 +60,7 @@ The Compose ports bind to the local machine. For remote access, point the Cloudf
 
 ### Development from Source
 
-Use Node.js 26/npm 10 and a reachable PostgreSQL database. The runtime and migration URLs must use different database roles and point to the same database. Then:
+Use Node.js 26/npm 10 and a reachable PostgreSQL database. Both application migrations and the API use the same `DATABASE_URL`. Then:
 
 ```bash
 git clone <repository-url> CNTXT
@@ -70,7 +70,7 @@ cp apps/web/.env.example apps/web/.env
 npm ci
 ```
 
-Set `DATABASE_URL` and `MIGRATION_DATABASE_URL` in `.env`, keep `AUTH_MODE=password` for the initial setup, and set `GOOGLE_ALLOWED_DOMAINS` for the first administrator. The web app discovers enabled login methods from the API at runtime; `VITE_AUTH_MODE` is no longer used. For source development, apply the schemas explicitly and run both development servers:
+For source development, set `DATABASE_URL` to a reachable PostgreSQL database. The example uses Docker's `db` hostname; when running Node directly on the host, change it to `localhost` (or the address of the database). Keep `AUTH_MODE=password` for the initial setup and set `GOOGLE_ALLOWED_DOMAINS` for the first administrator. The web app discovers enabled login methods from the API at runtime; `VITE_AUTH_MODE` is no longer used. Apply the schemas explicitly using the same URL, then run both development servers:
 
 ```bash
 npm run db:migrate -w @cntxt/api
@@ -82,7 +82,7 @@ Open <http://localhost:5173>. Vite proxies API and authentication requests to Ex
 
 ## Configure Google OAuth
 
-The first API startup creates the installation auth settings row from `BETTER_AUTH_URL`, `ALLOWED_ORIGIN`, and `GOOGLE_ALLOWED_DOMAINS`. After that, the database settings are authoritative; changing OAuth credentials or domains in the admin panel does not require an API restart or frontend rebuild. The Google Client Secret is encrypted with `AUTH_SETTINGS_ENCRYPTION_KEY` and is never returned to the browser.
+The first API startup creates the installation auth settings row from `BETTER_AUTH_URL`, `ALLOWED_ORIGIN`, and `GOOGLE_ALLOWED_DOMAINS`. After that, the database settings are authoritative; changing OAuth credentials or domains in the admin panel does not require an API restart or frontend rebuild. The Google Client Secret is encrypted using an AES-256-GCM key derived from `BETTER_AUTH_SECRET` with HKDF-SHA-256 and a CNTXT-specific context; it is never returned to the browser.
 
 For an empty installation, set `AUTH_BOOTSTRAP_PASSWORD` to a strong temporary password in the private `.env`, then create the first administrator using an email in one of the initial `GOOGLE_ALLOWED_DOMAINS`:
 
@@ -96,7 +96,7 @@ Create a Google Cloud OAuth client of type **Web application**. Add the browser 
 
 In the panel, enter the canonical API URL, exact frontend origins, one or more exact email domains, the Google Client ID, and Client Secret. The secret field is write-only; leaving it blank preserves the stored secret, and the remove action clears Google configuration. Save to activate the settings for new requests. A Google login already in progress may need to be restarted after credentials change. Google `hd` is only a provider hint; CNTXT independently requires a verified email and exact domain match.
 
-Keep `BETTER_AUTH_SECRET` and `AUTH_SETTINGS_ENCRYPTION_KEY` server-side. Generate the encryption key with `openssl rand -hex 32`, back it up securely, and preserve it across restarts; losing it makes the stored Google secret unreadable. Never put any of these secrets in `apps/web/.env`, a `VITE_*` variable, or a frontend build argument. Never share the Google Client Secret in an issue or chat.
+Keep `BETTER_AUTH_SECRET` server-side, stable, and backed up; losing it prevents Better Auth from validating sessions and decrypting stored Google credentials. Existing installations with legacy encrypted Google credentials can temporarily set `LEGACY_AUTH_SETTINGS_ENCRYPTION_KEY` to their previous 32-byte hex key; saving the OAuth settings again re-encrypts the credential with the derived key. Never put secrets in `apps/web/.env`, a `VITE_*` variable, or a frontend build argument. Never share the Google Client Secret in an issue or chat.
 
 Academic administrators use the admin workspace to upload CSVs, inspect grouped validation issues, reconciliation counts, warnings, and local-correction differences, then explicitly apply the accepted rows. Student and teacher identity is their identification number; the first valid occurrence supplies their personal fields, while later occurrences still contribute course, group, and enrollment data. Courses are keyed by `CodigoInterno`; synonyms are retained independently by program and department. A group is keyed by internal course code plus group number. If multiple valid teacher IDs are reported for that group, it remains unassigned and its enrollments are retained. Each enrollment belongs to its own period, so a file may contain multiple periods and a missing period rejects only that row. CSV staging excludes personal email, phone, cellphone, and residential address. Importing does not cancel enrollments absent from the file or deactivate omitted groups. Explicit `cancelada` records deactivate only their matching enrollment, and local overrides remain effective while incoming source differences are reported. Staged data does not modify academic records until confirmation; rows with errors are excluded while accepted rows can still be applied. To bootstrap or revoke the admin allowlist, use verified Better Auth user IDs with the runtime `DATABASE_URL`:
 

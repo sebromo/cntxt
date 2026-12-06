@@ -73,44 +73,33 @@ describe.skipIf(!databaseUrl)("Better Auth Express sessions", () => {
     baseUrl = `http://127.0.0.1:${address.port}`;
   });
 
-  it("uses a DML-only database role without access to the migration ledger", async () => {
+  it("uses the same database owner account for application and migration access", async () => {
     const result = await pool.query<{
-      is_superuser: boolean;
-      can_create_database: boolean;
-      can_create_roles: boolean;
+      owns_database: boolean;
+      owns_schema: boolean;
       can_connect: boolean;
-      can_create_in_database: boolean;
-      can_create_temporary_objects: boolean;
       can_create_schema: boolean;
       can_read_projects: boolean;
       can_read_migration_ledger: boolean;
     }>(`
       SELECT
-        role.rolsuper AS is_superuser,
-        role.rolcreatedb AS can_create_database,
-        role.rolcreaterole AS can_create_roles,
+        pg_get_userbyid(database.datdba) = current_user AS owns_database,
+        pg_get_userbyid(schema.nspowner) = current_user AS owns_schema,
         has_database_privilege(current_user, current_database(), 'CONNECT') AS can_connect,
-        has_database_privilege(current_user, current_database(), 'CREATE') AS can_create_in_database,
-        has_database_privilege(current_user, current_database(), 'TEMPORARY') AS can_create_temporary_objects,
         has_schema_privilege(current_user, 'cntxt', 'CREATE') AS can_create_schema,
         has_table_privilege(current_user, 'cntxt.project_drafts', 'SELECT') AS can_read_projects,
         has_table_privilege(current_user, 'cntxt.schema_migrations', 'SELECT') AS can_read_migration_ledger
-      FROM pg_roles AS role
-      WHERE role.rolname = current_user
+      FROM pg_database AS db_info
+      CROSS JOIN pg_namespace AS namespace_info
+      WHERE db_info.datname = current_database() AND namespace_info.nspname = 'cntxt'
     `);
     expect(result.rows[0]).toMatchObject({
-      is_superuser: false,
-      can_create_database: false,
-      can_create_roles: false,
+      owns_database: true,
+      owns_schema: true,
       can_connect: true,
-      can_create_in_database: false,
-      can_create_temporary_objects: false,
-      can_create_schema: false,
+      can_create_schema: true,
       can_read_projects: true,
-      can_read_migration_ledger: false
-    });
-    await expect(pool.query("CREATE TABLE cntxt.runtime_ddl_probe (id integer)")).rejects.toMatchObject({
-      code: "42501"
+      can_read_migration_ledger: true
     });
   });
 

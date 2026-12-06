@@ -1,14 +1,32 @@
 import { describe, expect, it } from "vitest";
+import { createCipheriv, randomBytes } from "node:crypto";
 import { decryptOAuthSecret, encryptOAuthSecret, normalizeOAuthSettings } from "../src/oauth-settings";
 
-const key = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+const authSecret = "cntxt-test-auth-secret-with-more-than-32-characters";
+const legacyKey = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
 
 describe("OAuth settings security", () => {
-  it("encrypts Google secrets with authenticated encryption and rejects a wrong key", () => {
-    const encrypted = encryptOAuthSecret("google-client-secret", key);
+  it("encrypts Google secrets with an HKDF-derived authenticated key", () => {
+    const encrypted = encryptOAuthSecret("google-client-secret", authSecret);
+    expect(encrypted.startsWith("v2.")).toBe(true);
     expect(encrypted).not.toContain("google-client-secret");
-    expect(decryptOAuthSecret(encrypted, key)).toBe("google-client-secret");
-    expect(() => decryptOAuthSecret(encrypted, `${key.slice(0, -1)}0`)).toThrow();
+    expect(decryptOAuthSecret(encrypted, authSecret)).toBe("google-client-secret");
+    expect(() => decryptOAuthSecret(encrypted, `${authSecret}-wrong`)).toThrow();
+  });
+
+  it("reads legacy ciphertext only when the optional legacy key is provided", () => {
+    const iv = randomBytes(12);
+    const cipher = createCipheriv("aes-256-gcm", Buffer.from(legacyKey, "hex"), iv);
+    const ciphertext = Buffer.concat([cipher.update("old-google-secret", "utf8"), cipher.final()]);
+    const encoded = [
+      "v1",
+      iv.toString("base64url"),
+      cipher.getAuthTag().toString("base64url"),
+      ciphertext.toString("base64url")
+    ].join(".");
+
+    expect(decryptOAuthSecret(encoded, authSecret, legacyKey)).toBe("old-google-secret");
+    expect(() => decryptOAuthSecret(encoded, authSecret)).toThrow(/LEGACY_AUTH_SETTINGS_ENCRYPTION_KEY/);
   });
 
   it("normalizes a domain list and requires secure exact origins", () => {

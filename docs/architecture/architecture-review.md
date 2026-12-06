@@ -97,10 +97,10 @@ enforced.
 - Added one-shot `migrate` services to both Compose modes. Application and
   Better Auth migrations complete before the API starts; failure blocks API
   startup.
-- Removed `MIGRATION_DATABASE_URL` from the API runtime environment.
+- Configured the API and one-shot migration task to use a single
+  `DATABASE_URL`; the `cntxt` account owns the database and application schema.
 - Changed first-admin and admin-allowlist provisioning commands to use the
-  restricted runtime database URL; their operations require DML, not schema
-  ownership.
+  same database URL as the API.
 - Moved the API and frontend build/runtime to Node 26 and configured the API
   image to run as the built-in non-root `node` user.
 - Switched the frontend runtime to the unprivileged Nginx image and its
@@ -110,11 +110,12 @@ enforced.
 - Added root ESLint and Prettier checks, a Node 26 GitHub Actions workflow,
   isolated PostgreSQL integration jobs, dependency auditing, Docker image
   builds, and Trivy scans for high and critical vulnerabilities.
-- Tightened runtime database grants so the application role has no database
-  object-creation or temporary-table privileges. Added and exercised a
-  read-only restore verifier against a separate synthetic PostgreSQL database.
-- Corrected the academic-import integration guard to require distinct
-  migration/runtime roles on the same isolated test database.
+- Kept a dedicated one-shot migration task and application advisory locks
+  while simplifying application and test database access to one account per
+  database. Retained a read-only restore verifier for isolated PostgreSQL
+  databases.
+- Updated the academic-import integration guard to use the same test account
+  for migrations and runtime operations.
 - Hardened the final API and web runtime images by upgrading base-image
   packages and removing npm/npx from the API runtime. Local high/critical
   Trivy scans passed, and a post-hardening Compose smoke test verified

@@ -7,6 +7,7 @@ vi.mock("../src/auth", () => ({
 
 import { AuthRuntime } from "../src/auth-runtime";
 import { OAuthSettingsStore } from "../src/oauth-settings-store";
+import { decryptOAuthSecret } from "../src/oauth-settings";
 import type { AuthConfig } from "../src/auth";
 
 interface StoredRow {
@@ -21,7 +22,6 @@ interface StoredRow {
   updated_at: Date;
 }
 
-const encryptionKey = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
 const baseConfig: AuthConfig = {
   mode: "password",
   baseURL: "http://localhost:3000",
@@ -87,7 +87,7 @@ describe("OAuthSettingsStore", () => {
     const fake = createFakePool();
     pools.push(fake.pool);
     const runtime = new AuthRuntime(fake.pool, baseConfig);
-    const store = new OAuthSettingsStore(fake.pool, runtime, baseConfig, encryptionKey);
+    const store = new OAuthSettingsStore(fake.pool, runtime, baseConfig);
     await store.initialize();
 
     const saved = await store.update(
@@ -121,7 +121,7 @@ describe("OAuthSettingsStore", () => {
     const fake = createFakePool();
     pools.push(fake.pool);
     const runtime = new AuthRuntime(fake.pool, baseConfig);
-    const store = new OAuthSettingsStore(fake.pool, runtime, baseConfig, encryptionKey);
+    const store = new OAuthSettingsStore(fake.pool, runtime, baseConfig);
     await store.initialize();
     await store.update(
       {
@@ -160,7 +160,11 @@ describe("OAuthSettingsStore", () => {
       )
     ).rejects.toThrow();
 
-    expect(fake.getRow()?.google_client_secret_ciphertext).toBe(encrypted);
+    const migratedCiphertext = fake.getRow()?.google_client_secret_ciphertext;
+    expect(migratedCiphertext).not.toBe(encrypted);
+    expect(migratedCiphertext ? decryptOAuthSecret(migratedCiphertext, baseConfig.secret) : null).toBe(
+      "google-client-secret"
+    );
     expect(runtime.snapshot()).toBe(active);
   });
 });
