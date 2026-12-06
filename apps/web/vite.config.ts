@@ -11,5 +11,5 @@ export default defineConfig({
       "/__ops": "http://localhost:3000"
     }
   },
-  build: { sourcemap: true }
+  build: { sourcemap: process.env.NODE_ENV === "development" }
 });

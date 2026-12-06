@@ -30,7 +30,8 @@ The single `cntxt` account owns the database and application schema so deploymen
 ### Requirements
 
 - Git.
-- Docker Engine with Docker Compose v2 for the all-in-one setup.
+- Docker Engine, Docker Compose v2, and the Docker Buildx/BuildKit plugin for
+  the all-in-one setup.
 - Node.js 26 LTS and npm 10+ for development from source.
 
 Clone the repository you have access to, then start the local stack:

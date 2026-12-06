@@ -1,5 +1,7 @@
 import {
   createContext,
+  lazy,
+  Suspense,
   useContext,
   useEffect,
   useId,
@@ -25,10 +27,18 @@ import type {
 import { api, ApiClientError, type AuthOptions, type SiteAccess, type SitePermission } from "./api";
 import { authClient } from "./auth";
 import { FORM_HELP } from "./formHelp";
-import { AdminPanel } from "./AdminPanel";
-import { ServerAdminPanel } from "./ServerAdminPanel";
-import { GuestWorkspace, ResultsWorkspace, StudentWorkspace, TeacherEvaluationWorkspace } from "./PortalViews";
 import { getMainNavigation, type PortalView } from "./navigation";
+
+const AdminPanel = lazy(() => import("./AdminPanel").then((module) => ({ default: module.AdminPanel })));
+const ServerAdminPanel = lazy(() =>
+  import("./ServerAdminPanel").then((module) => ({ default: module.ServerAdminPanel }))
+);
+const GuestWorkspace = lazy(() => import("./PortalViews").then((module) => ({ default: module.GuestWorkspace })));
+const ResultsWorkspace = lazy(() => import("./PortalViews").then((module) => ({ default: module.ResultsWorkspace })));
+const StudentWorkspace = lazy(() => import("./PortalViews").then((module) => ({ default: module.StudentWorkspace })));
+const TeacherEvaluationWorkspace = lazy(() =>
+  import("./PortalViews").then((module) => ({ default: module.TeacherEvaluationWorkspace }))
+);
 
 const blankTeam = (number: number): ProyectoEquipo => ({
   numeroProyecto: number,
@@ -89,6 +99,7 @@ export function App() {
     }
     let active = true;
     const refresh = () => {
+      if (!active || document.visibilityState !== "visible") return;
       void api
         .maintenanceStatus()
         .then((status) => {
@@ -100,11 +111,16 @@ export function App() {
           }
         });
     };
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === "visible") refresh();
+    };
     refresh();
     const timer = window.setInterval(refresh, 15_000);
+    document.addEventListener("visibilitychange", handleVisibilityChange);
     return () => {
       active = false;
       window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", handleVisibilityChange);
     };
   }, [authenticated]);
 
@@ -313,10 +329,30 @@ export function App() {
         </div>
       </header>
       {adminView && (
-        <AdminPanel isSiteAdmin={siteAccess.isAdmin} permissions={permissions} onClose={() => setActiveView("home")} />
+        <Suspense
+          fallback={
+            <div className="loading" role="status">
+              Cargando administración...
+            </div>
+          }
+        >
+          <AdminPanel
+            isSiteAdmin={siteAccess.isAdmin}
+            permissions={permissions}
+            onClose={() => setActiveView("home")}
+          />
+        </Suspense>
       )}
       {activeView === "server-admin" && siteAccess.isAdmin && (
-        <ServerAdminPanel onClose={() => setActiveView("home")} />
+        <Suspense
+          fallback={
+            <div className="loading" role="status">
+              Cargando configuración del servidor...
+            </div>
+          }
+        >
+          <ServerAdminPanel onClose={() => setActiveView("home")} />
+        </Suspense>
       )}
       {activeView === "register" &&
         (context && catalogs ? (
@@ -390,18 +426,54 @@ export function App() {
         ))}
       {activeView === "evaluate" &&
         (context ? (
-          <TeacherEvaluationWorkspace groups={context.grupos} />
+          <Suspense
+            fallback={
+              <div className="loading" role="status">
+                Cargando espacio de evaluación...
+              </div>
+            }
+          >
+            <TeacherEvaluationWorkspace groups={context.grupos} />
+          </Suspense>
         ) : (
           <Loading text="Cargando grupos..." error={error} onLogout={logout} />
         ))}
       {activeView === "student-work" && (
-        <StudentWorkspace
-          canChoose={permissions.includes("team.choose")}
-          canSubmit={permissions.includes("team.submit")}
-        />
+        <Suspense
+          fallback={
+            <div className="loading" role="status">
+              Cargando espacio estudiantil...
+            </div>
+          }
+        >
+          <StudentWorkspace
+            canChoose={permissions.includes("team.choose")}
+            canSubmit={permissions.includes("team.submit")}
+          />
+        </Suspense>
       )}
-      {activeView === "results" && <ResultsWorkspace />}
-      {activeView === "guest" && <GuestWorkspace />}
+      {activeView === "results" && (
+        <Suspense
+          fallback={
+            <div className="loading" role="status">
+              Cargando resultados...
+            </div>
+          }
+        >
+          <ResultsWorkspace />
+        </Suspense>
+      )}
+      {activeView === "guest" && (
+        <Suspense
+          fallback={
+            <div className="loading" role="status">
+              Cargando proyectos...
+            </div>
+          }
+        >
+          <GuestWorkspace />
+        </Suspense>
+      )}
       {activeView === "home" && (
         <section className="portal-home" aria-labelledby="portal-home-title">
           <span className="eyebrow">CNTXT · ESPACIO DE TRABAJO</span>

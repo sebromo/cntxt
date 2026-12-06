@@ -7,13 +7,22 @@ one-shot migration service.
 
 ## Standard Docker installation
 
-Requirements: Docker Engine and Docker Compose v2.
+Requirements: Docker Engine, Docker Compose v2, and the Docker Buildx/BuildKit
+plugin (the production Dockerfiles use BuildKit dependency-cache mounts).
 
 ```bash
 cp .env.example .env
 # Edit the required settings.
 docker compose up --build -d
 ```
+
+The Dockerfiles pin maintained Node.js and Nginx base images by digest. Ordinary
+application builds reuse those approved operating-system layers instead of
+upgrading the entire OS on each build. To apply a newer base-image security
+release, review the official image and update its digest in the Dockerfiles,
+then rebuild with `docker compose build --pull` before starting the stack.
+BuildKit caches npm downloads and reuses dependency layers when only source
+files change.
 
 Set these values in `.env`:
 

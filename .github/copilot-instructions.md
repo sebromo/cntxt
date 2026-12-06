@@ -52,6 +52,7 @@ The disposable CSV acceptance workflow is an established test contract.
 - Use the repository's two documented CSV fixtures.
 - Inspect previews only. Never click **Confirmar aplicación**.
 - Enforce the documented 60-second limit per file.
+- Use Docker Compose v2 with Buildx/BuildKit; do not bypass the Dockerfile cache-mount build requirements.
 - Always execute `bash scripts/docker-test-stack.sh down` after each run, including failures and timeouts.
 - Preserve the test database and branding volumes unless an explicitly authorized reset is required.
 - Never use institutional or production databases.

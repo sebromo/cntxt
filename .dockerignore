@@ -3,7 +3,15 @@
 **/*.local
 **/node_modules
 **/dist
+**/tests
+**/e2e
+**/playwright.config.*
+**/*.test.*
+**/*.spec.*
+**/playwright-report
+**/test-results
 **/*.pem
 **/*.key
 **/*service-account*.json
 .git
+.wrangler

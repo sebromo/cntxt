@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "npm run build && concurrently -k \"npm run build:watch\" \"NODE_ENV=development node --watch dist/server.js\"",
+    "dev": "NODE_ENV=development npm run build && concurrently -k \"NODE_ENV=development npm run build:watch\" \"NODE_ENV=development node --watch dist/server.js\"",
     "build": "tsup",
     "build:watch": "tsup --watch",
     "start": "node dist/server.js",

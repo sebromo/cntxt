@@ -15,7 +15,7 @@ export default defineConfig({
   target: "node26",
   bundle: true,
   splitting: false,
-  sourcemap: true,
+  sourcemap: process.env.NODE_ENV === "development",
   clean: true,
   loader: { ".sql": "text" },
   noExternal: ["@cntxt/shared", "@cntxt/backend"],

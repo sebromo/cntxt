@@ -175,6 +175,10 @@ The disposable Docker CSV workflow and other browser-test environments must rema
 
 All protected CSV acceptance checks run against the graphical browser UI backed by the isolated Compose project `cntxt-csv-test`, configured by the local, ignored `.env.docker-test` file. Create it from `.env.example` with `cp .env.example .env.docker-test`, then set a disposable database password in both `POSTGRES_PASSWORD` and `DATABASE_URL`, a random `BETTER_AUTH_SECRET`, an `AUTH_BOOTSTRAP_PASSWORD` for the synthetic test administrator, and the test ports `PORT=13001` and `WEB_PORT=18081`. Never reuse production credentials or commit `.env.docker-test`.
 
+Compose image builds require Docker Compose v2 with the Buildx/BuildKit plugin;
+the Dockerfiles use BuildKit npm-cache mounts. Do not fall back to a different
+build mechanism or test project when BuildKit is unavailable.
+
 Its web URL is `http://localhost:18081`; its API health URL is `http://localhost:13001/health`.
 
 Never use the normal Compose stack or an institutional database for these tests.

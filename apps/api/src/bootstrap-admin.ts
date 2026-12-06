@@ -19,17 +19,13 @@ const email = rawEmail?.trim().toLowerCase() ?? "";
 const name = nameParts.join(" ").trim();
 const password = process.env.AUTH_BOOTSTRAP_PASSWORD ?? "";
 const connectionString = process.env.DATABASE_URL;
-const authSecret = process.env.CNTXT_AUTH_SECRET_FILE
-  ? loadOrCreateAuthSecret()
-  : (process.env.BETTER_AUTH_SECRET ??
-    (process.env.NODE_ENV === "development" ? LOCAL_AUTH_DEFAULTS.secret : undefined));
+const authSecret = loadOrCreateAuthSecret();
 
 if (!email || !name || !password || !connectionString || !authSecret) {
   throw new Error(
     "Usage: DATABASE_URL=<url> AUTH_BOOTSTRAP_PASSWORD=<secret> npm run admin:bootstrap -w @cntxt/api -- <email> <name>"
   );
 }
-if (authSecret.length < 32) throw new Error("BETTER_AUTH_SECRET must contain at least 32 characters.");
 if (password.length < 12 || password.length > 128) {
   throw new Error("AUTH_BOOTSTRAP_PASSWORD must be between 12 and 128 characters.");
 }
