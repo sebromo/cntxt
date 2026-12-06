@@ -1,4 +1,5 @@
 import { Pool } from "pg";
+import { assertPostgres19 } from "@cntxt/backend/db/postgres";
 
 const [action, targetUserId, actorUserId] = process.argv.slice(2);
 const connectionString = process.env.DATABASE_URL;
@@ -13,6 +14,7 @@ if (targetUserId.length > 200 || actorUserId.length > 200) {
 
 const pool = new Pool({ connectionString, application_name: "cntxt-admin-access-provisioning" });
 try {
+  await assertPostgres19(pool);
   const client = await pool.connect();
   try {
     await client.query("BEGIN");

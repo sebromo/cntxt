@@ -4,6 +4,7 @@ import { Pool } from "pg";
 import { createAuth, LOCAL_AUTH_DEFAULTS } from "./auth";
 import { loadOrCreateAuthSecret } from "./auth-secret";
 import { resolveBootstrapEmailDomain } from "./bootstrap-admin-settings";
+import { assertPostgres19 } from "@cntxt/backend/db/postgres";
 
 const currentDirectory = process.cwd();
 loadDotEnv({
@@ -32,6 +33,7 @@ if (password.length < 12 || password.length > 128) {
 
 const pool = new Pool({ connectionString, application_name: "cntxt-admin-bootstrap" });
 try {
+  await assertPostgres19(pool);
   const settingsResult = await pool.query<{
     auth_base_url: string;
     allowed_origins: string[];

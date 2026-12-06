@@ -3,16 +3,16 @@
 This table distinguishes implemented boundaries from work that remains. A
 folder or interface alone is not considered a completed migration.
 
-| Module                                         | Current responsibility                                                         | Must not depend on                                         | Status                                                                                   |
-| ---------------------------------------------- | ------------------------------------------------------------------------------ | ---------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
-| `packages/shared`                              | Serializable DTOs and browser-safe identity helpers                            | Express, React, PostgreSQL, backend implementations        | Shared types are used by web and backend; project business rules moved to backend domain |
-| `packages/backend/src/domain`                  | Pure project parsing, registration validation, and draft privacy normalization | Application, infrastructure, HTTP, React, PostgreSQL       | Implemented for the project slice; other business rules remain elsewhere                 |
-| `packages/backend/src/application`             | Project use case orchestration, errors, and persistence/permission ports       | Infrastructure implementations, Express, React, PostgreSQL | Implemented for project read/save/draft workflows                                        |
-| `packages/backend/src/infrastructure/postgres` | PostgreSQL repository adapters and SQL persistence                             | API transport and frontend                                 | Project/draft SQL is owned by a focused adapter; academic persistence remains broad      |
-| `apps/api/src/http/routes`                     | Express request parsing, actor integration, use-case invocation, HTTP mapping  | SQL and concrete repositories                              | Project endpoints migrated; remaining endpoints use the Fetch compatibility adapter      |
-| `apps/api/src/auth` and auth runtime           | Better Auth session/provider integration                                       | Frontend implementation                                    | Existing boundary retained                                                               |
-| `apps/web/src/features/projects`               | Project workflow state and API orchestration                                   | Backend implementations, PostgreSQL                        | Workflow hook implemented; presentation remains partly in `App.tsx`                      |
-| `apps/web/src` application shell               | Authentication state, navigation, layout, feature composition                  | Backend implementations and PostgreSQL                     | Still contains substantial presentation and non-project workflows                        |
+| Module                                         | Current responsibility                                                              | Must not depend on                                         | Status                                                                                             |
+| ---------------------------------------------- | ----------------------------------------------------------------------------------- | ---------------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
+| `packages/shared`                              | Serializable DTOs and browser-safe identity helpers                                 | Express, React, PostgreSQL, backend implementations        | Shared types are used by web and backend; project business rules moved to backend domain           |
+| `packages/backend/src/domain`                  | Pure project parsing, academic-record validation, and draft privacy normalization   | Application, infrastructure, HTTP, React, PostgreSQL       | Project policies and the academic-record policy slice are implemented                              |
+| `packages/backend/src/application`             | Project and academic-administration use cases, errors, and persistence/access ports | Infrastructure implementations, Express, React, PostgreSQL | Project workflows and academic records, overrides, audit, and teacher identity linking migrated    |
+| `packages/backend/src/infrastructure/postgres` | PostgreSQL repository adapters and SQL persistence                                  | API transport and frontend                                 | Focused project and academic-administration adapters own their respective SQL                      |
+| `apps/api/src/http/routes`                     | Express request parsing, actor integration, use-case invocation, HTTP mapping       | SQL and concrete repositories                              | Project and academic-record administration endpoints migrated; other endpoints remain Fetch-backed |
+| `apps/api/src/auth` and auth runtime           | Better Auth session/provider integration                                            | Frontend implementation                                    | Existing boundary retained                                                                         |
+| `apps/web/src/features/projects`               | Project workflow state and API orchestration                                        | Backend implementations, PostgreSQL                        | Workflow hook implemented; presentation remains partly in `App.tsx`                                |
+| `apps/web/src` application shell               | Authentication state, navigation, layout, feature composition                       | Backend implementations and PostgreSQL                     | Still contains substantial presentation and non-project workflows                                  |
 
 ## Dependency rules
 
@@ -54,9 +54,10 @@ catalog and authorized-group lookups. The broad `CntxtRepository` remains for
 academic catalog, curriculum, group, and student persistence.
 
 The Fetch router remains the transport boundary for most existing API
-capabilities. Academic administration, access control, academic imports, team
+capabilities. Academic import workflows, site-role/access management, team
 selection/evaluation, results, server settings, and remaining web workflows
-need separate vertical migrations. See the prioritized sequence in
+need separate vertical migrations. Academic CSV imports are not part of the
+academic-record administration slice. See the prioritized sequence in
 [architecture review](architecture-review.md).
 
 ## Reference

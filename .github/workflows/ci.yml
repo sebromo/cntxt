@@ -26,6 +26,8 @@ jobs:
           cache: npm
       - name: Build PostgreSQL 19 image
         run: docker build --file Dockerfile.postgres --tag cntxt-postgres:ci .
+      - name: Verify PostgreSQL volume-version guard
+        run: bash scripts/test-postgres-entrypoint.sh
       - name: Start isolated PostgreSQL 19 service
         run: |
           docker run --detach --name cntxt-postgres-ci \
@@ -92,7 +94,9 @@ jobs:
           BETTER_AUTH_SECRET: cntxt-ci-test-secret-with-at-least-32-characters
           ALLOWED_ORIGIN: http://localhost:5173
           GOOGLE_ALLOWED_DOMAINS: example.test
-        run: npm run test -w @cntxt/api -- tests/app.test.ts
+        run: |
+          npm run test -w @cntxt/api -- tests/app.test.ts
+          npm run test -w @cntxt/api -- tests/academic-admin-postgres.test.ts
       - name: Build API image
         run: docker build --tag cntxt-api:ci .
       - name: Build web image

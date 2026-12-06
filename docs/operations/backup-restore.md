@@ -51,6 +51,14 @@ The `cntxt` account owns the disposable database and restored objects. Do not
 drop the disposable database until verification and any required follow-up
 investigation are complete.
 
+For a major-version upgrade from PostgreSQL 17 or earlier, do not point the
+PostgreSQL 19 container at the old data directory. Create a verified logical
+backup with source-version-compatible tools, initialize a separate PostgreSQL
+19 data volume, and restore the backup there with PostgreSQL 19-compatible
+tools. The PostgreSQL image refuses to initialize when it finds an older
+cluster elsewhere under its mounted data root; it does not run `pg_upgrade` or
+modify the old volume.
+
 ## Verify restored state
 
 The verifier compares the explicitly named restore database with the active

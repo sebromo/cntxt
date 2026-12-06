@@ -5,18 +5,8 @@ import { CntxtRepository } from "./infrastructure/postgres/repositories/cntxt";
 import { PostgresProjectRepository } from "./infrastructure/postgres/repositories/project-repository";
 import { applyMigrations } from "./db/migrations";
 import {
-  academicIdentityOptions,
-  adminAuditHistory,
-  isAcademicAdmin,
-  isAcademicEntity,
-  linkTeacherAuthIdentity,
-  listAcademicRecords,
-  removeAcademicOverride,
-  unlinkTeacherAuthIdentity,
-  writeAcademicRecord
-} from "./academic-admin";
-import {
   hasSitePermission,
+  isAcademicAdmin,
   linkStudentAuthIdentity,
   recordSiteBrandingChange,
   siteAccessForUser,
@@ -91,13 +81,6 @@ const stringArray = (value: unknown): string[] => {
   return value;
 };
 
-const stringRecord = (value: unknown): Record<string, string> => {
-  if (!isRecord(value) || Object.values(value).some((field) => typeof field !== "string")) {
-    throw new HttpError(422, "INVALID_ADMIN_FIELDS", "Los campos deben ser valores de texto.");
-  }
-  return value as Record<string, string>;
-};
-
 const pageNumber = (url: URL, name: string, fallback: number): number => {
   const raw = url.searchParams.get(name);
   if (raw === null) return fallback;
@@ -154,11 +137,8 @@ const handleApi = async (request: Request, env: BackendEnv, trustedUser?: AuthUs
   }
   if (url.pathname.startsWith("/api/admin/")) {
     const importPath = url.pathname === "/api/admin/imports" || url.pathname.startsWith("/api/admin/imports/");
-    const academicDataPath = url.pathname === "/api/admin/records" || url.pathname === "/api/admin/overrides";
     if (importPath) {
       await requirePermission("academic.import");
-    } else if (academicDataPath) {
-      await requirePermission("academic.manage");
     } else if (!(await siteAccessForUser(env, user.subject)).isAdmin) {
       throw new HttpError(403, "ADMIN_REQUIRED", "Se requiere autorización de administrador del sitio.");
     }
@@ -220,65 +200,6 @@ const handleApi = async (request: Request, env: BackendEnv, trustedUser?: AuthUs
     if (url.pathname === "/api/admin/imports" && request.method === "POST") {
       throw new HttpError(415, "MULTIPART_REQUIRED", "Carga el archivo CSV como formulario multipart.");
     }
-    if (url.pathname === "/api/admin/audit" && request.method === "GET") {
-      return json(
-        await adminAuditHistory(env, pageNumber(url, "limit", 50), pageNumber(url, "offset", 0)),
-        200,
-        origin
-      );
-    }
-    if (url.pathname === "/api/admin/teacher-links" && request.method === "GET") {
-      return json(await academicIdentityOptions(env), 200, origin);
-    }
-    if (url.pathname === "/api/admin/teacher-links" && request.method === "POST") {
-      const body = requireAdminBody(await bodyAsJson<unknown>(request));
-      if (typeof body.teacherId !== "string" || typeof body.authUserId !== "string") {
-        throw new HttpError(422, "INVALID_TEACHER_LINK", "Indica el docente y la cuenta verificada.");
-      }
-      await linkTeacherAuthIdentity(env, user.subject, body.teacherId, body.authUserId);
-      return json({ linked: true }, 200, origin);
-    }
-    if (url.pathname.startsWith("/api/admin/teacher-links/") && request.method === "DELETE") {
-      const teacherId = requirePathId(url, "/api/admin/teacher-links/");
-      await unlinkTeacherAuthIdentity(env, user.subject, teacherId);
-      return json({ unlinked: true }, 200, origin);
-    }
-    if (url.pathname === "/api/admin/records" && request.method === "GET") {
-      const entityValue = url.searchParams.get("entity") ?? "";
-      if (!isAcademicEntity(entityValue))
-        throw new HttpError(422, "INVALID_ENTITY", "La entidad solicitada no está habilitada.");
-      return json(
-        await listAcademicRecords(
-          env,
-          entityValue,
-          url.searchParams.get("q") ?? "",
-          url.searchParams.get("period") ?? env.PERIODO_MATRICULAS,
-          pageNumber(url, "limit", 50),
-          pageNumber(url, "offset", 0)
-        ),
-        200,
-        origin
-      );
-    }
-    if (url.pathname === "/api/admin/records" && (request.method === "POST" || request.method === "PUT")) {
-      const body = requireAdminBody(await bodyAsJson<unknown>(request));
-      if (typeof body.entity !== "string" || !isAcademicEntity(body.entity)) {
-        throw new HttpError(422, "INVALID_ENTITY", "La entidad solicitada no está habilitada.");
-      }
-      const key = stringRecord(body.key);
-      const fields = stringRecord(body.fields);
-      await writeAcademicRecord(env, user.subject, body.entity, key, fields, request.method === "POST");
-      return json({ saved: true }, 200, origin);
-    }
-    if (url.pathname === "/api/admin/overrides" && request.method === "DELETE") {
-      const body = requireAdminBody(await bodyAsJson<unknown>(request));
-      if (typeof body.entity !== "string" || !isAcademicEntity(body.entity) || typeof body.field !== "string") {
-        throw new HttpError(422, "INVALID_OVERRIDE", "La corrección local no está identificada.");
-      }
-      await removeAcademicOverride(env, user.subject, body.entity, stringRecord(body.key), body.field);
-      return json({ removed: true }, 200, origin);
-    }
-
     const importRoute = url.pathname.match(/^\/api\/admin\/imports\/([^/]+)(?:\/(rows|preview|apply))?$/);
     if (importRoute?.[1]) {
       const importId = requireImportId(importRoute[1]);

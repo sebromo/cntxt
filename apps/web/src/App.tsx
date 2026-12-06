@@ -31,6 +31,11 @@ import { blankTeam } from "./features/projects/project-model";
 import { useProjectWorkflow } from "./features/projects/useProjectWorkflow";
 
 const AdminPanel = lazy(() => import("./AdminPanel").then((module) => ({ default: module.AdminPanel })));
+const AcademicAdminFeature = lazy(() =>
+  import("./features/academic-admin/AcademicAdminFeature").then((module) => ({
+    default: module.AcademicAdminFeature
+  }))
+);
 const ServerAdminPanel = lazy(() =>
   import("./ServerAdminPanel").then((module) => ({ default: module.ServerAdminPanel }))
 );
@@ -167,8 +172,6 @@ export function App() {
     canEvaluate,
     canSeeResults
   });
-  const adminView = activeView === "site-admin" || activeView === "academic-admin";
-
   return (
     <Shell>
       <header className="portal-header">
@@ -195,7 +198,7 @@ export function App() {
           </button>
         </div>
       </header>
-      {adminView && (
+      {activeView === "site-admin" && siteAccess.isAdmin && (
         <Suspense
           fallback={
             <div className="loading" role="status">
@@ -208,6 +211,17 @@ export function App() {
             permissions={permissions}
             onClose={() => setActiveView("home")}
           />
+        </Suspense>
+      )}
+      {activeView === "academic-admin" && (
+        <Suspense
+          fallback={
+            <div className="loading" role="status">
+              Cargando administración académica...
+            </div>
+          }
+        >
+          <AcademicAdminFeature permissions={permissions} onClose={() => setActiveView("home")} />
         </Suspense>
       )}
       {activeView === "server-admin" && siteAccess.isAdmin && (

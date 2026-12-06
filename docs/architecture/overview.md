@@ -36,19 +36,25 @@ from its shared-contract imports; it does not import server implementations.
   policies use catalog and enrollment facts supplied by the persistence
   operation; they perform no I/O.
 - `packages/backend/src/application/` contains the project service, explicit
-  project repository/permission ports, and application errors. The service
-  checks the actor's project permission, applies domain normalization, and
-  coordinates reads and writes without HTTP or SQL.
+  project and academic-administration services, their repository/access
+  ports, and application errors. The services check actor permissions, apply
+  domain policies, and coordinate reads and writes without HTTP or SQL.
 - `packages/backend/src/infrastructure/postgres/repositories/` contains the
   PostgreSQL implementation boundary. `PostgresProjectRepository` owns
   project/draft SQL, transactions, locks, academic validation, and version
-  handling. It shares focused catalog and authorized-group query helpers;
-  `CntxtRepository` remains responsible for academic catalog, curriculum,
-  group, and student operations.
+  handling; `PostgresAcademicAdminRepository` owns academic-record,
+  override, audit, and teacher-identity-link persistence. `CntxtRepository`
+  remains responsible for academic catalog, curriculum, group, and student
+  operations.
 - The project/draft endpoints are Express routes in
   `apps/api/src/http/routes/projects.ts`. They authenticate through the
   existing Better Auth integration, invoke the application service, and map
   application/domain outcomes to the existing HTTP response contract.
+- Academic record listing/creation, local overrides, audit history, and
+  teacher identity-link operations are Express routes in
+  `apps/api/src/http/routes/academic-admin.ts`. Domain policy and the
+  application service preserve existing permissions, pagination, attribution,
+  and response contracts.
 - `apps/web/src/features/projects/useProjectWorkflow.ts` owns project context,
   group selection, loading, saving, draft state, and related API orchestration.
   The editor presentation and much of the application shell remain in
@@ -59,16 +65,17 @@ from its shared-contract imports; it does not import server implementations.
 
 ## Remaining legacy structure
 
-Most non-project routes still pass through the adapter in
+Most routes outside project management and academic-record administration
+still pass through the adapter in
 `apps/api/src/app.ts` into the Fetch router in `packages/backend/src/index.ts`.
-The backend router continues to coordinate HTTP-shaped workflows for
-academic administration, access control, academic imports, evaluations, and
-results. These endpoints are not yet direct Express controllers.
+The backend router continues to coordinate HTTP-shaped workflows for site
+access/role management, academic imports, evaluations, and results. These
+endpoints are not yet direct Express controllers. The academic-administration
+slice does not include CSV imports or site role management.
 
 The broad `CntxtRepository` still handles academic catalog, curriculum,
-group, and student persistence. Splitting academic records, imports, access
-control, teams/evaluations, and audit persistence into cohesive repositories
-is subsequent work. `academic-admin.ts`,
+group, and student persistence. Access control, academic imports,
+teams/evaluations, and their persistence remain subsequent work.
 `access-control.ts`, `team-evaluation.ts`, and `academic-loads/` still mix
 business decisions and persistence to varying degrees.
 

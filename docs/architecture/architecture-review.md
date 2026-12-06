@@ -16,20 +16,21 @@ Next.js or Drizzle stack.
 
 ## Current responsibility map
 
-| Area                                                                     | Actual responsibility and coupling                                                                                                                                                                                    |
-| ------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `apps/api/src/app.ts`                                                    | Express setup, Better Auth session integration, selected server/admin routes, CSV upload handling, maintenance checks, request adaptation, and currently the generic Express-to-Fetch bridge                          |
-| `apps/api/src/server.ts`                                                 | Runtime composition: PostgreSQL pool, auth/settings stores, server startup, and shutdown; now also composes the project PostgreSQL adapter and application service                                                    |
-| `apps/web/src/App.tsx`                                                   | Authentication shell, navigation, project-editor presentation, and several feature workflows; project data loading/saving state now belongs to a feature hook                                                         |
-| `apps/web/src/AdminPanel.tsx`, `ServerAdminPanel.tsx`, `PortalViews.tsx` | Large academic administration, server administration, student/guest/results, and evaluation presentation modules                                                                                                      |
-| `packages/backend/src/index.ts`                                          | Fetch router, endpoint authentication/authorization coordination, request validation, response mapping, and calls into backend workflows; project registration and draft endpoints have been removed from this router |
-| `packages/backend/src/academic-admin.ts`                                 | Academic administration rules and database work                                                                                                                                                                       |
-| `packages/backend/src/access-control.ts`                                 | Site roles, permission rules, authorization queries, identity-link operations, and role persistence                                                                                                                   |
-| `packages/backend/src/academic-loads/plan.ts` and `service.ts`           | Import planning/validation and the staged PostgreSQL import workflow, including persistence and transactional apply                                                                                                   |
-| `packages/backend/src/team-evaluation.ts`                                | Team eligibility, selection/submission/evaluation rules, authorization, and PostgreSQL operations                                                                                                                     |
-| `packages/backend/src/infrastructure/postgres/repositories/cntxt.ts`     | SQL-backed academic catalog, group, and student operations; project and draft persistence now has a focused adapter                                                                                                   |
-| `packages/shared/src/domain.ts`                                          | Shared serializable DTOs and API data shapes                                                                                                                                                                          |
-| `packages/shared/src/validation.ts`                                      | Browser-safe institutional email-domain normalization and matching; project business validation was moved to backend domain                                                                                           |
+| Area                                                                                     | Actual responsibility and coupling                                                                                                                                                                               |
+| ---------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `apps/api/src/app.ts`                                                                    | Express setup, Better Auth session integration, selected server/admin routes, CSV upload handling, maintenance checks, request adaptation, and the remaining generic Express-to-Fetch bridge                     |
+| `apps/api/src/server.ts`                                                                 | Runtime composition: PostgreSQL pool, auth/settings stores, server startup, and shutdown; composes project and academic-administration PostgreSQL adapters and application services                              |
+| `apps/web/src/App.tsx`                                                                   | Authentication shell, navigation, project-editor presentation, and several feature workflows; project data loading/saving state now belongs to a feature hook                                                    |
+| `apps/web/src/AdminPanel.tsx`, `ServerAdminPanel.tsx`, `PortalViews.tsx`                 | Large academic administration, server administration, student/guest/results, and evaluation presentation modules                                                                                                 |
+| `packages/backend/src/index.ts`                                                          | Fetch router, endpoint authentication/authorization coordination, request validation, response mapping, and calls into backend workflows; project and academic-record administration endpoints have been removed |
+| `packages/backend/src/application/academic-admin/`                                       | Academic-record and identity-link use-case orchestration through application-owned ports                                                                                                                         |
+| `packages/backend/src/infrastructure/postgres/repositories/academic-admin-repository.ts` | Academic-record, override, audit, and teacher-identity-link SQL persistence                                                                                                                                      |
+| `packages/backend/src/access-control.ts`                                                 | Site roles, permission rules, authorization queries, identity-link operations, and role persistence                                                                                                              |
+| `packages/backend/src/academic-loads/plan.ts` and `service.ts`                           | Import planning/validation and the staged PostgreSQL import workflow, including persistence and transactional apply                                                                                              |
+| `packages/backend/src/team-evaluation.ts`                                                | Team eligibility, selection/submission/evaluation rules, authorization, and PostgreSQL operations                                                                                                                |
+| `packages/backend/src/infrastructure/postgres/repositories/cntxt.ts`                     | SQL-backed academic catalog, group, and student operations; project and draft persistence now has a focused adapter                                                                                              |
+| `packages/shared/src/domain.ts`                                                          | Shared serializable DTOs and API data shapes                                                                                                                                                                     |
+| `packages/shared/src/validation.ts`                                                      | Browser-safe institutional email-domain normalization and matching; project business validation was moved to backend domain                                                                                      |
 
 Before this change, project draft normalization/privacy and project registration
 validation lived in `packages/shared/src/validation.ts`; project API endpoints
@@ -91,6 +92,21 @@ the existing persistence implementation. The import pipeline, evaluation
 transactions, database schema, migration history, Compose files, and
 production infrastructure were not changed.
 
+## Implemented academic-administration slice
+
+Academic record listing/creation, local override updates/removal, audit-history
+reads, and teacher identity linking now use pure domain policies, an
+application service with repository/access ports, a focused PostgreSQL
+adapter, and direct Express routes. The existing HTTP paths, pagination,
+permissions, attribution, override behavior, and audit payload semantics are
+preserved. These routes are no longer implemented in the legacy Fetch router.
+
+This is not a complete academic-administration migration: CSV import/preview/
+apply workflows remain separate in the existing academic-load service and
+Fetch/API upload path. Site-role/access-control operations and broader
+academic catalog persistence also remain outside this slice. No database,
+migration, deployment, or CSV acceptance workflow was changed.
+
 Project read/write routes require a verified institutional session and the
 server-side `project.register` permission. The draft-summary route preserves
 its previous behavior: it requires the verified institutional session and
@@ -102,15 +118,15 @@ tests.
 
 ## Prioritized migration roadmap
 
-1. **Academic administration**
-   - Current: `packages/backend/src/academic-admin.ts`,
-     `packages/backend/src/index.ts`, `apps/web/src/AdminPanel.tsx`.
-   - Target: academic-admin domain policies, application use cases and ports,
-     PostgreSQL academic-record/audit repositories, Express controllers, and
-     `apps/web/src/features/academic-admin/`.
-   - Risks/tests: preserve attributable overrides, audit history, academic
-     invariants, pagination, allowed/denied admin access, and PostgreSQL query
-     behavior. Run API and isolated database integration tests.
+1. **Remaining academic administration**
+   - Migrated: academic record operations, local overrides, audit history, and
+     teacher identity linking now use the domain/application/infrastructure/
+     Express slice described above.
+   - Remaining: CSV imports and the separate web feature/presentation
+     extraction; site-role/access management has its own migration item.
+   - Risks/tests: preserve staged preview/apply guarantees, non-mutating
+     previews, explicit cancellation semantics, and direct API authorization
+     while moving the import workflow.
 
 2. **Access control and institutional identity**
    - Current: `packages/backend/src/access-control.ts`,

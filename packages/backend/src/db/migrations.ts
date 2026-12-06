@@ -15,7 +15,7 @@ import courseProgramAliases from "./migrations/014_course_program_aliases.sql";
 import rolesTeamEvaluation from "./migrations/015_roles_team_evaluation.sql";
 import serverAdministration from "./migrations/016_server_administration.sql";
 import type { BackendEnv } from "../env";
-import { withClient } from "./postgres";
+import { assertPostgres19, withClient } from "./postgres";
 
 const migrations = [
   { version: 1, name: "initial_cntxt_schema", sql: initialSchema },
@@ -107,6 +107,7 @@ const inspectWithClient = async (client: import("pg").Client): Promise<DatabaseI
 
 export const applyMigrations = async (env: BackendEnv): Promise<number[]> =>
   withClient(env, async (client) => {
+    await assertPostgres19(client);
     await client.query("SELECT pg_advisory_lock(hashtext('cntxt-schema-migrations'))");
     try {
       const state = await inspectWithClient(client);

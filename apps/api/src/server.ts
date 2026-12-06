@@ -3,10 +3,14 @@ import pino from "pino";
 import { createApp } from "./app";
 import { ProjectService } from "@cntxt/backend/application/projects/project-service";
 import { PostgresProjectRepository } from "@cntxt/backend/infrastructure/postgres/repositories/project-repository";
+import { AcademicAdminService } from "@cntxt/backend/application/academic-admin/academic-admin-service";
+import { PostgresAcademicAdminRepository } from "@cntxt/backend/infrastructure/postgres/repositories/academic-admin-repository";
+import { hasSitePermission, siteAccessForUser } from "@cntxt/backend/access-control";
 import { AuthRuntime } from "./auth-runtime";
 import { loadConfig } from "./config";
 import { OAuthSettingsStore } from "./oauth-settings-store";
 import { ServerSettingsStore } from "./server-settings-store";
+import { assertPostgres19 } from "@cntxt/backend/db/postgres";
 
 const config = loadConfig();
 const logger = pino({
@@ -24,6 +28,7 @@ const pool = new Pool({
 });
 config.env.PG_POOL = pool;
 
+await assertPostgres19(pool);
 const authRuntime = new AuthRuntime(pool, config.auth);
 const oauthSettings = new OAuthSettingsStore(
   pool,
@@ -36,7 +41,20 @@ const serverSettings = new ServerSettingsStore(pool, authRuntime);
 await serverSettings.initialize();
 const projectRepository = new PostgresProjectRepository(config.env);
 const projectService = new ProjectService(projectRepository, projectRepository);
-const app = createApp(config.env, logger, authRuntime, oauthSettings, serverSettings, projectService);
+const academicAdminRepository = new PostgresAcademicAdminRepository(config.env);
+const academicAdminService = new AcademicAdminService(academicAdminRepository, {
+  hasAcademicManagePermission: (actorId) => hasSitePermission(config.env, actorId, "academic.manage"),
+  isAdministrator: async (actorId) => (await siteAccessForUser(config.env, actorId)).isAdmin
+});
+const app = createApp(
+  config.env,
+  logger,
+  authRuntime,
+  oauthSettings,
+  serverSettings,
+  projectService,
+  academicAdminService
+);
 const server = app.listen(config.port, config.host, () => {
   logger.info({ host: config.host, port: config.port }, "CNTXT API listening");
 });

@@ -3,16 +3,8 @@ import type { BackendEnv } from "../src/env";
 import type { AuthUser } from "@cntxt/shared";
 
 const adminMocks = vi.hoisted(() => ({
-  isAcademicAdmin: vi.fn(),
   listAcademicImports: vi.fn(),
   deleteAcademicImport: vi.fn(),
-  adminAuditHistory: vi.fn(),
-  academicIdentityOptions: vi.fn(),
-  linkTeacherAuthIdentity: vi.fn(),
-  unlinkTeacherAuthIdentity: vi.fn(),
-  listAcademicRecords: vi.fn(),
-  writeAcademicRecord: vi.fn(),
-  removeAcademicOverride: vi.fn(),
   prepareAcademicImport: vi.fn(),
   getAcademicImport: vi.fn(),
   listAcademicImportRows: vi.fn(),
@@ -22,6 +14,7 @@ const adminMocks = vi.hoisted(() => ({
 
 const accessMocks = vi.hoisted(() => ({
   hasSitePermission: vi.fn(),
+  isAcademicAdmin: vi.fn(),
   siteAccessForUser: vi.fn(),
   siteAccessOptions: vi.fn(),
   siteRoleSettings: vi.fn(),
@@ -44,10 +37,6 @@ const teamMocks = vi.hoisted(() => ({
 }));
 
 vi.mock("../src/db/migrations", () => ({ applyMigrations: vi.fn() }));
-vi.mock("../src/academic-admin", () => ({
-  ...adminMocks,
-  isAcademicEntity: (value: string) => ["teacher", "student", "course", "group", "enrollment"].includes(value)
-}));
 vi.mock("../src/access-control", () => accessMocks);
 vi.mock("../src/team-evaluation", () => teamMocks);
 vi.mock("../src/academic-loads/service", () => ({
@@ -122,6 +111,17 @@ describe("academic admin route authorization", () => {
     expect(response.status).toBe(403);
     await expect(response.json()).resolves.toMatchObject({ error: { code: "PERMISSION_REQUIRED" } });
     expect(adminMocks.deleteAcademicImport).not.toHaveBeenCalled();
+  });
+
+  it("does not implement academic record operations in the legacy Fetch router", async () => {
+    accessMocks.siteAccessForUser.mockResolvedValue({
+      isAdmin: true,
+      roles: ["administrator"],
+      permissions: ["academic.manage"]
+    });
+    const response = await fetchApi(request("/api/admin/records?entity=teacher"), env, user);
+    expect(response.status).toBe(404);
+    await expect(response.json()).resolves.toMatchObject({ error: { code: "NOT_FOUND" } });
   });
 
   it("allows admins to delete one import and its staged history", async () => {

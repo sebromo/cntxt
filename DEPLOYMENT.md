@@ -65,7 +65,16 @@ for PostgreSQL 18 and later. A new empty `cntxt-postgres` volume initializes a
 fresh PostgreSQL 19 cluster and database. The one-shot deployment migration
 service then applies CNTXT's existing application SQL migrations and Better
 Auth schema migrations using the configured `DATABASE_URL`. CNTXT has no
-legacy PostgreSQL 17 data migration or volume-compatibility workflow.
+automatic major-version data migration. Before initialization, the image
+checks the mounted PostgreSQL data root for a cluster outside the configured
+PostgreSQL 19 data directory and refuses to start if one is found. In
+particular, a volume containing PostgreSQL 17 data is never silently paired
+with a new empty PostgreSQL 19 cluster. Preserve that volume and migrate
+deliberately: take and verify a PostgreSQL 17-compatible logical backup, then
+restore it into a new PostgreSQL 19 volume using PostgreSQL 19-compatible
+restore tools. Do not mount the old cluster directory as PostgreSQL 19 `PGDATA`.
+The API and both migration entry points also reject any database whose server
+major version is not 19, including externally managed PostgreSQL instances.
 
 On first API startup, CNTXT atomically generates a cryptographically random
 Better Auth secret in `cntxt-auth-secret`. API and bootstrap processes share

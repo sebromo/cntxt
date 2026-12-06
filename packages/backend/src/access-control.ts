@@ -105,6 +105,14 @@ export const hasSitePermission = async (
   return access.isAdmin || access.permissions.includes(permission);
 };
 
+export const isAcademicAdmin = async (env: BackendEnv, authUserId: string): Promise<boolean> => {
+  if (!authUserId) return false;
+  return withClient(env, async (client) => {
+    const result = await client.query("SELECT 1 FROM cntxt.admin_users WHERE auth_user_id = $1", [authUserId]);
+    return Boolean(result.rowCount);
+  });
+};
+
 export const siteRoleSettings = async (
   env: BackendEnv
 ): Promise<

@@ -2,6 +2,7 @@ import "dotenv/config";
 import { getMigrations } from "better-auth/db/migration";
 import { Pool } from "pg";
 import { createAuth } from "./auth";
+import { assertPostgres19 } from "@cntxt/backend/db/postgres";
 
 const connectionString = process.env.DATABASE_URL;
 if (!connectionString) throw new Error("DATABASE_URL is required to migrate Better Auth.");
@@ -18,6 +19,7 @@ const auth = createAuth(pool, {
 
 let lockClient: import("pg").PoolClient | undefined;
 try {
+  await assertPostgres19(pool);
   lockClient = await pool.connect();
   await lockClient.query("SELECT pg_advisory_lock(hashtext('cntxt-schema-migrations'))");
   const migrations = await getMigrations(auth.options);

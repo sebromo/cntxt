@@ -26,6 +26,8 @@ import { OAuthSettingsValidationError } from "./oauth-settings";
 import type { OAuthSettingsStore } from "./oauth-settings-store";
 import { ServerSettingsStore, ServerSettingsValidationError } from "./server-settings-store";
 import { createProjectRouter } from "./http/routes/projects";
+import { createAcademicAdminRouter } from "./http/routes/academic-admin";
+import type { AcademicAdminService } from "@cntxt/backend/application/academic-admin/academic-admin-service";
 
 type AuthInstance = ReturnType<typeof createAuth>;
 type AuthSnapshot = Pick<
@@ -195,7 +197,8 @@ export const createApp = (
   auth?: AuthSource,
   oauthSettings?: OAuthSettingsStore,
   serverSettings?: ServerSettingsStore,
-  projectService?: ProjectService
+  projectService?: ProjectService,
+  academicAdminService?: AcademicAdminService
 ) => {
   const app = express();
   app.set("trust proxy", process.env.TRUST_PROXY ?? "loopback");
@@ -710,6 +713,46 @@ export const createApp = (
         }
         return { id: user.id, email: user.email, name: user.name };
       })
+    );
+  }
+  if (academicAdminService) {
+    app.use(
+      createAcademicAdminRouter(
+        academicAdminService,
+        async (request, response) => {
+          const snapshot = snapshotFor(request);
+          if (!snapshot) {
+            response.status(401).json({
+              error: { code: "AUTH_REQUIRED", message: "Se requiere autenticación." }
+            });
+            return null;
+          }
+          const origin = request.get("origin");
+          if (origin && !snapshot.allowedOrigins.includes(origin)) {
+            response.status(403).json({
+              error: { code: "ORIGIN_NOT_ALLOWED", message: "El origen no está autorizado." }
+            });
+            return null;
+          }
+          const session = await snapshot.auth.api.getSession({ headers: fromNodeHeaders(request.headers) });
+          const user = session?.user;
+          const trusted =
+            user?.emailVerified === true &&
+            (isAllowedGoogleIdentity(
+              { email: user.email, emailVerified: user.emailVerified },
+              snapshot.allowedDomains
+            ) ||
+              (await isAcademicAdmin(env, user.id)));
+          if (!user || !trusted) {
+            response.status(401).json({
+              error: { code: "AUTH_REQUIRED", message: "Se requiere una sesión institucional verificada." }
+            });
+            return null;
+          }
+          return { id: user.id };
+        },
+        env.PERIODO_MATRICULAS
+      )
     );
   }
   app.use(express.raw({ type: "*/*", limit: process.env.JSON_BODY_LIMIT ?? "1mb" }));

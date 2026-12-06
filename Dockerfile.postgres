@@ -11,6 +11,7 @@ RUN apk add --no-cache --upgrade \
 
 FROM scratch
 COPY --from=hardened / /
+COPY --chmod=755 docker/postgres/entrypoint.sh /usr/local/bin/cntxt-entrypoint.sh
 ENV PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \
   GOSU_VERSION=1.20 \
   LANG=en_US.utf8 \
@@ -24,6 +25,6 @@ LABEL org.opencontainers.image.base.name="postgres:19.0-alpine3.24" \
 VOLUME ["/var/lib/postgresql"]
 EXPOSE 5432
 WORKDIR /
-ENTRYPOINT ["docker-entrypoint.sh"]
+ENTRYPOINT ["/usr/local/bin/cntxt-entrypoint.sh"]
 STOPSIGNAL SIGINT
 CMD ["postgres"]
