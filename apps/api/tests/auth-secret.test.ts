@@ -74,15 +74,20 @@ describe("persistent Better Auth secret", () => {
     expect(() => loadOrCreateAuthSecret()).toThrow(/BETTER_AUTH_SECRET must contain at least 32 characters/);
   });
 
-  it("respects an explicitly configured secret without replacing a valid persisted secret", () => {
+  it("keeps the persisted secret across restarts and environment changes", () => {
     const secretPath = createSecretFile();
     const persistedSecret = "legacy-installation-auth-secret-with-at-least-32-characters";
     process.env.BETTER_AUTH_SECRET = persistedSecret;
 
     expect(loadOrCreateAuthSecret()).toBe(persistedSecret);
-    const configuredSecret = "a-different-configured-secret-that-must-be-respected";
-    process.env.BETTER_AUTH_SECRET = configuredSecret;
-    expect(loadOrCreateAuthSecret()).toBe(configuredSecret);
+    process.env.BETTER_AUTH_SECRET = "a-different-configured-secret-that-must-not-rotate";
+    expect(loadOrCreateAuthSecret()).toBe(persistedSecret);
+    expect(readFileSync(secretPath, "utf8").trim()).toBe(persistedSecret);
+
+    delete process.env.BETTER_AUTH_SECRET;
+    expect(loadOrCreateAuthSecret()).toBe(persistedSecret);
+    process.env.BETTER_AUTH_SECRET = "too-short";
+    expect(loadOrCreateAuthSecret()).toBe(persistedSecret);
     expect(readFileSync(secretPath, "utf8").trim()).toBe(persistedSecret);
   });
 

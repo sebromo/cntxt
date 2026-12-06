@@ -59,7 +59,10 @@ this volume; the secret is not stored in PostgreSQL or exposed through the
 Server interface. Back up and restore this volume with the database. Existing
 deployments may keep their current `BETTER_AUTH_SECRET` in private `.env` for
 the first upgrade startup; it is copied to the persistent volume if that
-volume has no secret yet. Subsequent startups use the persisted value.
+volume has no secret yet. Once present, the persisted secret is authoritative:
+changing or removing `BETTER_AUTH_SECRET` does not rotate it. Secret rotation
+is not automated; plan for its session and saved OAuth credential effects
+before replacing the persisted value.
 
 PostgreSQL initialization variables are read only when the data directory is
 empty. Changing `POSTGRES_DB`, `POSTGRES_USER`, or `POSTGRES_PASSWORD` after

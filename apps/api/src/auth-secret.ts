@@ -71,12 +71,13 @@ const persistSecretAtomically = (filePath: string, secret: string): string => {
 };
 
 export const loadOrCreateAuthSecret = (): string => {
+  const secretPath = process.env.CNTXT_AUTH_SECRET_FILE;
+  const persistedSecret = secretPath ? readSecretFile(secretPath) : undefined;
+  if (persistedSecret) return persistedSecret;
+
   const configuredValue = process.env.BETTER_AUTH_SECRET?.trim();
   const configuredSecret = configuredValue ? validateSecret(configuredValue) : undefined;
-  const secretPath = process.env.CNTXT_AUTH_SECRET_FILE;
   if (secretPath) {
-    const persistedSecret = readSecretFile(secretPath);
-    if (persistedSecret) return configuredSecret ?? persistedSecret;
     return persistSecretAtomically(secretPath, configuredSecret || randomBytes(32).toString("hex"));
   }
   if (configuredSecret) return validateSecret(configuredSecret);
