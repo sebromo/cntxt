@@ -22,7 +22,7 @@ test("validates the downloadable example and alternate CSV fixture without apply
   await expect(
     page.getByRole("img", { name: "Identidad institucional de la Institución Universitaria Pascual Bravo" })
   ).toBeVisible();
-  await page.getByRole("link", { name: "Administración del sitio", exact: true }).click();
+  await page.getByRole("link", { name: "Administración", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Datos académicos" })).toBeVisible();
   const accessibility = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze();
   expect(accessibility.violations).toEqual([]);

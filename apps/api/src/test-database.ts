@@ -42,6 +42,7 @@ export interface SetupTestDatabaseOptions {
   authSecret: string;
   baseURL: string;
   allowedOrigins: string[];
+  studentEmail?: string;
   otherDatabaseUrls?: Array<string | undefined>;
 }
 
@@ -266,5 +267,31 @@ const seedFixtureAccounts = async (
       [teacher.id, userId, identity.provider_subject]
     );
   }
-  console.info(`Synthetic ${options.purpose} fixtures are ready for ${fixtureTeachers.length} teachers.`);
+  if (options.studentEmail) {
+    const studentEmail = options.studentEmail.trim().toLowerCase();
+    const existingStudent = await pool.query<{ id: string }>('SELECT id FROM cntxt."user" WHERE email = $1', [
+      studentEmail
+    ]);
+    const studentUserId =
+      existingStudent.rows[0]?.id ??
+      (
+        await auth.api.signUpEmail({
+          body: { name: "Estudiante Alfa", email: studentEmail, password: fixturePassword }
+        })
+      ).user.id;
+    await context.internalAdapter.updateUser(studentUserId, { emailVerified: true });
+    await pool.query(
+      `
+      INSERT INTO cntxt.student_auth_links (auth_user_id, student_id, linked_by)
+      VALUES ($1, $2, 'synthetic-fixture-setup')
+      ON CONFLICT (student_id) DO UPDATE SET auth_user_id = EXCLUDED.auth_user_id,
+        linked_by = EXCLUDED.linked_by, linked_at = now()
+    `,
+      [studentUserId, fixtureTeachers[0].studentId]
+    );
+  }
+  const studentFixtureSummary = options.studentEmail ? " and 1 student" : "";
+  console.info(
+    `Synthetic ${options.purpose} fixtures are ready for ${fixtureTeachers.length} teachers${studentFixtureSummary}.`
+  );
 };

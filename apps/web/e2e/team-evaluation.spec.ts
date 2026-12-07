@@ -3,10 +3,12 @@ import { expect, test } from "@playwright/test";
 
 const teacherEmail = process.env.CNTXT_TEST_TEACHER_EMAIL;
 const teacherPassword = process.env.CNTXT_TEST_TEACHER_PASSWORD;
+const studentEmail = process.env.CNTXT_TEST_STUDENT_EMAIL;
+const studentPassword = process.env.CNTXT_TEST_STUDENT_PASSWORD;
 
-test("selects a team, saves its submission, publishes an evaluation, and views results", async ({ page }) => {
-  if (!teacherEmail || !teacherPassword) {
-    throw new Error("The isolated E2E environment must provide synthetic teacher credentials.");
+test("selects a team, saves its submission, publishes an evaluation, and views results", async ({ page, browser }) => {
+  if (!teacherEmail || !teacherPassword || !studentEmail || !studentPassword) {
+    throw new Error("The isolated E2E environment must provide synthetic teacher and student credentials.");
   }
 
   await page.goto("/");
@@ -39,33 +41,54 @@ test("selects a team, saves its submission, publishes an evaluation, and views r
   expect(authState, JSON.stringify(authState)).toMatchObject({
     session: { user: { emailVerified: true } },
     accessStatus: 200,
-    access: { permissions: expect.arrayContaining(["team.choose", "team.submit", "project.evaluate"]) }
+    access: { permissions: expect.arrayContaining(["project.evaluate"]) }
   });
+  expect(authState.access.permissions).not.toContain("team.choose");
+  expect(authState.access.permissions).not.toContain("team.submit");
 
-  await page.getByRole("link", { name: "Equipos y entrega", exact: true }).click();
-  await expect(page.getByRole("heading", { name: "Equipos y entrega final" })).toBeVisible();
-  await expect(page).toHaveURL(/\/student\/work$/);
-  const teamOption = page.getByRole("radio", { name: /Equipo 1: CNTXT E2E Team/ });
-  await expect(teamOption).toBeEnabled();
-  const selectionResponse = page.waitForResponse(
-    (response) => response.url().includes("/api/student/teams") && response.request().method() === "PUT"
-  );
-  await teamOption.click();
-  expect((await selectionResponse).ok()).toBeTruthy();
-  await expect(teamOption).toBeChecked();
-  await expect(page.getByRole("heading", { name: "Entrega del equipo 1" })).toBeVisible();
+  const studentContext = await browser.newContext();
+  const studentPage = await studentContext.newPage();
+  try {
+    await studentPage.goto(page.url());
+    await studentPage.getByLabel("Correo institucional").fill(studentEmail);
+    await studentPage.getByLabel("Contraseña", { exact: true }).fill(studentPassword);
+    await studentPage.getByRole("button", { name: "Ingresar con correo y contraseña" }).click();
+    await expect(studentPage.getByRole("heading", { name: /^Bienvenido/ })).toBeVisible();
+    const studentAccess = await studentPage.evaluate(async () => {
+      const response = await fetch("/api/admin/access");
+      return { status: response.status, access: await response.json() };
+    });
+    expect(studentAccess.status).toBe(200);
+    expect(studentAccess.access.permissions).toEqual(expect.arrayContaining(["team.choose", "team.submit"]));
+    expect(studentAccess.access.permissions).not.toContain("project.evaluate");
 
-  await page.getByLabel(/^Título/).fill("CNTXT E2E shared submission");
-  await page.getByLabel(/^Resumen/).fill("Synthetic team summary.");
-  await page.getByLabel(/^Conclusiones/).fill("Synthetic team conclusions.");
-  await page.getByRole("button", { name: "Guardar entrega compartida" }).click();
-  await expect(page.locator(".alert.success")).toContainText("Entrega del equipo guardada.");
+    await studentPage.getByRole("link", { name: "Equipos y entrega", exact: true }).click();
+    await expect(studentPage.getByRole("heading", { name: "Equipos y entrega final" })).toBeVisible();
+    await expect(studentPage).toHaveURL(/\/student\/work$/);
+    const teamOption = studentPage.getByRole("radio", { name: /Equipo 1: CNTXT E2E Team/ });
+    await expect(teamOption).toBeEnabled();
+    const selectionResponse = studentPage.waitForResponse(
+      (response) => response.url().includes("/api/student/teams") && response.request().method() === "PUT"
+    );
+    await teamOption.click();
+    expect((await selectionResponse).ok()).toBeTruthy();
+    await expect(teamOption).toBeChecked();
+    await expect(studentPage.getByRole("heading", { name: "Entrega del equipo 1" })).toBeVisible();
+
+    await studentPage.getByLabel(/^Título/).fill("CNTXT E2E shared submission");
+    await studentPage.getByLabel(/^Resumen/).fill("Synthetic team summary.");
+    await studentPage.getByLabel(/^Conclusiones/).fill("Synthetic team conclusions.");
+    await studentPage.getByRole("button", { name: "Guardar entrega compartida" }).click();
+    await expect(studentPage.locator(".alert.success")).toContainText("Entrega del equipo guardada.");
+  } finally {
+    await studentContext.close();
+  }
 
   await page.getByRole("link", { name: "Evaluar proyectos", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Evaluar proyectos por equipo" })).toBeVisible();
   await expect(page).toHaveURL(/\/projects\/evaluate$/);
   await page.goBack();
-  await expect(page.getByRole("heading", { name: "Equipos y entrega final" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: /^Bienvenido/ })).toBeVisible();
   await page.goForward();
   await expect(page.getByRole("heading", { name: "Evaluar proyectos por equipo" })).toBeVisible();
   await page.reload();
@@ -165,8 +188,8 @@ test("retries teacher evaluations and results without presenting failures as emp
 });
 
 test("keeps local drafts across project refreshes and retains edits after a failed save", async ({ page }) => {
-  if (!teacherEmail || !teacherPassword) {
-    throw new Error("The isolated E2E environment must provide synthetic teacher credentials.");
+  if (!studentEmail || !studentPassword) {
+    throw new Error("The isolated E2E environment must provide synthetic student credentials.");
   }
 
   const teams = [
@@ -208,8 +231,8 @@ test("keeps local drafts across project refreshes and retains edits after a fail
   }));
 
   await page.goto("/");
-  await page.getByLabel("Correo institucional").fill(teacherEmail);
-  await page.getByLabel("Contraseña", { exact: true }).fill(teacherPassword);
+  await page.getByLabel("Correo institucional").fill(studentEmail);
+  await page.getByLabel("Contraseña", { exact: true }).fill(studentPassword);
   await page.getByRole("button", { name: "Ingresar con correo y contraseña" }).click();
   await expect(page.getByRole("heading", { name: /^Bienvenido/ })).toBeVisible();
 
@@ -273,7 +296,7 @@ test("keeps local drafts across project refreshes and retains edits after a fail
     leaveWarningShown = dialog.message().includes("cambios de entrega sin guardar");
     await dialog.dismiss();
   });
-  await page.getByRole("link", { name: "Evaluar proyectos", exact: true }).click();
+  await page.getByRole("link", { name: "Consultar resultados", exact: true }).click();
   expect(leaveWarningShown).toBe(true);
   await expect(page.getByRole("heading", { name: "Equipos y entrega final" })).toBeVisible();
   await expect(projectA.getByLabel("Título")).toHaveValue("Unsaved A title");

@@ -36,5 +36,6 @@ await setupTestDatabase({
   authSecret: process.env.BETTER_AUTH_SECRET ?? "cntxt-local-fixture-secret-at-least-32-characters",
   baseURL: process.env.BETTER_AUTH_URL ?? "http://localhost:3000",
   allowedOrigins,
+  studentEmail: process.env.CNTXT_TEST_STUDENT_EMAIL,
   otherDatabaseUrls: [process.env.DATABASE_URL]
 });

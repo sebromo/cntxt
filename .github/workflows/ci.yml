@@ -110,6 +110,7 @@ jobs:
           BETTER_AUTH_SECRET: cntxt-ci-csv-e2e-secret-with-at-least-32-characters
           ALLOWED_ORIGIN: http://localhost:5173
           GOOGLE_ALLOWED_DOMAINS: example.test
+          CNTXT_TEST_STUDENT_EMAIL: estudiante.alpha@example.test
         run: npm run db:setup-test -w @cntxt/api
       - name: Bootstrap isolated CSV preview administrator
         env:
@@ -125,12 +126,6 @@ jobs:
           PGPASSWORD: cntxt-ci-only-password
         run: |
           psql --host 127.0.0.1 --username cntxt --dbname cntxt_csv_e2e_test -v ON_ERROR_STOP=1 <<'SQL'
-          INSERT INTO cntxt.student_auth_links (auth_user_id, student_id, linked_by)
-          SELECT id, 'CNTXT-TEST-STUDENT-A', id
-          FROM cntxt."user" WHERE email = 'docente.alpha@example.test'
-          ON CONFLICT (student_id) DO UPDATE SET
-            auth_user_id = EXCLUDED.auth_user_id, linked_by = EXCLUDED.linked_by;
-
           INSERT INTO cntxt.project_teams (project_id, team_number, team_title, project_type)
           SELECT project_id, 1, 'CNTXT E2E Team', 'PA'
           FROM cntxt.classroom_projects
@@ -158,8 +153,11 @@ jobs:
           CNTXT_TEST_WEB_URL: http://localhost:5173
           CNTXT_TEST_TEACHER_EMAIL: docente.alpha@example.test
           CNTXT_TEST_TEACHER_PASSWORD: cntxt-local-2026
+          CNTXT_TEST_STUDENT_EMAIL: estudiante.alpha@example.test
+          CNTXT_TEST_STUDENT_PASSWORD: cntxt-local-2026
           CNTXT_TEST_ADMIN_EMAIL: test-admin@example.test
           CNTXT_TEST_ADMIN_PASSWORD: cntxt-ci-preview-admin-password
+          CNTXT_PLAYWRIGHT_OUTPUT_DIR: ${{ runner.temp }}/cntxt-playwright-results
         run: |
           set -euo pipefail
           node apps/api/dist/server.js >/tmp/cntxt-api-e2e.log 2>&1 &
@@ -186,6 +184,14 @@ jobs:
           fi
           npm run test:e2e --workspace @cntxt/web -- \
             project-draft.spec.ts import-preview.spec.ts team-evaluation.spec.ts
+      - name: Upload Playwright diagnostics
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: playwright-diagnostics
+          path: ${{ runner.temp }}/cntxt-playwright-results
+          if-no-files-found: ignore
+          retention-days: 7
       - name: Build API image
         run: docker build --tag cntxt-api:ci .
       - name: Build web image

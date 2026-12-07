@@ -232,6 +232,7 @@ env -u CNTXT_IMPORT_TEST_DATABASE_URL \
   BETTER_AUTH_SECRET="$auth_secret" \
   ALLOWED_ORIGIN="$test_origin" \
   GOOGLE_ALLOWED_DOMAINS=example.test \
+  CNTXT_TEST_STUDENT_EMAIL=estudiante.alpha@example.test \
   npm run db:setup-test -w @cntxt/api
 
 env -u AUTH_TEST_DATABASE_URL -u CNTXT_IMPORT_TEST_DATABASE_URL \
@@ -247,12 +248,6 @@ env -u AUTH_TEST_DATABASE_URL -u CNTXT_IMPORT_TEST_DATABASE_URL \
   export PGPASSWORD="$postgres_password"
   docker exec -i --env PGPASSWORD "$container_name" \
     psql --host 127.0.0.1 --username cntxt --dbname cntxt_csv_e2e_test --set ON_ERROR_STOP=1 <<'SQL'
-INSERT INTO cntxt.student_auth_links (auth_user_id, student_id, linked_by)
-SELECT id, 'CNTXT-TEST-STUDENT-A', id
-FROM cntxt."user" WHERE email = 'docente.alpha@example.test'
-ON CONFLICT (student_id) DO UPDATE SET
-  auth_user_id = EXCLUDED.auth_user_id, linked_by = EXCLUDED.linked_by;
-
 INSERT INTO cntxt.project_teams (project_id, team_number, team_title, project_type)
 SELECT project_id, 1, 'CNTXT E2E Team', 'PA'
 FROM cntxt.classroom_projects
@@ -325,6 +320,8 @@ env -u DATABASE_URL \
   CNTXT_TEST_WEB_URL=http://localhost:5173 \
   CNTXT_TEST_TEACHER_EMAIL=docente.alpha@example.test \
   CNTXT_TEST_TEACHER_PASSWORD=cntxt-local-2026 \
+  CNTXT_TEST_STUDENT_EMAIL=estudiante.alpha@example.test \
+  CNTXT_TEST_STUDENT_PASSWORD=cntxt-local-2026 \
   CNTXT_TEST_ADMIN_EMAIL=test-admin@example.test \
   CNTXT_TEST_ADMIN_PASSWORD="$admin_password" \
   CNTXT_PLAYWRIGHT_OUTPUT_DIR="$playwright_results" \
