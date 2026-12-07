@@ -25,6 +25,7 @@ services:
     environment:
       NODE_ENV: production
       DATABASE_URL: ${DATABASE_URL:?Set DATABASE_URL in .env}
+      PUBLIC_URL: ${PUBLIC_URL:-}
     command: ["sh", "-c", "node apps/api/dist/migrate.js && node apps/api/dist/migrate-auth.js"]
     depends_on:
       db:
@@ -42,11 +43,11 @@ services:
       BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET:-}
       CNTXT_AUTH_SECRET_FILE: /var/lib/cntxt/auth/better-auth-secret
       AUTH_BOOTSTRAP_PASSWORD: ${AUTH_BOOTSTRAP_PASSWORD:-}
+      PUBLIC_URL: ${PUBLIC_URL:-}
+      ALLOWED_ORIGIN: ${ALLOWED_ORIGIN:-http://localhost:8080}
+      BETTER_AUTH_URL: ${BETTER_AUTH_URL:-http://localhost:8080}
     volumes:
       - cntxt-auth-secret:/var/lib/cntxt/auth
-    depends_on:
-      api:
-        condition: service_healthy
     restart: "no"
 
   api:
@@ -62,8 +63,9 @@ services:
       LOG_LEVEL: ${LOG_LEVEL:-info}
       TRUST_PROXY: ${TRUST_PROXY:-loopback}
       DATABASE_URL: ${DATABASE_URL:?Set DATABASE_URL in .env}
-      ALLOWED_ORIGIN: http://localhost:8080
-      BETTER_AUTH_URL: http://localhost:8080
+      PUBLIC_URL: ${PUBLIC_URL:-}
+      ALLOWED_ORIGIN: ${ALLOWED_ORIGIN:-http://localhost:8080}
+      BETTER_AUTH_URL: ${BETTER_AUTH_URL:-http://localhost:8080}
       BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET:-}
       CNTXT_AUTH_SECRET_FILE: /var/lib/cntxt/auth/better-auth-secret
       LEGACY_AUTH_SETTINGS_ENCRYPTION_KEY: ${LEGACY_AUTH_SETTINGS_ENCRYPTION_KEY:-}

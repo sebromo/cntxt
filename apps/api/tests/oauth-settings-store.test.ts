@@ -32,8 +32,8 @@ const baseConfig: AuthConfig = {
   allowPasswordSignUp: false
 };
 
-const createFakePool = () => {
-  let row: StoredRow | undefined;
+const createFakePool = (initialRow?: StoredRow) => {
+  let row = initialRow;
   const statements: Array<{ text: string; values: unknown[] }> = [];
   const query = async (text: string, values: unknown[] = []) => {
     statements.push({ text, values });
@@ -90,6 +90,40 @@ const serviceFor = (pool: Pool, runtime: AuthRuntime, config: AuthConfig) =>
   });
 
 describe("OAuth settings service and repository", () => {
+  it("keeps database-managed URLs and origins authoritative over environment defaults", async () => {
+    const savedSettings: StoredRow = {
+      auth_base_url: "https://saved.example.test",
+      allowed_origins: ["https://saved.example.test"],
+      allowed_domains: ["institution.example"],
+      password_enabled: true,
+      google_client_id: "",
+      google_client_secret_ciphertext: null,
+      settings_version: 4,
+      updated_by: "admin-user",
+      updated_at: new Date("2026-01-01T00:00:00.000Z")
+    };
+    const fake = createFakePool(savedSettings);
+    pools.push(fake.pool);
+    const runtime = new AuthRuntime(fake.pool, {
+      ...baseConfig,
+      baseURL: "https://environment.example.test",
+      allowedOrigins: ["https://environment.example.test"]
+    });
+    const service = serviceFor(fake.pool, runtime, baseConfig);
+
+    await service.initialize();
+
+    expect(runtime.snapshot()).toMatchObject({
+      baseURL: "https://saved.example.test",
+      allowedOrigins: ["https://saved.example.test"],
+      allowedDomains: ["institution.example"]
+    });
+    expect(
+      fake.statements.some((statement) => statement.text.includes("INSERT INTO cntxt.installation_auth_settings"))
+    ).toBe(false);
+    expect(fake.getRow()).toEqual(savedSettings);
+  });
+
   it("initializes safely with password access and no Google domain policy", async () => {
     const fake = createFakePool();
     pools.push(fake.pool);

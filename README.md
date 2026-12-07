@@ -53,26 +53,21 @@ describes dependency rules.
   the all-in-one setup.
 - Node.js 26 LTS and npm 10+ for development from source.
 
-Clone the repository you have access to, then start the local stack:
+Clone the repository you have access to and run the guided installer:
 
 ```bash
 git clone <repository-url> CNTXT
 cd CNTXT
-cp .env.example .env
+./install.sh
 ```
 
-In `.env`, set a strong `POSTGRES_PASSWORD` and the same URL-encoded password in `DATABASE_URL`. Keep `.env` private. The installation starts with password authentication at `http://localhost:8080`; configure the final public URL and optional authentication providers later in **Servidor**.
+The installer checks Docker, requests the canonical public URL and initial
+administrator details, generates database credentials, protects `.env`, applies
+migrations, creates the administrator through the one-time secure bootstrap,
+and waits for service health checks. It never removes volumes or overwrites
+existing configuration. Open the reviewed application URL to sign in.
 
-Build and start the application:
-
-```bash
-docker compose up --build -d
-docker compose ps --all
-docker compose logs --tail=50 db api
-curl --fail http://localhost:3000/health
-```
-
-Open <http://localhost:8080>. PostgreSQL initializes database `cntxt` owned by account `cntxt`, using UTF-8. The one-shot `migrate` service applies application and Better Auth schema migrations from version-controlled files before the API starts; both migration stages and the API use `DATABASE_URL`. A failed migration prevents API startup. The named `cntxt-postgres` volume persists across restarts and upgrades; `docker compose down` does not remove it. Never use `docker compose down -v` unless you intend to delete the local database.
+For development from source, continue to use `.env.example` as described below.
 
 This starts an empty database schema; it does not load institutional records or create an administrator. Academic use requires approved CNTXT data, an active teacher identity, and an explicitly authorized administrator. Coordinate initial data and account provisioning with the CNTXT database operator before treating a fresh installation as ready for users.
 
@@ -106,15 +101,25 @@ procedures require isolated test environments; see [TESTING.md](TESTING.md).
 
 ## Configure Google OAuth
 
-The first API startup creates database-backed settings using the local Compose URL and an empty Google domain policy. Optional services and server preferences are configured afterward through **Servidor**; updates activate without an API restart or frontend rebuild. The Google Client Secret is encrypted using an AES-256-GCM key derived from the stable Better Auth secret with HKDF-SHA-256 and a CNTXT-specific context; it is never returned to the browser.
+The installer seeds database-backed authentication settings from the canonical
+`PUBLIC_URL`. After initialization, settings saved through **Servidor** take
+precedence over environment values; changing the environment does not overwrite
+those settings. Optional services and server preferences are configured
+through **Servidor**; the Google Client Secret is encrypted using an
+AES-256-GCM key derived from the stable Better Auth secret with HKDF-SHA-256
+and a CNTXT-specific context, and is never returned to the browser.
 
-For an empty installation, set `AUTH_BOOTSTRAP_PASSWORD` to a strong temporary password in the private `.env`, then create the first administrator using the account they intend to administer:
+The initial administrator is created by the installer using the one-time
+operator-controlled bootstrap. To retry bootstrap after an interrupted first
+installation, use `./install.sh bootstrap`; the command refuses to run if an
+administrator already exists. The temporary password is not written to `.env`.
 
-```bash
-npm run admin:bootstrap -w @cntxt/api -- admin@institution.edu "CNTXT Administrator"
-```
-
-For the default Compose stack, set `AUTH_BOOTSTRAP_PASSWORD` in the private root `.env` and run `docker compose --profile admin-bootstrap run --rm admin-bootstrap admin@institution.edu "CNTXT Administrator"`. The one-time CLI derives the initial exact allowed email domain from this verified bootstrap identity; no domain placeholder is needed. It does not require an existing teacher and does not expose a public setup route. Remove the temporary password afterward. Sign in locally, then configure the public URL and optional services in **Servidor**.
+Manage additional administrator identities and privileges with
+`./install.sh admins`. Change the canonical URL with `./install.sh configure`;
+the operation preserves the allowed email-domain policy and existing OAuth
+credentials. Application updates and daily operations are available through
+`./install.sh` or its explicit `update`, `start`, `stop`, `restart`, `status`,
+and `logs` commands.
 
 Create a Google Cloud OAuth client of type **Web application**. Add the browser origin shown under **Servidor → HTTP** to **Authorized JavaScript origins** and the calculated redirect URI shown under **Servidor → Autenticación** to **Authorized redirect URIs**. Local development uses frontend origin `http://localhost:5173` and callback `http://localhost:3000/api/auth/callback/google`; default Compose starts at `http://localhost:8080`. Add the test account to the consent screen if the app is in Testing status.
 
@@ -122,14 +127,13 @@ In **Servidor → Autenticación**, enter one or more exact email domains, the G
 
 Docker generates the Better Auth secret once and stores it in the persistent `cntxt-auth-secret` volume, outside PostgreSQL. Back up and restore that volume together with the database; losing it invalidates sessions and prevents decryption of saved Google credentials. Existing installations can retain their current `BETTER_AUTH_SECRET` in their private `.env` for the first startup after upgrading, which seeds the persistent volume. Once the volume contains a secret, that value is authoritative; changing or removing the environment variable does not rotate it. Secret rotation is not automated; plan for its session and saved OAuth credential effects before replacing the persisted value. Existing installations with legacy encrypted Google credentials can temporarily set `LEGACY_AUTH_SETTINGS_ENCRYPTION_KEY` to their previous 32-byte hex key; saving the OAuth settings again re-encrypts the credential with the derived key. Never put secrets in `apps/web/.env`, a `VITE_*` variable, or a frontend build argument. Never share the Google Client Secret in an issue or chat.
 
-Academic administrators use the admin workspace to upload CSVs, inspect grouped validation issues, reconciliation counts, warnings, and local-correction differences, then explicitly apply the accepted rows. Student and teacher identity is their identification number; the first valid occurrence supplies their personal fields, while later occurrences still contribute course, group, and enrollment data. Courses are keyed by `CodigoInterno`; synonyms are retained independently by program and department. A group is keyed by internal course code plus group number. If multiple valid teacher IDs are reported for that group, it remains unassigned and its enrollments are retained. Each enrollment belongs to its own period, so a file may contain multiple periods and a missing period rejects only that row. CSV staging excludes personal email, phone, cellphone, and residential address. Importing does not cancel enrollments absent from the file or deactivate omitted groups. Explicit `cancelada` records deactivate only their matching enrollment, and local overrides remain effective while incoming source differences are reported. Staged data does not modify academic records until confirmation; rows with errors are excluded while accepted rows can still be applied. To bootstrap or revoke the admin allowlist, use verified Better Auth user IDs with the runtime `DATABASE_URL`:
+Academic administrators use the admin workspace to upload CSVs, inspect grouped validation issues, reconciliation counts, warnings, and local-correction differences, then explicitly apply the accepted rows. Student and teacher identity is their identification number; the first valid occurrence supplies their personal fields, while later occurrences still contribute course, group, and enrollment data. Courses are keyed by `CodigoInterno`; synonyms are retained independently by program and department. A group is keyed by internal course code plus group number. If multiple valid teacher IDs are reported for that group, it remains unassigned and its enrollments are retained. Each enrollment belongs to its own period, so a file may contain multiple periods and a missing period rejects only that row. CSV staging excludes personal email, phone, cellphone, and residential address. Importing does not cancel enrollments absent from the file or deactivate omitted groups. Explicit `cancelada` records deactivate only their matching enrollment, and local overrides remain effective while incoming source differences are reported. Staged data does not modify academic records until confirmation; rows with errors are excluded while accepted rows can still be applied. Use `./install.sh admins` for administrator account changes; it uses the application's authorization service and protects the last active administrator.
 
-```bash
-DATABASE_URL="$DATABASE_URL" npm run admin:access -w @cntxt/api -- grant <target-user-id> <operator-user-id>
-DATABASE_URL="$DATABASE_URL" npm run admin:access -w @cntxt/api -- revoke <target-user-id> <operator-user-id>
-```
-
-For first installation, see [Deployment](docs/operations/deployment.md) for Docker Compose with local PostgreSQL or the external-PostgreSQL Compose variant. The one-shot migration service gates API startup. PostgreSQL is not published on the host by default, and the named volume persists across normal restarts and updates.
+For fresh or existing installations, upgrades, administrator management, and
+routine operations, see [Deployment](docs/operations/deployment.md). The
+one-shot migration service gates API startup. PostgreSQL is not published on
+the host by default, and the named volume persists across normal restarts and
+updates.
 
 For password-only local use, Google credentials are not required. To test real Google OAuth, configure the Client ID and Secret in the admin panel and register the redirect URI shown there in Google Cloud Console.
 

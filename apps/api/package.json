@@ -13,6 +13,7 @@
     "auth:provision": "npm run build && node dist/provision-password-user.js",
     "admin:bootstrap": "npm run build && node dist/bootstrap-admin.js",
     "admin:access": "npm run build && node dist/provision-admin.js",
+    "install:manage": "npm run build && node dist/installation-management.js",
     "test": "vitest run",
     "lint": "eslint src tests",
     "typecheck": "tsc --noEmit"

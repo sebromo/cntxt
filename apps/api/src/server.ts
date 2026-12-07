@@ -1,17 +1,14 @@
 import { Pool } from "pg";
 import pino from "pino";
 import { createApp } from "./app";
-import { AccessControlService } from "@cntxt/backend/access-control";
 import { AcademicAdminService } from "@cntxt/backend/academic-administration";
 import { AcademicDataService } from "@cntxt/backend/academic-data";
 import { AcademicImportService } from "@cntxt/backend/academic-imports";
 import { BrandingService } from "@cntxt/backend/branding";
-import { OAuthSettingsService } from "@cntxt/backend/oauth-settings";
 import { ProjectService } from "@cntxt/backend/projects";
 import { ServerAdministrationService } from "@cntxt/backend/server-administration";
 import { TeamEvaluationService } from "@cntxt/backend/team-evaluation";
 import {
-  PostgresAccessControlRepository,
   PostgresAcademicAdminRepository,
   PostgresAcademicCatalogRepository,
   PostgresAcademicGroupRepository,
@@ -27,10 +24,10 @@ import {
 import { readAcademicCsv } from "./infrastructure/academic-csv-reader";
 import { AuthRuntime } from "./auth-runtime";
 import { loadConfig } from "./config";
-import { PostgresOAuthSettingsRepository } from "./infrastructure/postgres/oauth-settings-repository";
 import { ApiServerDiagnostics, TemporaryUploadCleaner } from "./infrastructure/server-administration-runtime";
 import { FilesystemBrandingStorage } from "./infrastructure/filesystem-branding-storage";
 import { assertPostgres19 } from "@cntxt/backend/database";
+import { createAdministrationServices } from "./maintenance-composition";
 
 const config = loadConfig();
 const logger = pino({
@@ -52,11 +49,12 @@ config.env.PG_POOL = pool;
 
 await assertPostgres19(pool);
 const authRuntime = new AuthRuntime(pool, config.auth);
-const accessControlRepository = new PostgresAccessControlRepository(config.env);
-const accessControlService = new AccessControlService(accessControlRepository);
-const oauthSettings = new OAuthSettingsService(
-  new PostgresOAuthSettingsRepository(pool, authRuntime, config.auth, process.env.LEGACY_AUTH_SETTINGS_ENCRYPTION_KEY),
-  accessControlService
+const { authorization: accessControlService, oauthSettings } = createAdministrationServices(
+  config.env,
+  pool,
+  authRuntime,
+  config.auth,
+  process.env.LEGACY_AUTH_SETTINGS_ENCRYPTION_KEY
 );
 await oauthSettings.initialize();
 const serverSettings = new ServerAdministrationService(

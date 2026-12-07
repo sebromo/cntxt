@@ -1,6 +1,6 @@
 import { ApplicationError } from "../errors";
 import type { SiteBrandingTheme } from "@cntxt/shared";
-import type { AccessControlRepository } from "../ports/access-control-repository";
+import type { AccessControlRepository, AdministratorIdentity } from "../ports/access-control-repository";
 import type { ProjectPermissionPort } from "../ports/project-repository";
 import type { SiteAuthorizationPort } from "../ports/site-authorization";
 import {
@@ -56,6 +56,19 @@ export class AccessControlService implements ProjectPermissionPort, SiteAuthoriz
       throw new ApplicationError("INVALID_ROLE", "Este rol requiere un vínculo académico explícito.");
     }
     await this.repository.updateUserRole(actorUserId, authUserId, role, assign);
+  }
+
+  async recordAdministratorIdentityChange(
+    actorUserId: string,
+    authUserId: string,
+    previous: AdministratorIdentity,
+    next: AdministratorIdentity
+  ): Promise<void> {
+    await this.requireAdministrator(actorUserId);
+    if (!authUserId || !(await this.repository.isAdministrator(authUserId))) {
+      throw new ApplicationError("ADMIN_REQUIRED", "El usuario debe ser un administrador activo.");
+    }
+    await this.repository.recordAdministratorIdentityChange(actorUserId, authUserId, previous, next);
   }
 
   async linkStudentIdentity(actorUserId: string, studentId: string, authUserId: string): Promise<void> {

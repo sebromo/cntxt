@@ -176,6 +176,7 @@ const sourceBoundaryViolations = (
   packageExports: Record<string, { import: string }>
 ): string[] => {
   const violations: string[] = [];
+  const compositionRoots = new Set(["apps/api/src/server.ts", "apps/api/src/maintenance-composition.ts"]);
   const publicDomainPolicyExports = new Map<string, Set<string>>();
   for (const source of sources.filter(({ path }) => path.startsWith("packages/backend/src/public/"))) {
     const entryName = source.path.match(/^packages\/backend\/src\/public\/([a-z-]+)\.ts$/)?.[1];
@@ -275,6 +276,7 @@ const sourceBoundaryViolations = (
         (sourceApplicationFeature === "branding" || sourceApplicationFeature === "oauth-settings");
       const sourceBackendFeature = backendFeature(source.path);
       const targetBackendFeature = backendFeature(targetPath);
+      const isCompositionRoot = compositionRoots.has(source.path);
       if (
         sourceBackendFeature &&
         targetBackendFeature &&
@@ -297,36 +299,23 @@ const sourceBoundaryViolations = (
       ) {
         violations.push(`${source.path}: API imports a private backend implementation ${specifier}`);
       }
-      if (
-        isApiSource &&
-        !isRoute &&
-        source.path !== "apps/api/src/server.ts" &&
-        /@cntxt\/backend\/composition/.test(specifier)
-      ) {
-        violations.push(`${source.path}: composition entry point is restricted to server.ts`);
+      if (isApiSource && !isRoute && !isCompositionRoot && /@cntxt\/backend\/composition/.test(specifier)) {
+        violations.push(`${source.path}: composition entry point is restricted to API composition roots`);
       }
-      if (
-        isApiSource &&
-        source.path !== "apps/api/src/server.ts" &&
-        targetPath.startsWith("packages/backend/src/infrastructure/")
-      ) {
-        violations.push(`${source.path}: constructs or imports a backend adapter outside server.ts`);
+      if (isApiSource && !isCompositionRoot && targetPath.startsWith("packages/backend/src/infrastructure/")) {
+        violations.push(`${source.path}: constructs or imports a backend adapter outside an API composition root`);
       }
-      if (
-        isApiSource &&
-        source.path !== "apps/api/src/server.ts" &&
-        targetPath.startsWith("apps/api/src/infrastructure/postgres/")
-      ) {
-        violations.push(`${source.path}: imports a PostgreSQL adapter outside server.ts`);
+      if (isApiSource && !isCompositionRoot && targetPath.startsWith("apps/api/src/infrastructure/postgres/")) {
+        violations.push(`${source.path}: imports a PostgreSQL adapter outside an API composition root`);
       }
     }
 
     if (
       isApiSource &&
-      source.path !== "apps/api/src/server.ts" &&
+      !compositionRoots.has(source.path) &&
       constructorNames(source).some((name) => /^Postgres[A-Za-z]+(?:Repository|Lease)$/.test(name))
     ) {
-      violations.push(`${source.path}: constructs a PostgreSQL adapter outside server.ts`);
+      violations.push(`${source.path}: constructs a PostgreSQL adapter outside an API composition root`);
     }
   }
   return violations;
@@ -477,13 +466,14 @@ describe("architecture boundaries", () => {
     expect(violations).toEqual([]);
   });
 
-  it("constructs PostgreSQL adapters only in the API composition root", async () => {
+  it("constructs PostgreSQL adapters only in API composition roots", async () => {
     const sources = await sourceText(join(repositoryRoot, "apps/api/src"));
     const adapterConstruction =
       /from\s+["'][^"']*infrastructure\/postgres(?:\/|["'])|new\s+Postgres[A-Za-z]+Repository/;
+    const compositionRoots = new Set(["apps/api/src/server.ts", "apps/api/src/maintenance-composition.ts"]);
 
     expect(
-      sources.filter(({ path, content }) => path !== "apps/api/src/server.ts" && adapterConstruction.test(content))
+      sources.filter(({ path, content }) => !compositionRoots.has(path) && adapterConstruction.test(content))
     ).toEqual([]);
   });
 
@@ -675,6 +665,6 @@ describe("architecture boundaries", () => {
     expect(violations.join("\n")).toContain("API imports a private backend implementation");
     expect(violations.join("\n")).toContain("route imports domain policy through");
     expect(violations.join("\n")).toContain("unapproved backend subpath");
-    expect(violations.join("\n")).toContain("constructs a PostgreSQL adapter outside server.ts");
+    expect(violations.join("\n")).toContain("constructs a PostgreSQL adapter outside an API composition root");
   });
 });

@@ -4,6 +4,7 @@ dist/
 .env
 .env.*
 !.env.example
+.cntxt-installation
 *.local
 .dev.vars
 # Local clasp credentials and editor settings

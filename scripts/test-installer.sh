@@ -1,0 +1,113 @@
+#!/usr/bin/env bash
+set -Eeuo pipefail
+
+SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
+source "$SCRIPT_DIR/install.sh"
+
+TMP_DIR="$(mktemp -d)"
+trap 'rm -rf -- "$TMP_DIR"' EXIT
+
+docker() {
+  printf '%s\n' "$*" >>"$FAKE_DOCKER_LOG"
+  if [[ "$1" == info || "$2" == version ]]; then return 0; fi
+  if [[ "$1" == volume && -n "${FAKE_DOCKER_VOLUME:-}" ]]; then printf '%s\n' "$FAKE_DOCKER_VOLUME"; return 0; fi
+  if [[ "$1" == ps && -n "${FAKE_DOCKER_CONTAINER:-}" ]]; then printf '%s\n' "$FAKE_DOCKER_CONTAINER"; return 0; fi
+  if [[ "$1" == run && -n "${FAKE_EXTERNAL_INITIALIZED:-}" ]]; then printf '%s\n' "$FAKE_EXTERNAL_INITIALIZED"; return 0; fi
+  if [[ "${FAKE_FAIL_MIGRATE:-}" == yes && "$*" == *"run --rm migrate"* ]]; then return 42; fi
+  return 0
+}
+
+assert_equal() {
+  [[ "$1" == "$2" ]] || {
+    printf 'Expected <%s>, got <%s>\n' "$2" "$1" >&2
+    exit 1
+  }
+}
+
+setup_root() {
+  ROOT_DIR="$TMP_DIR/$1"
+  mkdir -p "$ROOT_DIR"
+  COMPOSE_FILE=docker-compose.yml
+  INSTALL_MARKER="$ROOT_DIR/.cntxt-installation"
+  : >"$ROOT_DIR/docker-compose.yml"
+  FAKE_DOCKER_LOG="$ROOT_DIR/docker.log"
+  : >"$FAKE_DOCKER_LOG"
+  unset FAKE_DOCKER_VOLUME FAKE_DOCKER_CONTAINER FAKE_FAIL_MIGRATE
+}
+
+setup_root state
+assert_equal "$(detect_installation_state)" fresh
+touch "$ROOT_DIR/.env"
+assert_equal "$(detect_installation_state)" existing
+rm "$ROOT_DIR/.env"
+FAKE_DOCKER_VOLUME=cntxt-postgres
+assert_equal "$(detect_installation_state)" existing
+unset FAKE_DOCKER_VOLUME
+FAKE_DOCKER_CONTAINER=container-id
+assert_equal "$(detect_installation_state)" existing
+unset FAKE_DOCKER_CONTAINER
+touch "$ROOT_DIR/.env.local-preview"
+assert_equal "$(detect_installation_state)" existing
+rm "$ROOT_DIR/.env.local-preview"
+
+setup_root external
+COMPOSE_FILE=docker-compose.external.yml
+: >"$ROOT_DIR/docker-compose.external.yml"
+export CNTXT_DATABASE_URL=postgres://test
+export FAKE_EXTERNAL_INITIALIZED=t
+assert_equal "$(detect_installation_state)" existing
+export FAKE_EXTERNAL_INITIALIZED=f
+assert_equal "$(detect_installation_state)" fresh
+unset CNTXT_DATABASE_URL FAKE_EXTERNAL_INITIALIZED
+
+validate_public_url "https://cntxt.example.test"
+validate_public_url "http://localhost:8080/"
+if validate_public_url "http://cntxt.example.test"; then exit 1; fi
+if validate_public_url "https://cntxt.example.test/path"; then exit 1; fi
+validate_email "admin@institution.example"
+if validate_email "not-an-email"; then exit 1; fi
+
+setup_root fresh
+export CNTXT_INSTALL_CONFIRM=yes
+export CNTXT_PUBLIC_URL=https://cntxt.example.test
+export CNTXT_ADMIN_EMAIL=admin@institution.example
+export CNTXT_ADMIN_NAME="CNTXT Administrator"
+export CNTXT_ADMIN_PASSWORD=not-a-real-test-password
+fresh_wizard
+[[ -f "$ROOT_DIR/.env" && -f "$INSTALL_MARKER" ]]
+assert_equal "$(stat -c '%a' "$ROOT_DIR/.env")" 600
+grep -q '^POSTGRES_PASSWORD=[a-f0-9]\{64\}$' "$ROOT_DIR/.env"
+grep -q '^PUBLIC_URL=https://cntxt.example.test$' "$ROOT_DIR/.env"
+if grep -q 'not-a-real-test-password' "$ROOT_DIR/.env"; then
+  printf 'Administrator password must not be persisted in .env.\n' >&2
+  exit 1
+fi
+before="$(sha256sum "$ROOT_DIR/.env")"
+if (fresh_wizard >/dev/null 2>&1); then
+  printf 'Fresh setup must refuse to overwrite .env.\n' >&2
+  exit 1
+fi
+assert_equal "$(sha256sum "$ROOT_DIR/.env")" "$before"
+
+setup_root interrupted
+export FAKE_FAIL_MIGRATE=yes
+if (fresh_wizard >/dev/null 2>&1); then
+  printf 'The simulated migration failure should fail installation.\n' >&2
+  exit 1
+fi
+[[ -f "$ROOT_DIR/.env" ]]
+assert_equal "$(stat -c '%a' "$ROOT_DIR/.env")" 600
+[[ ! -e "$INSTALL_MARKER" ]]
+
+setup_root upgrade
+printf 'original configuration\n' >"$ROOT_DIR/.env"
+chmod 600 "$ROOT_DIR/.env"
+before="$(sha256sum "$ROOT_DIR/.env")"
+update_installation
+assert_equal "$(sha256sum "$ROOT_DIR/.env")" "$before"
+if grep -q 'admin-bootstrap' "$FAKE_DOCKER_LOG"; then
+  printf 'An upgrade must not rerun administrator bootstrap.\n' >&2
+  exit 1
+fi
+
+printf 'Installer detection, validation, secret-file permissions, no-overwrite, and retry-safety tests passed.\n'

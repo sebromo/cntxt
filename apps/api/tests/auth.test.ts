@@ -136,6 +136,25 @@ describe("authentication mode policy", () => {
     expect(config.env.DATABASE_URL).toBe("postgres://localhost/cntxt");
   });
 
+  it("derives authentication URL and trusted browser origin from PUBLIC_URL", () => {
+    stubPasswordEnvironment();
+    vi.stubEnv("PUBLIC_URL", "https://cntxt.example.test");
+    vi.stubEnv("BETTER_AUTH_URL", "https://legacy-auth.example.test");
+    vi.stubEnv("ALLOWED_ORIGIN", "https://legacy-web.example.test");
+
+    const config = loadConfig();
+
+    expect(config.auth.baseURL).toBe("https://cntxt.example.test");
+    expect(config.auth.allowedOrigins).toEqual(["https://cntxt.example.test"]);
+    expect(config.env.ALLOWED_ORIGIN).toBe("https://cntxt.example.test");
+  });
+
+  it("rejects an invalid canonical public URL", () => {
+    stubPasswordEnvironment();
+    vi.stubEnv("PUBLIC_URL", "http://cntxt.example.test");
+    expect(() => loadConfig()).toThrow(/PUBLIC_URL/);
+  });
+
   it("uses local Better Auth defaults only in development", () => {
     stubPasswordEnvironment();
     vi.stubEnv("BETTER_AUTH_URL", "");

@@ -8,7 +8,8 @@ export default defineConfig({
     "src/setup-test-db.ts",
     "src/provision-password-user.ts",
     "src/provision-admin.ts",
-    "src/bootstrap-admin.ts"
+    "src/bootstrap-admin.ts",
+    "src/installation-management.ts"
   ],
   format: ["esm"],
   platform: "node",

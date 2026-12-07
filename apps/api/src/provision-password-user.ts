@@ -3,6 +3,7 @@ import { resolve } from "node:path";
 import { Pool } from "pg";
 import { createAuth, isAllowedInstitutionalEmail, LOCAL_AUTH_DEFAULTS } from "./auth";
 import { assertPostgres19 } from "@cntxt/backend/database";
+import { initialPublicUrlConfiguration } from "./public-url";
 
 const currentDirectory = process.cwd();
 loadDotEnv({
@@ -47,6 +48,8 @@ try {
     process.env.GOOGLE_ALLOWED_DOMAINS ??
     process.env.GOOGLE_ALLOWED_DOMAIN ??
     "";
+  const publicUrl = initialPublicUrlConfiguration();
+  const publicUrlConfigured = Boolean(process.env.PUBLIC_URL?.trim());
   if (!allowedDomain || !isAllowedInstitutionalEmail(email, allowedDomain)) {
     throw new Error("Account email must use one of the configured domains.");
   }
@@ -55,11 +58,15 @@ try {
   }
   const auth = createAuth(pool, {
     mode: "password",
-    baseURL: savedSettings?.auth_base_url ?? process.env.BETTER_AUTH_URL ?? LOCAL_AUTH_DEFAULTS.baseURL,
+    baseURL:
+      savedSettings?.auth_base_url ??
+      (publicUrlConfigured ? publicUrl.publicURL : (process.env.BETTER_AUTH_URL ?? LOCAL_AUTH_DEFAULTS.baseURL)),
     secret: authSecret,
     allowedOrigins:
       savedSettings?.allowed_origins ??
-      (process.env.ALLOWED_ORIGIN ?? "http://localhost:5173").split(",").map((value) => value.trim()),
+      (publicUrlConfigured
+        ? [publicUrl.origin]
+        : (process.env.ALLOWED_ORIGIN ?? "http://localhost:5173").split(",").map((value) => value.trim())),
     allowedDomain,
     allowPasswordSignUp: true
   });

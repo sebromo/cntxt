@@ -21,14 +21,31 @@ the controlled dependency-update procedure, are documented in
 
 ## Standard Docker installation
 
-Requirements: Docker Engine, Docker Compose v2, and the Docker Buildx/BuildKit
-plugin (the production Dockerfiles use BuildKit dependency-cache mounts).
+Requirements: Docker Engine, Docker Compose v2, Docker Buildx/BuildKit, and
+OpenSSL. Run the guided installer for a fresh deployment:
 
 ```bash
-cp .env.example .env
-# Edit the required settings.
-docker compose up --build -d
+git clone <repository-url> CNTXT
+cd CNTXT
+./install.sh
 ```
+
+The installer detects existing `.env` files, its installation marker, Compose
+containers, and CNTXT Docker volumes before selecting a workflow. For an
+external PostgreSQL installation, supply its URL only for read-only detection
+and initial configuration:
+
+```bash
+read -rs -p "External PostgreSQL DATABASE_URL: " CNTXT_DATABASE_URL
+printf '\n'
+export CNTXT_DATABASE_URL
+CNTXT_COMPOSE_FILE=docker-compose.external.yml ./install.sh
+unset CNTXT_DATABASE_URL
+```
+
+The external-database check reads only PostgreSQL catalog metadata and refuses
+fresh setup when the `cntxt` schema already exists. It does not initialize or
+modify the external server.
 
 The Dockerfiles pin Node.js and Nginx base images by digest. The API runtime
 upgrades six explicitly pinned Debian security packages instead of running an
@@ -48,16 +65,19 @@ remaining in the final image history.
 
 Set these values in `.env`:
 
-| Variable            | Meaning                                                                                                      |
-| ------------------- | ------------------------------------------------------------------------------------------------------------ |
-| `POSTGRES_DB`       | Database initialized by the official PostgreSQL image. Use `cntxt`.                                          |
-| `POSTGRES_USER`     | Initial database owner and the sole CNTXT account. Use `cntxt`.                                              |
-| `POSTGRES_PASSWORD` | Password for that account. Choose a strong random value.                                                     |
-| `DATABASE_URL`      | PostgreSQL URL used by both migrations and the API. Inside Compose, the host is `db` and the port is `5432`. |
+| Variable            | Meaning                                                                                                 |
+| ------------------- | ------------------------------------------------------------------------------------------------------- |
+| `POSTGRES_DB`       | Database initialized by the official PostgreSQL image. Use `cntxt`.                                     |
+| `POSTGRES_USER`     | Initial database owner and the sole CNTXT account. Use `cntxt`.                                         |
+| `POSTGRES_PASSWORD` | Installer-generated password for the single database account.                                           |
+| `DATABASE_URL`      | Installer-generated PostgreSQL URL used by migrations and API; Compose uses hostname `db`, port `5432`. |
+| `PUBLIC_URL`        | Canonical public application origin entered in the wizard; seeds authentication URL and browser origin. |
 
-Use the same database name, user, and password in `DATABASE_URL`. URL-encode
-reserved characters in its username or password; the example uses a URL-safe
-placeholder that must be replaced in both settings.
+The installer generates the internal database password and writes `.env`
+atomically with mode `0600`. Existing `.env` files are never overwritten.
+`PUBLIC_URL` must be an HTTPS origin without a path; HTTP is accepted only for
+loopback development. The generated Compose database password is URL-safe and
+is used consistently in `POSTGRES_PASSWORD` and `DATABASE_URL`.
 
 The official PostgreSQL image creates the `cntxt` database and account on
 first initialization, with UTF-8 encoding; the account owns the database and
@@ -125,13 +145,21 @@ API and frontend start only after migrations complete successfully. A
 migration error is reported by the `migrate` service and prevents API startup.
 Migrations are not run from HTTP requests or by each API replica.
 
-To deploy a newer application version, update the checkout/image and run:
+To upgrade an existing installation, preserve its `.env` and volumes, update
+the checkout, and invoke the installer:
 
 ```bash
-docker compose up --build -d
-docker compose ps --all
-docker compose logs --tail=100 migrate api
+git pull
+./install.sh
 ```
+
+The management menu's **Update application** operation builds images, applies
+pending migrations, restarts the required services, and checks health. It
+never invokes initial administrator bootstrap. The explicit equivalent is
+`./install.sh update`; for an external database use
+`CNTXT_COMPOSE_FILE=docker-compose.external.yml ./install.sh update`.
+Migration, build, and health failures leave `.env` and volumes intact for
+investigation and retry; no automatic rollback or data deletion is attempted.
 
 The migration ledger records applied versions, names, and checksums. Before
 applying pending migrations, the runner verifies that the ledger is a
@@ -201,6 +229,76 @@ docker compose --file docker-compose.external.yml logs --tail=100 migrate api
 
 The external mode does not initialize PostgreSQL or alter another service's
 database. Ensure `DATABASE_URL` targets a database dedicated to CNTXT.
+
+For ongoing external-database operations, select the same Compose file:
+
+```bash
+CNTXT_COMPOSE_FILE=docker-compose.external.yml ./install.sh update
+CNTXT_COMPOSE_FILE=docker-compose.external.yml ./install.sh status
+CNTXT_COMPOSE_FILE=docker-compose.external.yml ./install.sh logs
+```
+
+## Management commands
+
+The same entry point provides these operations; without an explicit operation,
+`./install.sh` opens the fresh-install wizard or existing-installation menu:
+
+```bash
+./install.sh admins       # Create, list, update, or deactivate administrators
+./install.sh configure    # Change canonical URL through validated settings
+./install.sh start
+./install.sh stop
+./install.sh restart
+./install.sh status
+./install.sh logs
+```
+
+Administrator provisioning uses Better Auth for identity changes and the
+application access-control service for role changes. The service refuses to
+remove the last administrator. Only the global administrator role is currently
+supported; privilege granularity is not exposed by this CLI. Changing the
+canonical URL updates the database-managed auth base URL and derives its
+browser origin, preserves allowed email domains and OAuth credentials, and
+restarts the API after confirmation.
+
+Environment values are seed configuration only: `PUBLIC_URL` initializes the
+database-managed auth URL/origin when no settings row exists. Once initialized,
+the database settings managed in **Servidor** are authoritative and are never
+silently replaced by later `.env` edits. Legacy installations continue to use
+their saved `auth_base_url` and `allowed_origins`; their first upgrade does not
+rewrite those values.
+
+Non-interactive administrator management uses the same service validations and
+requires explicit confirmation. Set `CNTXT_OPERATOR_EMAIL` to an active
+administrator, `CNTXT_CONFIRM=yes`, and `CNTXT_ADMIN_ACTION` to `1` (list), `2`
+(create/grant), `3` (update), or `4` (deactivate), then run
+`./install.sh admins`. Create/update use `CNTXT_ADMIN_EMAIL` and
+`CNTXT_ADMIN_NAME`; creating a new password identity also requires
+`CNTXT_NEW_ADMIN_PASSWORD`. Update/deactivate identify the current account
+with `CNTXT_TARGET_EMAIL`. A configuration change uses
+`CNTXT_OPERATOR_EMAIL`, `CNTXT_PUBLIC_URL`, and `CNTXT_CONFIRM=yes` with
+`./install.sh configure`. Do not put password values in shell command text or
+save them in `.env`; read them into environment variables without terminal
+echo and unset them after use.
+
+For automation, explicitly confirm a fresh install and provide the required
+answers as environment variables:
+
+```bash
+export CNTXT_PUBLIC_URL=https://cntxt.example.org
+export CNTXT_ADMIN_EMAIL=admin@institution.example
+export CNTXT_ADMIN_NAME="CNTXT Administrator"
+read -rs -p "Initial administrator password: " CNTXT_ADMIN_PASSWORD
+printf '\n'
+export CNTXT_ADMIN_PASSWORD CNTXT_INSTALL_CONFIRM=yes
+./install.sh install
+unset CNTXT_ADMIN_PASSWORD CNTXT_INSTALL_CONFIRM
+```
+
+Non-interactive upgrades use `./install.sh update`. The script requires the
+existing `.env`; it never reruns administrator bootstrap. External fresh
+installations additionally require `CNTXT_DATABASE_URL` and are checked
+read-only before any configuration file is created.
 
 ## Source development
 

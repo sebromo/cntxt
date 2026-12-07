@@ -99,4 +99,31 @@ describe("PostgresAccessControlRepository", () => {
     ).rejects.toMatchObject({ code: "LAST_ADMIN_REQUIRED" });
     expect(query).toHaveBeenCalledWith("ROLLBACK");
   });
+
+  it("records administrator identity changes with actor attribution in a transaction", async () => {
+    const query = vi.fn(async (sql: string) => {
+      if (sql.includes("SELECT auth_user_id FROM cntxt.admin_users")) {
+        return { rows: [{ auth_user_id: "admin-1" }, { auth_user_id: "admin-2" }], rowCount: 2 };
+      }
+      return { rows: [], rowCount: 1 };
+    });
+    database.withClient.mockImplementation(async (_env: unknown, operation: (client: Client) => Promise<unknown>) =>
+      operation(clientWith(query))
+    );
+
+    await new PostgresAccessControlRepository(env).recordAdministratorIdentityChange(
+      "admin-1",
+      "admin-2",
+      { email: "old@example.test", name: "Old Name" },
+      { email: "new@example.test", name: "New Name" }
+    );
+
+    expect(query).toHaveBeenCalledWith(expect.stringContaining("administrator_identity_updated"), [
+      "admin-1",
+      "admin-2",
+      JSON.stringify({ email: "old@example.test", name: "Old Name" }),
+      JSON.stringify({ email: "new@example.test", name: "New Name" })
+    ]);
+    expect(query).toHaveBeenCalledWith("COMMIT");
+  });
 });

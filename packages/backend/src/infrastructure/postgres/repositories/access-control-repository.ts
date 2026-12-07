@@ -1,7 +1,11 @@
 import type { Client } from "pg";
 import type { SiteBrandingTheme } from "@cntxt/shared";
 import { ApplicationError } from "../../../application/errors";
-import type { AccessControlRepository, SiteAccessOptions } from "../../../application/ports/access-control-repository";
+import type {
+  AccessControlRepository,
+  AdministratorIdentity,
+  SiteAccessOptions
+} from "../../../application/ports/access-control-repository";
 import {
   resolveSiteAccess,
   type ConfigurableSiteRole,
@@ -218,6 +222,7 @@ export class PostgresAccessControlRepository implements AccessControlRepository 
           if (targetIsAdmin && admins.rowCount !== null && admins.rowCount <= 1) {
             throw new ApplicationError("LAST_ADMIN_REQUIRED", "No se puede retirar el único rol de administrador.");
           }
+
           await client.query("DELETE FROM cntxt.admin_users WHERE auth_user_id = $1", [authUserId]);
         }
       } else if (assign) {
@@ -245,6 +250,33 @@ export class PostgresAccessControlRepository implements AccessControlRepository 
           JSON.stringify({ authUserId, role }),
           assign ? role : null
         ]
+      );
+    });
+  }
+
+  async recordAdministratorIdentityChange(
+    actorUserId: string,
+    authUserId: string,
+    previous: AdministratorIdentity,
+    next: AdministratorIdentity
+  ): Promise<void> {
+    await inTransaction(this.env, async (client) => {
+      const activeAdmins = await client.query<{ auth_user_id: string }>(
+        "SELECT auth_user_id FROM cntxt.admin_users WHERE auth_user_id = ANY($1::text[]) FOR SHARE",
+        [[actorUserId, authUserId]]
+      );
+      const activeIds = new Set(activeAdmins.rows.map((row) => row.auth_user_id));
+      if (!activeIds.has(actorUserId) || !activeIds.has(authUserId)) {
+        throw new ApplicationError("ADMIN_REQUIRED", "Se requiere un administrador activo para esta operación.");
+      }
+      await client.query(
+        `
+        INSERT INTO cntxt.academic_admin_audit
+          (actor_user_id, action, entity_type, entity_key, field_name, old_value, new_value)
+        VALUES ($1, 'administrator_identity_updated', 'user', jsonb_build_object('authUserId', $2),
+          'identity', $3, $4)
+      `,
+        [actorUserId, authUserId, JSON.stringify(previous), JSON.stringify(next)]
       );
     });
   }

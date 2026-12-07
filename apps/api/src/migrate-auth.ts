@@ -3,17 +3,22 @@ import { getMigrations } from "better-auth/db/migration";
 import { Pool } from "pg";
 import { createAuth } from "./auth";
 import { assertPostgres19 } from "@cntxt/backend/database";
+import { initialPublicUrlConfiguration } from "./public-url";
 
 const connectionString = process.env.DATABASE_URL;
 if (!connectionString) throw new Error("DATABASE_URL is required to migrate Better Auth.");
 
 const pool = new Pool({ connectionString, application_name: "cntxt-auth-migrations" });
-const baseURL = process.env.BETTER_AUTH_URL ?? "http://localhost:3000";
+const publicUrl = initialPublicUrlConfiguration();
 const auth = createAuth(pool, {
   mode: "password",
-  baseURL,
+  baseURL: process.env.PUBLIC_URL?.trim()
+    ? publicUrl.publicURL
+    : (process.env.BETTER_AUTH_URL ?? "http://localhost:3000"),
   secret: process.env.BETTER_AUTH_SECRET ?? "cntxt-auth-schema-migration-only-secret",
-  allowedOrigins: (process.env.ALLOWED_ORIGIN ?? "http://localhost:5173").split(",").map((value) => value.trim()),
+  allowedOrigins: process.env.PUBLIC_URL?.trim()
+    ? [publicUrl.origin]
+    : (process.env.ALLOWED_ORIGIN ?? "http://localhost:5173").split(",").map((value) => value.trim()),
   allowedDomain: "example.invalid"
 });
 

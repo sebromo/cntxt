@@ -1,5 +1,6 @@
 import { Pool } from "pg";
 import { assertPostgres19 } from "@cntxt/backend/database";
+import { createAccessControlService } from "./maintenance-composition";
 
 const [action, targetUserId, actorUserId] = process.argv.slice(2);
 const connectionString = process.env.DATABASE_URL;
@@ -15,43 +16,29 @@ if (targetUserId.length > 200 || actorUserId.length > 200) {
 const pool = new Pool({ connectionString, application_name: "cntxt-admin-access-provisioning" });
 try {
   await assertPostgres19(pool);
-  const client = await pool.connect();
-  try {
-    await client.query("BEGIN");
-    const identities = await client.query<{ id: string }>(
-      `
-      SELECT id FROM cntxt."user"
-      WHERE id = ANY($1::text[]) AND "emailVerified" = true
-      FOR SHARE
-    `,
-      [[targetUserId, actorUserId]]
-    );
-    const verifiedIds = new Set(identities.rows.map((row) => row.id));
-    if (!verifiedIds.has(targetUserId) || !verifiedIds.has(actorUserId)) {
-      throw new Error("Target and operator must be verified Better Auth user IDs.");
-    }
-    if (action === "grant") {
-      await client.query(
-        `
-        INSERT INTO cntxt.admin_users (auth_user_id, granted_by)
-        VALUES ($1, $2)
-        ON CONFLICT (auth_user_id) DO UPDATE SET granted_by = EXCLUDED.granted_by
-      `,
-        [targetUserId, actorUserId]
-      );
-    } else {
-      await client.query("DELETE FROM cntxt.admin_users WHERE auth_user_id = $1", [targetUserId]);
-    }
-    await client.query("COMMIT");
-    console.info(
-      `Administrative access ${action === "grant" ? "granted" : "revoked"} for verified user ID ${targetUserId}.`
-    );
-  } catch (error) {
-    await client.query("ROLLBACK");
-    throw error;
-  } finally {
-    client.release();
+  const identities = await pool.query<{ id: string }>(
+    `
+    SELECT id FROM cntxt."user"
+    WHERE id = ANY($1::text[]) AND "emailVerified" = true
+  `,
+    [[targetUserId, actorUserId]]
+  );
+  const verifiedIds = new Set(identities.rows.map((row) => row.id));
+  if (!verifiedIds.has(targetUserId) || !verifiedIds.has(actorUserId)) {
+    throw new Error("Target and operator must be verified Better Auth user IDs.");
   }
+  const authorization = createAccessControlService({
+    DATABASE_URL: connectionString,
+    ALLOWED_ORIGIN: "",
+    GOOGLE_ALLOWED_DOMAIN: "",
+    PERIODO_MATRICULAS: "",
+    PERIODO_OPERATIVO: "",
+    PG_POOL: pool
+  });
+  await authorization.updateUserRole(actorUserId, targetUserId, "administrator", action === "grant");
+  console.info(
+    `Administrative access ${action === "grant" ? "granted" : "revoked"} for verified user ID ${targetUserId}.`
+  );
 } finally {
   await pool.end();
 }

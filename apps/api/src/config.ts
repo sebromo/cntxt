@@ -4,6 +4,7 @@ import type { BackendEnv } from "@cntxt/backend";
 import { normalizeEmailDomains } from "@cntxt/shared";
 import { LOCAL_AUTH_DEFAULTS, type AuthConfig } from "./auth";
 import { loadOrCreateAuthSecret } from "./auth-secret";
+import { initialPublicUrlConfiguration } from "./public-url";
 
 const currentDirectory = process.cwd();
 loadDotEnv({
@@ -47,25 +48,28 @@ export const loadConfig = (): ApiConfig => {
   }
 
   const databaseUrl = required("DATABASE_URL");
+  const publicUrl = initialPublicUrlConfiguration();
   const allowedDomains = normalizeEmailDomains(
     process.env.GOOGLE_ALLOWED_DOMAINS ?? process.env.GOOGLE_ALLOWED_DOMAIN ?? ""
   );
   const env: BackendEnv = {
     DATABASE_URL: databaseUrl,
-    ALLOWED_ORIGIN: process.env.ALLOWED_ORIGIN ?? "http://localhost:5173",
+    ALLOWED_ORIGIN: process.env.PUBLIC_URL ? publicUrl.origin : (process.env.ALLOWED_ORIGIN ?? publicUrl.origin),
     GOOGLE_ALLOWED_DOMAIN: allowedDomains.join(","),
     GOOGLE_ALLOWED_DOMAINS: allowedDomains,
     PERIODO_MATRICULAS: process.env.PERIODO_MATRICULAS ?? "20262",
     PERIODO_OPERATIVO: process.env.PERIODO_OPERATIVO ?? "20262"
   };
-  const allowedOrigins = (process.env.ALLOWED_ORIGIN ?? "http://localhost:5173")
+  const allowedOrigins = (process.env.PUBLIC_URL ? publicUrl.origin : (process.env.ALLOWED_ORIGIN ?? publicUrl.origin))
     .split(",")
     .map((value) => value.trim())
     .filter(Boolean);
   const googleClientId = googleEnabled ? configuredClientId : undefined;
   const googleClientSecret = googleEnabled ? configuredClientSecret : undefined;
   const authSecret = loadOrCreateAuthSecret();
-  const authBaseURL = process.env.BETTER_AUTH_URL?.trim() || LOCAL_AUTH_DEFAULTS.baseURL;
+  const authBaseURL = process.env.PUBLIC_URL?.trim()
+    ? publicUrl.publicURL
+    : process.env.BETTER_AUTH_URL?.trim() || LOCAL_AUTH_DEFAULTS.baseURL;
   return {
     env,
     host: process.env.HOST ?? "0.0.0.0",

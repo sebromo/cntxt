@@ -5,6 +5,7 @@ import { createAuth, LOCAL_AUTH_DEFAULTS } from "./auth";
 import { loadOrCreateAuthSecret } from "./auth-secret";
 import { resolveBootstrapEmailDomain } from "./bootstrap-admin-settings";
 import { assertPostgres19 } from "@cntxt/backend/database";
+import { initialPublicUrlConfiguration } from "./public-url";
 
 const currentDirectory = process.cwd();
 loadDotEnv({
@@ -54,7 +55,8 @@ try {
     );
   }
   if (!savedSettings) {
-    const origin = process.env.ALLOWED_ORIGIN ?? "http://localhost:5173";
+    const publicUrl = initialPublicUrlConfiguration();
+    const publicUrlConfigured = Boolean(process.env.PUBLIC_URL?.trim());
     await pool.query(
       `INSERT INTO cntxt.installation_auth_settings (
         singleton, auth_base_url, allowed_origins, allowed_domains, password_enabled,
@@ -62,22 +64,30 @@ try {
       ) VALUES (true, $1, $2, $3, true, '', NULL, 'system-bootstrap')
       ON CONFLICT (singleton) DO NOTHING`,
       [
-        process.env.BETTER_AUTH_URL ?? LOCAL_AUTH_DEFAULTS.baseURL,
-        origin
-          .split(",")
-          .map((value) => value.trim())
-          .filter(Boolean),
+        publicUrlConfigured ? publicUrl.publicURL : (process.env.BETTER_AUTH_URL ?? LOCAL_AUTH_DEFAULTS.baseURL),
+        publicUrlConfigured
+          ? [publicUrl.origin]
+          : (process.env.ALLOWED_ORIGIN ?? "http://localhost:5173")
+              .split(",")
+              .map((value) => value.trim())
+              .filter(Boolean),
         allowedDomains.split(",")
       ]
     );
   }
+  const publicUrl = initialPublicUrlConfiguration();
+  const publicUrlConfigured = Boolean(process.env.PUBLIC_URL?.trim());
   const auth = createAuth(pool, {
     mode: "password",
-    baseURL: savedSettings?.auth_base_url ?? process.env.BETTER_AUTH_URL ?? LOCAL_AUTH_DEFAULTS.baseURL,
+    baseURL:
+      savedSettings?.auth_base_url ??
+      (publicUrlConfigured ? publicUrl.publicURL : (process.env.BETTER_AUTH_URL ?? LOCAL_AUTH_DEFAULTS.baseURL)),
     secret: authSecret,
     allowedOrigins:
       savedSettings?.allowed_origins ??
-      (process.env.ALLOWED_ORIGIN ?? "http://localhost:5173").split(",").map((value) => value.trim()),
+      (publicUrlConfigured
+        ? [publicUrl.origin]
+        : (process.env.ALLOWED_ORIGIN ?? "http://localhost:5173").split(",").map((value) => value.trim())),
     allowedDomain: allowedDomains,
     allowPasswordSignUp: true
   });
