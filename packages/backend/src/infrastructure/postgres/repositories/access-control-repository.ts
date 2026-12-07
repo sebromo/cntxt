@@ -1,4 +1,5 @@
 import type { Client } from "pg";
+import type { SiteBrandingTheme } from "@cntxt/shared";
 import { ApplicationError } from "../../../application/errors";
 import type { AccessControlRepository, SiteAccessOptions } from "../../../application/ports/access-control-repository";
 import {
@@ -340,16 +341,26 @@ export class PostgresAccessControlRepository implements AccessControlRepository 
 
   async recordBrandingChange(
     actorUserId: string,
-    action: "site_logo_updated" | "site_logo_removed",
-    metadata: { mimeType: string } | null
+    action:
+      | "site_logo_updated"
+      | "site_logo_removed"
+      | "site_banner_updated"
+      | "site_banner_removed"
+      | "site_branding_theme_updated",
+    metadata: { mimeType: string } | { theme: SiteBrandingTheme } | null
   ): Promise<void> {
+    const asset = action.startsWith("site_banner_")
+      ? "site_banner"
+      : action === "site_branding_theme_updated"
+        ? "site_branding_theme"
+        : "site_logo";
     await withClient(this.env, async (client) => {
       await client.query(
         `
         INSERT INTO cntxt.academic_admin_audit (actor_user_id, action, entity_type, entity_key, new_value)
         VALUES ($1, $2, 'branding', $3::jsonb, $4)
       `,
-        [actorUserId, action, JSON.stringify({ asset: "site_logo" }), metadata ? JSON.stringify(metadata) : null]
+        [actorUserId, action, JSON.stringify({ asset }), metadata ? JSON.stringify(metadata) : null]
       );
     });
   }

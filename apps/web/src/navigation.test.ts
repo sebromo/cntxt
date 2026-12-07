@@ -20,8 +20,8 @@ describe("main navigation authorization", () => {
 
     expect(ordinaryUser.map((item) => item.view)).not.toContain("server-admin");
     expect(ordinaryUser.map((item) => item.label)).toContain("Administración académica");
-    expect(administrator.map((item) => item.view)).toContain("server-admin");
-    expect(administrator.map((item) => item.view)).toContain("site-admin");
+    expect(administrator.map((item) => item.view)).toEqual(["home", "site-admin"]);
+    expect(administrator.map((item) => item.label)).toContain("Administración");
   });
 
   it("maps portal views to stable, directly addressable paths", () => {

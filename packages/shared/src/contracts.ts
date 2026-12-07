@@ -235,8 +235,28 @@ export interface AcademicLoadSummary {
   unreportedActiveEnrollments: number;
 }
 
+export interface SiteBrandingTheme {
+  primary: string;
+  pageBackground: string;
+  surface: string;
+  text: string;
+  muted: string;
+  border: string;
+}
+
+export const DEFAULT_SITE_BRANDING_THEME: SiteBrandingTheme = {
+  primary: "#664ba1",
+  pageBackground: "#f1eff5",
+  surface: "#ffffff",
+  text: "#2b2b2b",
+  muted: "#6e6878",
+  border: "#d1c3e2"
+};
+
 export interface SiteBrandingResponse {
   logoUrl: string | null;
+  bannerUrl: string | null;
+  theme: SiteBrandingTheme;
 }
 
 export interface StudentListResponse {

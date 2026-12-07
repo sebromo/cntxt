@@ -119,7 +119,7 @@ export function ServerAdminPanel({
             </div>
           ))}
         </nav>
-        <main className="server-settings-content">
+        <div className="server-settings-content">
           {notice && (
             <div className="alert success" role="status">
               {notice}
@@ -173,7 +173,7 @@ export function ServerAdminPanel({
           {section === "performance" && <PerformanceStatus diagnostics={diagnostics} />}
           {section === "updates" && <UpdateStatus diagnostics={diagnostics} />}
           {section === "file-types" && <FileTypes />}
-        </main>
+        </div>
       </div>
     </section>
   );

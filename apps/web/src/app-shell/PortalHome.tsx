@@ -1,14 +1,16 @@
 import { useState } from "react";
 import type { PortalView } from "../navigation";
+import { DEFAULT_INSTITUTION_BANNER_URL } from "../site-branding";
 
 interface PortalHomeProps {
+  bannerUrl: string | null;
   userName?: string;
   roles: string[];
   navItems: Array<{ view: PortalView; label: string }>;
   onNavigate: (view: PortalView) => void;
 }
 
-export function PortalHome({ userName, roles, navItems, onNavigate }: PortalHomeProps) {
+export function PortalHome({ bannerUrl, userName, roles, navItems, onNavigate }: PortalHomeProps) {
   const [bannerUnavailable, setBannerUnavailable] = useState(false);
 
   return (
@@ -27,7 +29,7 @@ export function PortalHome({ userName, roles, navItems, onNavigate }: PortalHome
       ) : (
         <img
           className="institution-banner"
-          src="https://lh3.googleusercontent.com/d/1hUwddEefG1UiQgir6NPqTWfjC77BH8-H"
+          src={bannerUrl ?? DEFAULT_INSTITUTION_BANNER_URL}
           alt="Banner institucional de la Institución Universitaria Pascual Bravo"
           onError={() => setBannerUnavailable(true)}
         />

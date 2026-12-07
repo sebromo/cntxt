@@ -1,9 +1,7 @@
 import type { MouseEvent } from "react";
 import { getPortalPath, type PortalView } from "../navigation";
-import { BrandImage } from "../features/branding";
 
 interface PortalHeaderProps {
-  logoUrl: string | null;
   accountName: string;
   navItems: Array<{ view: PortalView; label: string }>;
   activeView: PortalView | null;
@@ -11,7 +9,7 @@ interface PortalHeaderProps {
   onLogout: () => void;
 }
 
-export function PortalHeader({ logoUrl, accountName, navItems, activeView, onNavigate, onLogout }: PortalHeaderProps) {
+export function PortalHeader({ accountName, navItems, activeView, onNavigate, onLogout }: PortalHeaderProps) {
   return (
     <header className="portal-header">
       <a
@@ -19,8 +17,7 @@ export function PortalHeader({ logoUrl, accountName, navItems, activeView, onNav
         href={getPortalPath("home")}
         onClick={(event) => handleNavigation(event, "home", onNavigate)}
       >
-        <BrandImage src={logoUrl} alt="" className="portal-brand-logo" />
-        <span>Proyectos de aula</span>
+        <img src="/cntx-mark.svg" alt="CNTX" />
       </a>
       <nav className="portal-nav" aria-label="Navegación principal">
         {navItems.map((item) => (
@@ -35,14 +32,34 @@ export function PortalHeader({ logoUrl, accountName, navItems, activeView, onNav
           </a>
         ))}
       </nav>
-      <div className="portal-account">
-        <span>{accountName}</span>
-        <button className="button subtle" type="button" onClick={onLogout}>
-          Cerrar sesión
-        </button>
-      </div>
+      <details className="portal-account">
+        <summary className="portal-account-trigger">
+          <span className="portal-account-avatar" aria-hidden="true">
+            {getInitials(accountName)}
+          </span>
+          <span className="portal-account-name">{accountName}</span>
+          <svg className="portal-account-chevron" viewBox="0 0 16 16" aria-hidden="true">
+            <path d="m4 6 4 4 4-4" />
+          </svg>
+        </summary>
+        <div className="portal-account-menu">
+          <button type="button" onClick={onLogout}>
+            Cerrar sesión
+          </button>
+        </div>
+      </details>
     </header>
   );
+}
+
+function getInitials(name: string): string {
+  const parts = name.trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return "?";
+  return parts
+    .slice(0, 2)
+    .map((part) => part[0] ?? "")
+    .join("")
+    .toLocaleUpperCase();
 }
 
 function handleNavigation(

@@ -32,9 +32,9 @@ export const brandingMimeType = (file: Uint8Array): BrandingMimeType | null => {
   return null;
 };
 
-export const validateBrandingImage = (file: Uint8Array): BrandingMimeType => {
-  if (file.length === 0) throw new BrandingPolicyError("El logo no puede estar vacío.");
+export const validateBrandingImage = (file: Uint8Array, label: "logo" | "banner" = "logo"): BrandingMimeType => {
+  if (file.length === 0) throw new BrandingPolicyError(`El ${label} no puede estar vacío.`);
   const mimeType = brandingMimeType(file);
-  if (!mimeType) throw new BrandingPolicyError("El logo debe ser una imagen PNG, JPEG o WebP válida.");
+  if (!mimeType) throw new BrandingPolicyError(`El ${label} debe ser una imagen PNG, JPEG o WebP válida.`);
   return mimeType;
 };

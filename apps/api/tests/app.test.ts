@@ -1165,7 +1165,7 @@ describe("Express API adapter", () => {
       academicData: { catalogs: academicCatalogs },
       academicImports: { list: importHistory },
       teamEvaluation: { studentTeamOptions: studentTeams },
-      branding: { logoUrl: brandingRead },
+      branding: { siteBranding: brandingRead },
       databaseHealth: { ping: databasePing }
     });
 

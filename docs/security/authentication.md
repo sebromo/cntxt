@@ -28,7 +28,7 @@ Express 5 API and identifies validation required before production use.
 - Integration-course searches and curricula require project-registration permission and return only the fields needed by that workflow.
 - Student team selection and submission access require an explicit student link plus an active enrollment in the project group. Evaluation access requires the evaluator to be assigned to that group, except for a site administrator.
 - Student results are limited to published evaluations for their selected teams. Teacher and administrative result access is permission-gated; publication freezes the team submission. Guest access is limited to administrator-assigned public summaries.
-- Logo upload/removal requires site-administrator access. The public logo endpoint serves only validated PNG, JPEG, or WebP content from the persistent branding volume.
+- Logo and home-banner upload/removal, plus site color-theme changes, require site-administrator access. Public branding endpoints serve only validated PNG, JPEG, or WebP files and the configured theme; uploaded images and theme settings are stored in the persistent branding volume. Theme updates are checked for WCAG AA text contrast before they are saved.
 
 Authorization must be enforced server-side for every relevant endpoint. Hiding data or restricting navigation in the frontend is not sufficient.
 

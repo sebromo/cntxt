@@ -1,4 +1,4 @@
-import type { SiteAccessOptions } from "@cntxt/shared";
+import type { SiteAccessOptions, SiteBrandingTheme } from "@cntxt/shared";
 import type { ConfigurableSiteRole, SiteAccess, SitePermission, SiteRole } from "../../domain/access-control/policy";
 
 export type { SiteAccessOptions } from "@cntxt/shared";
@@ -15,7 +15,12 @@ export interface AccessControlRepository {
   updateGuestProjectAccess(actorUserId: string, authUserId: string, projectId: string, assign: boolean): Promise<void>;
   recordBrandingChange(
     actorUserId: string,
-    action: "site_logo_updated" | "site_logo_removed",
-    metadata: { mimeType: string } | null
+    action:
+      | "site_logo_updated"
+      | "site_logo_removed"
+      | "site_banner_updated"
+      | "site_banner_removed"
+      | "site_branding_theme_updated",
+    metadata: { mimeType: string } | { theme: SiteBrandingTheme } | null
   ): Promise<void>;
 }

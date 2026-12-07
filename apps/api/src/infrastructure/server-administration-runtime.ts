@@ -62,7 +62,7 @@ export class ApiServerDiagnostics implements ServerDiagnosticsPort {
     }
     const pool = this.env.PG_POOL;
     const packageManifest: unknown = JSON.parse(
-      await readFile(new URL("../../../../package.json", import.meta.url), "utf8")
+      await readFile(new URL("../../../package.json", import.meta.url), "utf8")
     );
     const packageVersion =
       typeof packageManifest === "object" &&

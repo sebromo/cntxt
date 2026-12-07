@@ -11,9 +11,6 @@ const AdminPanel = lazy(() =>
 const AcademicAdminFeature = lazy(() =>
   import("../features/academic-admin/index").then((module) => ({ default: module.AcademicAdminFeature }))
 );
-const ServerAdminPanel = lazy(() =>
-  import("../features/server-administration/index").then((module) => ({ default: module.ServerAdminPanel }))
-);
 const GuestWorkspace = lazy(() =>
   import("../features/guest-access/index").then((module) => ({ default: module.GuestWorkspace }))
 );
@@ -39,6 +36,8 @@ interface WorkspaceContentProps {
   catalogs: Catalogos | null;
   contextLoading: boolean;
   contextError: string;
+  bannerUrl: string | null;
+  onBannerUrlChange: (bannerUrl: string | null) => void;
   navItems: Array<{ view: PortalView; label: string }>;
   userName?: string;
   studentSubmissions: StudentSubmissionsState;
@@ -57,6 +56,8 @@ export function WorkspaceContent({
   catalogs,
   contextLoading,
   contextError,
+  bannerUrl,
+  onBannerUrlChange,
   navItems,
   userName,
   studentSubmissions,
@@ -66,15 +67,26 @@ export function WorkspaceContent({
   onLogout
 }: WorkspaceContentProps) {
   if (activeView === "home") {
-    return <PortalHome userName={userName} roles={siteAccess.roles} navItems={navItems} onNavigate={onNavigate} />;
+    return (
+      <PortalHome
+        bannerUrl={bannerUrl}
+        userName={userName}
+        roles={siteAccess.roles}
+        navItems={navItems}
+        onNavigate={onNavigate}
+      />
+    );
   }
-  if (activeView === "site-admin" && siteAccess.isAdmin) {
+  if ((activeView === "site-admin" || activeView === "server-admin") && siteAccess.isAdmin) {
     return (
       <WorkspaceLoad fallback="Cargando administración...">
         <AdminPanel
           isSiteAdmin={siteAccess.isAdmin}
           permissions={permissions}
+          initialTab={activeView === "server-admin" ? "server" : undefined}
+          key={activeView}
           onClose={() => onNavigate("home")}
+          onBannerUrlChange={onBannerUrlChange}
           onDirtyChange={onAdminDirtyChange}
         />
       </WorkspaceLoad>
@@ -88,13 +100,6 @@ export function WorkspaceContent({
           onClose={() => onNavigate("home")}
           onDirtyChange={onAdminDirtyChange}
         />
-      </WorkspaceLoad>
-    );
-  }
-  if (activeView === "server-admin" && siteAccess.isAdmin) {
-    return (
-      <WorkspaceLoad fallback="Cargando configuración del servidor...">
-        <ServerAdminPanel onClose={() => onNavigate("home")} onDirtyChange={onAdminDirtyChange} />
       </WorkspaceLoad>
     );
   }

@@ -126,10 +126,14 @@ const defaultDependencies = {
   },
   branding: {
     assertAdministrator: vi.fn(unimplemented),
-    logoUrl: vi.fn(unimplemented),
+    siteBranding: vi.fn(unimplemented),
     readLogo: vi.fn(unimplemented),
+    readBanner: vi.fn(unimplemented),
     updateLogo: vi.fn(unimplemented),
-    removeLogo: vi.fn(unimplemented)
+    removeLogo: vi.fn(unimplemented),
+    updateBanner: vi.fn(unimplemented),
+    removeBanner: vi.fn(unimplemented),
+    updateTheme: vi.fn(unimplemented)
   }
 } satisfies AppDependencies;
 

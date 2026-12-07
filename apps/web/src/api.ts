@@ -34,6 +34,7 @@ import type {
   SiteAccess,
   SiteAccessOptions,
   SiteBrandingResponse,
+  SiteBrandingTheme,
   SitePermission,
   SiteRoleSettingsResponse,
   StudentIdentityLinkRequest,
@@ -72,6 +73,8 @@ export type {
   ServerSettings,
   SiteAccess,
   SiteAccessOptions,
+  SiteBrandingResponse,
+  SiteBrandingTheme,
   SitePermission,
   SiteRole,
   SiteRoleSettings,
@@ -156,9 +159,22 @@ const readApiError = (body: unknown): ApiErrorBody["error"] | null => {
   return { code: error.code, message: error.message, ...("details" in error ? { details: error.details } : {}) };
 };
 
+const requestBranding = async (path: string, init?: RequestInit): Promise<SiteBrandingResponse> => {
+  const branding = await request<SiteBrandingResponse>(path, init);
+  const resolveAssetUrl = (assetUrl: string | null): string | null => {
+    if (!assetUrl || !assetUrl.startsWith("/") || !baseUrl) return assetUrl;
+    return `${baseUrl}${assetUrl}`;
+  };
+  return {
+    ...branding,
+    logoUrl: resolveAssetUrl(branding.logoUrl),
+    bannerUrl: resolveAssetUrl(branding.bannerUrl)
+  };
+};
+
 export const api = {
   authOptions: () => request<AuthOptions>("/api/auth/options"),
-  siteBranding: (signal?: AbortSignal) => request<SiteBrandingResponse>("/api/site/branding", { signal }),
+  siteBranding: (signal?: AbortSignal) => requestBranding("/api/site/branding", { signal }),
   context: (signal?: AbortSignal) => request<ContextoResponse>("/api/contexto", { signal }),
   catalogs: (signal?: AbortSignal) => request<Catalogos>("/api/catalogos", { signal }),
   drafts: () => request<ProyectoBorradorResumen[]>("/api/proyectos/borradores"),
@@ -204,9 +220,20 @@ export const api = {
   updateLogo: (file: File) => {
     const body = new FormData();
     body.set("file", file);
-    return request<SiteBrandingResponse>("/api/admin/branding/logo", { method: "PUT", body });
+    return requestBranding("/api/admin/branding/logo", { method: "PUT", body });
   },
-  removeLogo: () => request<SiteBrandingResponse>("/api/admin/branding/logo", { method: "DELETE" }),
+  removeLogo: () => requestBranding("/api/admin/branding/logo", { method: "DELETE" }),
+  updateBanner: (file: File) => {
+    const body = new FormData();
+    body.set("file", file);
+    return requestBranding("/api/admin/branding/banner", { method: "PUT", body });
+  },
+  removeBanner: () => requestBranding("/api/admin/branding/banner", { method: "DELETE" }),
+  updateBrandingTheme: (theme: SiteBrandingTheme) =>
+    requestBranding("/api/admin/branding/theme", {
+      method: "PUT",
+      body: JSON.stringify(theme)
+    }),
   adminAuthSettings: () => request<AdminAuthSettings>("/api/admin/server/authentication"),
   updateAdminAuthSettings: (settings: AuthSettingsUpdate) =>
     request<AdminAuthSettings>("/api/admin/server/authentication", {

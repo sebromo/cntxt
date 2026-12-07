@@ -1,4 +1,5 @@
 import { ApplicationError } from "../errors";
+import type { SiteBrandingTheme } from "@cntxt/shared";
 import type { AccessControlRepository } from "../ports/access-control-repository";
 import type { ProjectPermissionPort } from "../ports/project-repository";
 import type { SiteAuthorizationPort } from "../ports/site-authorization";
@@ -86,8 +87,13 @@ export class AccessControlService implements ProjectPermissionPort, SiteAuthoriz
 
   recordBrandingChange(
     actorUserId: string,
-    action: "site_logo_updated" | "site_logo_removed",
-    metadata: { mimeType: string } | null
+    action:
+      | "site_logo_updated"
+      | "site_logo_removed"
+      | "site_banner_updated"
+      | "site_banner_removed"
+      | "site_branding_theme_updated",
+    metadata: { mimeType: string } | { theme: SiteBrandingTheme } | null
   ): Promise<void> {
     return this.repository.recordBrandingChange(actorUserId, action, metadata);
   }

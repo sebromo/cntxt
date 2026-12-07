@@ -13,6 +13,7 @@ import { useTeacherWorkspace } from "./features/academic-data/index";
 import { useStudentSubmissions } from "./features/student-submissions";
 import { PortalHeader } from "./app-shell/PortalHeader";
 import { WorkspaceContent } from "./app-shell/WorkspaceContent";
+import { applySiteBrandingTheme } from "./site-branding";
 
 export function App() {
   const { data: session, isPending: authPending } = authClient.useSession();
@@ -20,7 +21,8 @@ export function App() {
   const [authCheckTimedOut, setAuthCheckTimedOut] = useState(false);
   const [siteAccess, setSiteAccess] = useState<SiteAccess | null>(null);
   const [maintenance, setMaintenance] = useState<{ enabled: boolean; message: string } | null>(null);
-  const [logoUrl, setLogoUrl] = useState<string | null>(null);
+  const [bannerUrl, setBannerUrl] = useState<string | null>(null);
+  const [brandingError, setBrandingError] = useState("");
   const [activeView, setActiveView] = useState<PortalView | null>(() =>
     getPortalViewFromPath(window.location.pathname)
   );
@@ -58,8 +60,25 @@ export function App() {
 
   useEffect(() => {
     const controller = new AbortController();
+    void api
+      .siteBranding(controller.signal)
+      .then((branding) => {
+        if (controller.signal.aborted) return;
+        setBannerUrl(branding.bannerUrl);
+        applySiteBrandingTheme(branding.theme);
+        setBrandingError("");
+      })
+      .catch((reason: unknown) => {
+        if (!controller.signal.aborted) {
+          setBrandingError(reason instanceof Error ? reason.message : "No fue posible cargar la marca del sitio.");
+        }
+      });
+    return () => controller.abort();
+  }, []);
+
+  useEffect(() => {
+    const controller = new AbortController();
     setSiteAccess(null);
-    setLogoUrl(null);
     if (!authenticated) return () => controller.abort();
     void api
       .adminAccess(controller.signal)
@@ -67,16 +86,6 @@ export function App() {
       .catch((reason: unknown) => {
         if (!controller.signal.aborted) {
           setError(reason instanceof Error ? reason.message : "No fue posible consultar tus permisos.");
-        }
-      });
-    void api
-      .siteBranding(controller.signal)
-      .then(({ logoUrl: currentLogo }) => {
-        setLogoUrl(currentLogo);
-      })
-      .catch((reason: unknown) => {
-        if (!controller.signal.aborted) {
-          setError(reason instanceof Error ? reason.message : "No fue posible cargar la identidad visual.");
         }
       });
     return () => controller.abort();
@@ -200,8 +209,10 @@ export function App() {
       </Shell>
     );
   if (authPending && authCheckTimedOut && !authenticated)
-    return <LoginFeature error="No fue posible verificar la sesión. Puedes intentar iniciar sesión." />;
-  if (!authenticated) return <LoginFeature error={error} />;
+    return (
+      <LoginFeature error={brandingError || "No fue posible verificar la sesión. Puedes intentar iniciar sesión."} />
+    );
+  if (!authenticated) return <LoginFeature error={error || brandingError} />;
   if (maintenance?.enabled && siteAccess?.isAdmin !== true) {
     return (
       <Shell>
@@ -238,10 +249,10 @@ export function App() {
     canSeeResults
   });
   const route = activeView
-    ? resolvePortalRoute(
-        getPortalPath(activeView),
-        navItems.map((item) => item.view)
-      )
+    ? resolvePortalRoute(getPortalPath(activeView), [
+        ...navItems.map((item) => item.view),
+        ...(siteAccess.isAdmin ? (["server-admin"] as const) : [])
+      ])
     : { kind: "not-found" as const };
   return (
     <Shell>
@@ -249,7 +260,6 @@ export function App() {
         Saltar al contenido principal
       </a>
       <PortalHeader
-        logoUrl={logoUrl}
         accountName={session?.user.name || session?.user.email || ""}
         navItems={navItems}
         activeView={activeView}
@@ -257,6 +267,11 @@ export function App() {
         onLogout={handleLogout}
       />
       <main id="main-content" ref={mainContentRef} tabIndex={-1}>
+        {brandingError && (
+          <div className="alert error" role="alert">
+            {brandingError}
+          </div>
+        )}
         {route.kind === "view" ? (
           <WorkspaceContent
             activeView={route.view}
@@ -267,6 +282,8 @@ export function App() {
             catalogs={catalogs}
             contextLoading={busy}
             contextError={error}
+            bannerUrl={bannerUrl}
+            onBannerUrlChange={setBannerUrl}
             navItems={navItems}
             userName={session?.user.name}
             studentSubmissions={studentSubmissions}

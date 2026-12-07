@@ -67,10 +67,7 @@ export const getMainNavigation = ({
   return [
     { view: "home", label: "Inicio" },
     ...(isSiteAdmin
-      ? [
-          { view: "site-admin" as const, label: "Administración del sitio" },
-          { view: "server-admin" as const, label: "Servidor" }
-        ]
+      ? [{ view: "site-admin" as const, label: "Administración" }]
       : canManageAcademicData
         ? [{ view: "academic-admin" as const, label: "Administración académica" }]
         : []),
