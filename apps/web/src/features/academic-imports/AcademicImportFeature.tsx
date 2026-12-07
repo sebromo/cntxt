@@ -178,7 +178,10 @@ export function AcademicImportFeature({
           </button>
         </div>
         <small className="admin-muted">
-          La carga se valida y prepara para revisión; no modifica datos hasta confirmar.
+          La carga se valida y prepara para revisión; no modifica datos hasta confirmar.{" "}
+          <a href="/academic-import-example.csv" download="academic-import-example.csv">
+            Descargar archivo de ejemplo
+          </a>
         </small>
       </section>
       <div className="admin-two-column">

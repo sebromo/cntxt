@@ -194,8 +194,9 @@ The runner then applies migrations, runs the academic-import and API
 authentication/authorization PostgreSQL suites, prepares synthetic browser
 fixtures, starts the API and Vite, and runs all three Playwright workflows. It
 installs Chromium if needed.
-The CSV browser test previews both repository fixtures and never clicks
-**Confirmar aplicación**; each fixture retains the 60-second timeout.
+The CSV browser test previews the downloadable example and an alternate
+synthetic fixture and never clicks **Confirmar aplicación**; each fixture
+retains the 60-second timeout.
 
 The runner requires Node.js 26 or newer, installed npm dependencies, the
 Docker CLI/daemon, `curl`, and free local ports 3000 and 5173. It binds
@@ -262,12 +263,13 @@ Passing these tests does not establish that a deployed Node API, PostgreSQL sche
 
 PostgreSQL 19 is the required baseline for development, CI, and deployment.
 The standard Compose service and CI PostgreSQL service build the same
-hardened image from the official `postgres:19.0-alpine3.24` image, pinned to
-its verified manifest digest. `Dockerfile.postgres` pins the available
-security-fixed Alpine package revisions and uses Alpine's `su-exec` for the
-official entrypoint's user-switch operation instead of its embedded Go
-`gosu` binary. CI scans this same derived image without changing the
-HIGH/CRITICAL threshold.
+hardened image using the official `postgres:19.0-alpine3.24` image, pinned to
+its verified manifest digest, as a build stage. `Dockerfile.postgres` pins the
+available security-fixed Alpine package revisions, uses Alpine's `su-exec` for
+the official entrypoint's user-switch operation, and copies the updated
+filesystem into a clean final stage so the replaced Go `gosu` binary is not
+retained in scanned image layers. CI scans this same derived image without
+changing the HIGH/CRITICAL threshold.
 PostgreSQL 19 stores its data below `/var/lib/postgresql/19/docker`; Compose
 mounts the named CNTXT volume at `/var/lib/postgresql`. Test the current code
 against a fresh PostgreSQL 19 database, not an earlier major-version data

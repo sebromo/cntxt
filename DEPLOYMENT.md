@@ -9,7 +9,9 @@ the official `postgres:19.0-alpine3.24` image, pinned to
 `sha256:cac45fb483caee3668946088a1c0532db89d5285c28dbfeac889b4068296e06f`.
 The build pins available Alpine security-fixed package revisions and replaces
 the embedded Go-based `gosu` binary with Alpine's `su-exec` compatibility
-command; PostgreSQL itself, its entrypoint, and its data format are unchanged.
+command. A clean final stage copies the updated base filesystem so the
+replaced Go binary is absent from the image layers scanned by Trivy.
+PostgreSQL itself, its entrypoint, and its data format are unchanged.
 
 ## Standard Docker installation
 
@@ -34,8 +36,10 @@ downloads and reuses dependency layers when only source files change.
 Both Compose deployments build the shared `cntxt-app:local` image only from
 the API service. The one-shot migration and administrator-bootstrap services
 reuse that local image and never pull the tag from a registry. PostgreSQL keeps
-the pinned official image layers intact and adds only its security-package
-and entrypoint changes, avoiding a full-filesystem image export on each build.
+its pinned official image as a build stage, then copies the updated filesystem
+into the clean final image. This full-filesystem copy is cached when the base
+image and package updates are unchanged; it prevents removed files from
+remaining in the final image history.
 
 Set these values in `.env`:
 

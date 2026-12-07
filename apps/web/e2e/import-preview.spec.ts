@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url";
 const adminEmail = process.env.CNTXT_TEST_ADMIN_EMAIL;
 const adminPassword = process.env.CNTXT_TEST_ADMIN_PASSWORD;
 
-test("validates both institutional CSV files and inspects previews without applying", async ({ page }) => {
+test("validates the downloadable example and alternate CSV fixture without applying", async ({ page }) => {
   if (!adminEmail || !adminPassword) {
     throw new Error("The integrated test stack must provide its disposable admin credentials.");
   }
@@ -16,11 +16,12 @@ test("validates both institutional CSV files and inspects previews without apply
   await page.getByRole("button", { name: "Administración del sitio", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Datos académicos" })).toBeVisible();
 
-  for (const fileName of ["EstudiantesMatriculados-Hoja1.csv", "EstudiantesMatriculados.csv"]) {
+  for (const [fileName, relativePath] of [
+    ["academic-import-example.csv", "../public/academic-import-example.csv"],
+    ["academic-import-alternate.csv", "./fixtures/academic-import-alternate.csv"]
+  ]) {
     const startedAt = Date.now();
-    await page
-      .locator('input[type="file"]')
-      .setInputFiles(fileURLToPath(new URL(`../../../${fileName}`, import.meta.url)));
+    await page.locator('input[type="file"]').setInputFiles(fileURLToPath(new URL(relativePath, import.meta.url)));
     await page.getByRole("button", { name: "Validar archivo" }).click();
 
     const status = page.locator(".admin-status");
