@@ -129,7 +129,9 @@ detect_installation_state() {
         --filter label=com.docker.compose.volume=cntxt-branding
       docker volume ls --quiet --filter "label=com.docker.compose.project=$project_name" \
         --filter label=com.docker.compose.volume=cntxt-auth-secret
-      docker ps --all --quiet --filter "label=com.docker.compose.project=$project_name"
+      docker ps --all --quiet \
+        --filter "label=com.docker.compose.project=$project_name" \
+        --filter "label=com.docker.compose.project.working_dir=$ROOT_DIR"
     } 2>/dev/null
   )" || fail "Could not inspect Docker volumes and containers; refusing to assume a fresh installation."
 

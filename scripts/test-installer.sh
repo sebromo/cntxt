@@ -9,16 +9,28 @@ trap 'rm -rf -- "$TMP_DIR"' EXIT
 
 docker() {
   printf '%s\n' "$*" >>"$FAKE_DOCKER_LOG"
-  local requested_project=""
+  local requested_project="" requested_volume="" requested_working_dir=""
   local argument
   for argument in "$@"; do
-    if [[ "$argument" == label=com.docker.compose.project=* ]]; then
+    if [[ "$argument" == label=com.docker.compose.project.working_dir=* ]]; then
+      requested_working_dir="${argument#label=com.docker.compose.project.working_dir=}"
+    elif [[ "$argument" == label=com.docker.compose.project=* ]]; then
       requested_project="${argument#label=com.docker.compose.project=}"
+    elif [[ "$argument" == label=com.docker.compose.volume=* ]]; then
+      requested_volume="${argument#label=com.docker.compose.volume=}"
     fi
   done
   if [[ "$1" == info || "$2" == version ]]; then return 0; fi
-  if [[ "$1" == volume && -n "${FAKE_DOCKER_VOLUME:-}" ]]; then printf '%s\n' "$FAKE_DOCKER_VOLUME"; return 0; fi
-  if [[ "$1" == ps && -n "${FAKE_DOCKER_CONTAINER:-}" ]]; then printf '%s\n' "$FAKE_DOCKER_CONTAINER"; return 0; fi
+  if [[ "$1" == volume && "$requested_volume" == "${FAKE_DOCKER_VOLUME:-}" && -n "${FAKE_DOCKER_VOLUME:-}" ]]; then
+    printf '%s\n' "$FAKE_DOCKER_VOLUME"
+    return 0
+  fi
+  if [[ "$1" == ps && -n "${FAKE_DOCKER_CONTAINER:-}" &&
+    "$requested_project" == "$(compose_project_name)" &&
+    "$requested_working_dir" == "${FAKE_DOCKER_CONTAINER_WORKING_DIR:-}" ]]; then
+    printf '%s\n' "$FAKE_DOCKER_CONTAINER"
+    return 0
+  fi
   if [[ "$1" == volume && -n "${FAKE_PREVIEW_VOLUME:-}" && "$requested_project" == "$FAKE_PREVIEW_PROJECT" ]]; then
     printf '%s\n' "$FAKE_PREVIEW_VOLUME"
     return 0
@@ -64,7 +76,8 @@ setup_root() {
   FAKE_DOCKER_LOG="$ROOT_DIR/docker.log"
   : >"$FAKE_DOCKER_LOG"
   unset COMPOSE_PROJECT_NAME CNTXT_PREVIEW_ID
-  unset FAKE_DOCKER_VOLUME FAKE_DOCKER_CONTAINER FAKE_PREVIEW_PROJECT FAKE_PREVIEW_VOLUME FAKE_PREVIEW_CONTAINER
+  unset FAKE_DOCKER_VOLUME FAKE_DOCKER_CONTAINER FAKE_DOCKER_CONTAINER_WORKING_DIR
+  unset FAKE_PREVIEW_PROJECT FAKE_PREVIEW_VOLUME FAKE_PREVIEW_CONTAINER
   unset FAKE_FAIL_MIGRATE FAKE_FAIL_BOOTSTRAP FAKE_DATABASE_STATE
 }
 
@@ -80,10 +93,19 @@ assert_equal "$(detect_installation_state)" interrupted
 rm "$INSTALL_MARKER"
 FAKE_DOCKER_VOLUME=cntxt-postgres
 assert_equal "$(detect_installation_state)" interrupted
+FAKE_DOCKER_VOLUME=cntxt-branding
+assert_equal "$(detect_installation_state)" interrupted
+FAKE_DOCKER_VOLUME=cntxt-auth-secret
+assert_equal "$(detect_installation_state)" interrupted
 unset FAKE_DOCKER_VOLUME
 FAKE_DOCKER_CONTAINER=container-id
+assert_equal "$(detect_installation_state)" fresh
+FAKE_DOCKER_CONTAINER_WORKING_DIR=/unrelated/cntxt
+assert_equal "$(detect_installation_state)" fresh
+FAKE_DOCKER_CONTAINER_WORKING_DIR="$ROOT_DIR"
 assert_equal "$(detect_installation_state)" interrupted
-unset FAKE_DOCKER_CONTAINER
+unset FAKE_DOCKER_CONTAINER FAKE_DOCKER_CONTAINER_WORKING_DIR
+grep -q 'label=com.docker.compose.project.working_dir=' "$FAKE_DOCKER_LOG"
 touch "$ROOT_DIR/.env.local-preview"
 assert_equal "$(detect_installation_state)" interrupted
 rm "$ROOT_DIR/.env.local-preview"
