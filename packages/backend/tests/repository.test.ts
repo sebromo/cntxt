@@ -34,15 +34,15 @@ describe("PostgreSQL repositories", () => {
     vi.clearAllMocks();
   });
 
-  it("resolves groups through the unique institutional teacher email", async () => {
+  it("resolves groups through the authenticated user's explicit teacher link", async () => {
     const query = vi.fn(async (sql: string) =>
-      sql.includes("matching_teachers") ? { rows: [{ teacher_id: "DOCENTE-1" }] } : { rows: [groupRow] }
+      sql.includes("teacher_auth_links") ? { rows: [{ teacher_id: "DOCENTE-1" }] } : { rows: [groupRow] }
     );
     withClient.mockImplementation(async (_env, operation) => operation({ query } as unknown as Client));
 
     const groups = await new PostgresAcademicGroupRepository(env).groupsForUser(user, "20262");
 
-    expect(query).toHaveBeenCalledWith(expect.stringContaining("matching_teachers"), ["ana@example.test", "20262"]);
+    expect(query).toHaveBeenCalledWith(expect.stringContaining("teacher_auth_links"), [user.subject, "20262"]);
     expect(groups[0]).toMatchObject({
       idGrupo: "ME0017-001",
       emailDocenteInstitucional: "ana@example.test"
@@ -52,7 +52,7 @@ describe("PostgreSQL repositories", () => {
 
   it("rejects group access without a stable identity link even when email matches", async () => {
     const query = vi.fn(async (sql: string) =>
-      sql.includes("matching_teachers") ? { rows: [] } : { rows: [groupRow] }
+      sql.includes("teacher_auth_links") ? { rows: [] } : { rows: [groupRow] }
     );
     withClient.mockImplementation(async (_env, operation) => operation({ query } as unknown as Client));
 
@@ -102,7 +102,7 @@ describe("PostgreSQL repositories", () => {
   it("lists only drafts linked to the authenticated teacher in the current periods", async () => {
     const updatedAt = new Date("2026-10-15T02:00:00.000Z");
     const query = vi.fn(async (sql: string) =>
-      sql.includes("matching_teachers")
+      sql.includes("teacher_auth_links")
         ? { rows: [{ teacher_id: "DOCENTE-1" }] }
         : { rows: [{ id_grupo: "ME0017-001", titulo: "Proyecto parcial", updated_at: updatedAt }] }
     );
@@ -110,7 +110,7 @@ describe("PostgreSQL repositories", () => {
 
     const drafts = await new PostgresProjectRepository(env).projectDraftsForUser(projectActor);
 
-    expect(query).toHaveBeenCalledWith(expect.stringContaining("matching_teachers"), ["ana@example.test", "20262"]);
+    expect(query).toHaveBeenCalledWith(expect.stringContaining("teacher_auth_links"), [projectActor.id, "20262"]);
     expect(query).toHaveBeenCalledWith(expect.stringContaining("ANY($3::text[])"), ["20262", "20262", ["DOCENTE-1"]]);
     expect(drafts).toEqual([
       {
@@ -119,6 +119,17 @@ describe("PostgreSQL repositories", () => {
         fechaActualizacion: updatedAt.toISOString()
       }
     ]);
+  });
+
+  it("does not list email-matched drafts when the authenticated teacher has no explicit link", async () => {
+    const query = vi.fn(async () => ({ rows: [] }));
+    withClient.mockImplementation(async (_env, operation) => operation({ query } as unknown as Client));
+
+    const drafts = await new PostgresProjectRepository(env).projectDraftsForUser(projectActor);
+
+    expect(drafts).toEqual([]);
+    expect(query).toHaveBeenCalledOnce();
+    expect(query).toHaveBeenCalledWith(expect.stringContaining("teacher_auth_links"), [projectActor.id, "20262"]);
   });
 
   it("deletes the draft in the same transaction when the project is finalized", async () => {
@@ -146,7 +157,7 @@ describe("PostgreSQL repositories", () => {
       ]
     };
     const query = vi.fn(async (sql: string) => {
-      if (sql.includes("matching_teachers")) return { rows: [{ teacher_id: "DOCENTE-1" }] };
+      if (sql.includes("teacher_auth_links")) return { rows: [{ teacher_id: "DOCENTE-1" }] };
       if (sql.includes("FROM cntxt.academic_groups g") && sql.includes("FOR SHARE OF g")) {
         return { rows: [groupRow] };
       }

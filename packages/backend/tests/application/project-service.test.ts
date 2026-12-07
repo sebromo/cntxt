@@ -69,11 +69,20 @@ describe("ProjectService", () => {
     expect(repository.saveDraft).not.toHaveBeenCalled();
   });
 
-  it("keeps draft summaries scoped by the repository without changing the existing permission contract", async () => {
+  it("requires project registration permission before listing draft summaries", async () => {
     const { service, repository, permissions } = createService(false);
+    await expect(service.draftsForUser(actor)).rejects.toMatchObject({
+      code: "PERMISSION_REQUIRED"
+    });
+    expect(permissions.hasPermission).toHaveBeenCalledWith(actor.id, "project.register");
+    expect(repository.projectDraftsForUser).not.toHaveBeenCalled();
+  });
+
+  it("lists draft summaries after checking project registration permission", async () => {
+    const { service, repository, permissions } = createService();
     await expect(service.draftsForUser(actor)).resolves.toEqual([]);
+    expect(permissions.hasPermission).toHaveBeenCalledWith(actor.id, "project.register");
     expect(repository.projectDraftsForUser).toHaveBeenCalledWith(actor);
-    expect(permissions.hasPermission).not.toHaveBeenCalled();
   });
 
   it("rejects registration payloads whose group differs from the route", async () => {

@@ -146,28 +146,26 @@ export const teacherIdsForUserWithClient = async (
 ): Promise<Set<string>> => {
   const result = await client.query<{ teacher_id: string }>(
     `
-    WITH matching_teachers AS (
-      SELECT teacher_id
-      FROM cntxt.teachers
-      WHERE active
-        AND NULLIF(trim(teacher_email_institutional), '') IS NOT NULL
-        AND lower(trim(teacher_email_institutional)) = lower(trim($1))
+    WITH linked_teachers AS (
+      SELECT t.teacher_id
+      FROM cntxt.teacher_auth_links link
+      JOIN cntxt.teachers t ON t.teacher_id = link.teacher_id AND t.active
+      WHERE link.auth_user_id = $1
     )
-    SELECT mt.teacher_id
-    FROM matching_teachers mt
-    WHERE (SELECT count(*) FROM matching_teachers) = 1
-      AND EXISTS (
+    SELECT lt.teacher_id
+    FROM linked_teachers lt
+    WHERE EXISTS (
         SELECT 1
         FROM cntxt.academic_groups g
         LEFT JOIN cntxt.academic_overrides go_teacher ON go_teacher.entity_type = 'group'
           AND go_teacher.period_id = g.period_id
           AND go_teacher.entity_id = g.group_id
           AND go_teacher.field_name = 'teacher_id'
-        WHERE COALESCE(go_teacher.override_value, g.teacher_id) = mt.teacher_id
+        WHERE COALESCE(go_teacher.override_value, g.teacher_id) = lt.teacher_id
           AND g.period_id = $2 AND g.active
       )
   `,
-    [user.email, period]
+    [user.subject, period]
   );
   return new Set(result.rows.map((row) => row.teacher_id));
 };

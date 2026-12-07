@@ -45,6 +45,7 @@ export class ProjectService {
   }
 
   async draftsForUser(actor: ProjectActor) {
+    await this.requireRegistrationPermission(actor);
     return this.repository.projectDraftsForUser(actor);
   }
 

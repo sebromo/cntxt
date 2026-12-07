@@ -286,6 +286,131 @@ describe.skipIf(!databaseUrl)("Better Auth Express sessions", () => {
     expect(signUpResponse.status).not.toBe(200);
   });
 
+  it("scopes draft access to active teacher links and assigned groups", async () => {
+    const teacher = fixtureTeachers[0];
+    const otherTeacher = fixtureTeachers[1];
+    if (!teacher || !otherTeacher) throw new Error("Expected both synthetic teacher fixtures.");
+
+    const linkResult = await pool.query<{
+      auth_user_id: string;
+      provider_issuer: string;
+      provider_subject: string;
+      linked_by: string;
+    }>(
+      `SELECT auth_user_id, provider_issuer, provider_subject, linked_by
+       FROM cntxt.teacher_auth_links WHERE teacher_id = $1`,
+      [teacher.id]
+    );
+    const link = linkResult.rows[0];
+    if (!link) throw new Error("Expected the first synthetic teacher to have an identity link.");
+    const teacherEmailResult = await pool.query<{ teacher_email_institutional: string }>(
+      "SELECT teacher_email_institutional FROM cntxt.teachers WHERE teacher_id = $1",
+      [otherTeacher.id]
+    );
+    const originalOtherTeacherEmail = teacherEmailResult.rows[0]?.teacher_email_institutional;
+    if (originalOtherTeacherEmail === undefined) throw new Error("Expected the second synthetic teacher record.");
+    const groupResult = await pool.query<{ active: boolean }>(
+      "SELECT active FROM cntxt.academic_groups WHERE period_id = $1 AND group_id = $2",
+      [periodId, teacher.groupId]
+    );
+    const originalGroupActive = groupResult.rows[0]?.active;
+    if (originalGroupActive === undefined) throw new Error("Expected the first synthetic teacher group.");
+
+    const projectIds = [crypto.randomUUID(), crypto.randomUUID()];
+    const seedDraft = async (fixture: (typeof fixtureTeachers)[number], projectId: string): Promise<void> => {
+      await pool.query(
+        `INSERT INTO cntxt.project_drafts
+          (project_id, period_id, enrollment_period_id, group_id, course_code, teacher_id, group_number, payload)
+         SELECT $1, $2, g.period_id, g.group_id, g.course_code, g.teacher_id, g.group_number, $3::jsonb
+         FROM cntxt.academic_groups g
+         WHERE g.period_id = $4 AND g.group_id = $5`,
+        [
+          projectId,
+          operationalPeriodId,
+          JSON.stringify({ titulo: `Borrador ${fixture.lastName}` }),
+          periodId,
+          fixture.groupId
+        ]
+      );
+    };
+
+    try {
+      await seedDraft(teacher, projectIds[0] ?? crypto.randomUUID());
+      await seedDraft(otherTeacher, projectIds[1] ?? crypto.randomUUID());
+      await pool.query("UPDATE cntxt.teachers SET teacher_email_institutional = $2 WHERE teacher_id = $1", [
+        otherTeacher.id,
+        teacher.email
+      ]);
+
+      const signIn = async (email: string): Promise<Headers> => {
+        const response = await fetch(`${baseUrl}/api/auth/sign-in/email`, {
+          method: "POST",
+          headers: { origin: allowedOrigin, "content-type": "application/json" },
+          body: JSON.stringify({ email, password: fixturePassword })
+        });
+        expect(response.status).toBe(200);
+        const cookie = response.headers.get("set-cookie")?.split(";")[0] ?? "";
+        return new Headers({ origin: allowedOrigin, cookie });
+      };
+
+      const teacherHeaders = await signIn(teacher.email);
+      const teacherDrafts = await fetch(`${baseUrl}/api/proyectos/borradores`, { headers: teacherHeaders });
+      expect(teacherDrafts.status).toBe(200);
+      await expect(teacherDrafts.json()).resolves.toEqual([
+        expect.objectContaining({ idGrupo: teacher.groupId, titulo: `Borrador ${teacher.lastName}` })
+      ]);
+
+      const otherTeacherHeaders = await signIn(otherTeacher.email);
+      const otherTeacherDrafts = await fetch(`${baseUrl}/api/proyectos/borradores`, {
+        headers: otherTeacherHeaders
+      });
+      expect(otherTeacherDrafts.status).toBe(200);
+      await expect(otherTeacherDrafts.json()).resolves.toEqual([
+        expect.objectContaining({ idGrupo: otherTeacher.groupId, titulo: `Borrador ${otherTeacher.lastName}` })
+      ]);
+
+      await pool.query("UPDATE cntxt.academic_groups SET active = false WHERE period_id = $1 AND group_id = $2", [
+        periodId,
+        teacher.groupId
+      ]);
+      const revokedGroupDrafts = await fetch(`${baseUrl}/api/proyectos/borradores`, { headers: teacherHeaders });
+      expect(revokedGroupDrafts.status).toBe(200);
+      await expect(revokedGroupDrafts.json()).resolves.toEqual([]);
+      await pool.query("UPDATE cntxt.academic_groups SET active = $3 WHERE period_id = $1 AND group_id = $2", [
+        periodId,
+        teacher.groupId,
+        originalGroupActive
+      ]);
+
+      await pool.query("DELETE FROM cntxt.teacher_auth_links WHERE teacher_id = $1", [teacher.id]);
+      const unlinkedDrafts = await fetch(`${baseUrl}/api/proyectos/borradores`, { headers: teacherHeaders });
+      expect(unlinkedDrafts.status).toBe(403);
+      const repositoryDrafts = await new PostgresProjectRepository(authEnv).projectDraftsForUser({
+        id: link.auth_user_id,
+        email: teacher.email
+      });
+      expect(repositoryDrafts).toEqual([]);
+    } finally {
+      await pool.query("UPDATE cntxt.teachers SET teacher_email_institutional = $2 WHERE teacher_id = $1", [
+        otherTeacher.id,
+        originalOtherTeacherEmail
+      ]);
+      await pool.query("UPDATE cntxt.academic_groups SET active = $3 WHERE period_id = $1 AND group_id = $2", [
+        periodId,
+        teacher.groupId,
+        originalGroupActive
+      ]);
+      await pool.query("DELETE FROM cntxt.teacher_auth_links WHERE teacher_id = $1", [teacher.id]);
+      await pool.query(
+        `INSERT INTO cntxt.teacher_auth_links
+          (teacher_id, auth_user_id, provider_issuer, provider_subject, linked_by)
+         VALUES ($1, $2, $3, $4, $5)`,
+        [teacher.id, link.auth_user_id, link.provider_issuer, link.provider_subject, link.linked_by]
+      );
+      await pool.query("DELETE FROM cntxt.project_drafts WHERE project_id = ANY($1::text[])", [projectIds]);
+    }
+  });
+
   it("persists project updates transactionally and rejects stale versions and unauthorized groups", async () => {
     const teacher = fixtureTeachers[0];
     const otherTeacher = fixtureTeachers[1];

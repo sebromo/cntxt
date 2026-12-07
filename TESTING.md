@@ -255,6 +255,7 @@ Current automated tests use synthetic data. Coverage includes:
 - First-occurrence student/teacher identity, supplemental course aliases by program, and unassigned groups with ambiguous teachers.
 - Expected constraints in versioned database migrations.
 - Identity-link authorization and denial of email-only access.
+- PostgreSQL-backed draft-list authorization, including competing teacher email matches, unassigned groups, and unlinked accounts.
 - CSV header/delimiter parsing, staged import validation, transactional application, idempotence, preview fingerprints, local overrides, and explicit enrollment cancellation.
 
 Passing these tests does not establish that a deployed Node API, PostgreSQL schema, institutional data import, or authentication flow is working correctly.
