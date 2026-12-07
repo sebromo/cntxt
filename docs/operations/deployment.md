@@ -85,12 +85,14 @@ Auth schema migrations using the configured `DATABASE_URL`. CNTXT has no
 automatic major-version data migration. Before initialization, the image
 checks the mounted PostgreSQL data root for a cluster outside the configured
 PostgreSQL 19 data directory and refuses to start if one is found. In
-particular, a volume containing a cluster from another major version is never
-silently paired with a new empty PostgreSQL 19 cluster. Preserve that volume
-and migrate deliberately: take and verify a logical backup with tools
-compatible with the source database, then restore it into a new PostgreSQL 19
-volume using PostgreSQL 19-compatible restore tools. Do not mount the other
-cluster directory as PostgreSQL 19 `PGDATA`.
+particular, the scan excludes the configured `PGDATA` directory and all its
+descendants, including PostgreSQL's internal `PG_VERSION` markers under
+database directories. A volume containing a cluster from another major
+version is never silently paired with a new empty PostgreSQL 19 cluster.
+Preserve that volume and migrate deliberately: take and verify a logical
+backup with tools compatible with the source database, then restore it into a
+new PostgreSQL 19 volume using PostgreSQL 19-compatible restore tools. Do not
+mount the other cluster directory as PostgreSQL 19 `PGDATA`.
 The API and both migration entry points also reject any database whose server
 major version is not 19, including externally managed PostgreSQL instances.
 

@@ -5,7 +5,7 @@ data_root="${CNTXT_POSTGRES_DATA_ROOT:-/var/lib/postgresql}"
 pgdata="${PGDATA:-/var/lib/postgresql/19/docker}"
 
 if [ -d "$data_root" ]; then
-  legacy_version_file="$(find "$data_root" -type f -name PG_VERSION ! -path "$pgdata/PG_VERSION" -print -quit)"
+  legacy_version_file="$(find "$data_root" -path "$pgdata" -prune -o -type f -name PG_VERSION -print -quit)"
   if [ -n "$legacy_version_file" ]; then
     legacy_version="$(cat "$legacy_version_file")"
     printf '%s\n' \
