@@ -56,6 +56,8 @@ jobs:
       - run: npm audit --audit-level=moderate
       - run: npm run deps:licenses
       - run: npm run test:all
+      - name: Run isolated installer lifecycle tests
+        run: npm run test:installer:lifecycle
       - name: Assert PostgreSQL 19 baseline
         run: |
           psql -v ON_ERROR_STOP=1 -c "DO \$\$ BEGIN
@@ -103,6 +105,7 @@ jobs:
         run: |
           npm run test -w @cntxt/api -- tests/app.test.ts
           npm run test -w @cntxt/api -- tests/academic-admin-postgres.test.ts
+          npm run test -w @cntxt/api -- tests/access-control-postgres.test.ts
           npm run test -w @cntxt/api -- tests/postgres-settings.test.ts
       - name: Prepare isolated CSV browser fixtures
         env:

@@ -35,13 +35,22 @@ docker() {
   fi
 }
 
+api_port="${CNTXT_E2E_API_PORT:-3000}"
+web_port="${CNTXT_E2E_WEB_PORT:-5173}"
+api_origin="http://localhost:$api_port"
+web_origin="http://localhost:$web_port"
+
 random_hex() {
   node --input-type=commonjs -e 'process.stdout.write(require("node:crypto").randomBytes(32).toString("hex"))'
 }
 
-node <<'NODE'
+node - "$api_port" "$web_port" <<'NODE'
 const net = require("node:net");
-const ports = [3000, 5173];
+const ports = process.argv.slice(2).map(Number);
+if (ports.some((port) => !Number.isInteger(port) || port < 1 || port > 65535)) {
+  console.error("CNTXT_E2E_API_PORT and CNTXT_E2E_WEB_PORT must be valid TCP ports.");
+  process.exit(1);
+}
 let pending = ports.length;
 let hasError = false;
 
@@ -194,7 +203,7 @@ base_database_url="postgresql://cntxt:${postgres_password}@127.0.0.1:${database_
 import_database_url="postgresql://cntxt:${postgres_password}@127.0.0.1:${database_port}/cntxt_import_test"
 auth_database_url="postgresql://cntxt:${postgres_password}@127.0.0.1:${database_port}/cntxt_auth_test"
 e2e_database_url="postgresql://cntxt:${postgres_password}@127.0.0.1:${database_port}/cntxt_csv_e2e_test"
-test_origin="http://localhost:5173"
+test_origin="$web_origin"
 
 printf 'Running the academic-import PostgreSQL integration suite on an isolated database.\n'
 env -u AUTH_TEST_DATABASE_URL -u CNTXT_IMPORT_TEST_DATABASE_URL \
@@ -211,11 +220,16 @@ env -u CNTXT_IMPORT_TEST_DATABASE_URL \
   AUTH_TEST_DATABASE_URL="$auth_database_url" \
   DATABASE_URL="$base_database_url" \
   BETTER_AUTH_SECRET="$auth_secret" \
+  BETTER_AUTH_URL="$api_origin" \
   ALLOWED_ORIGIN="$test_origin" \
   GOOGLE_ALLOWED_DOMAINS=example.test \
   npm run db:setup-test -w @cntxt/api
 
-for test_file in tests/app.test.ts tests/academic-admin-postgres.test.ts tests/postgres-settings.test.ts; do
+for test_file in \
+  tests/app.test.ts \
+  tests/academic-admin-postgres.test.ts \
+  tests/access-control-postgres.test.ts \
+  tests/postgres-settings.test.ts; do
   env -u CNTXT_IMPORT_TEST_DATABASE_URL \
     AUTH_TEST_DATABASE_URL="$auth_database_url" \
     DATABASE_URL="$base_database_url" \
@@ -239,7 +253,7 @@ env -u AUTH_TEST_DATABASE_URL -u CNTXT_IMPORT_TEST_DATABASE_URL \
   DATABASE_URL="$e2e_database_url" \
   BETTER_AUTH_SECRET="$auth_secret" \
   AUTH_BOOTSTRAP_PASSWORD="$admin_password" \
-  BETTER_AUTH_URL=http://localhost:3000 \
+  BETTER_AUTH_URL="$api_origin" \
   ALLOWED_ORIGIN="$test_origin" \
   GOOGLE_ALLOWED_DOMAINS=example.test \
   npm run admin:bootstrap -w @cntxt/api -- test-admin@example.test "CNTXT E2E Administrator"
@@ -262,7 +276,7 @@ npm run build -w @cntxt/api
 env -u AUTH_TEST_DATABASE_URL -u CNTXT_IMPORT_TEST_DATABASE_URL \
   DATABASE_URL="$e2e_database_url" \
   BETTER_AUTH_SECRET="$auth_secret" \
-  BETTER_AUTH_URL=http://localhost:3000 \
+  BETTER_AUTH_URL="$api_origin" \
   AUTH_MODE=password \
   ALLOWED_ORIGIN="$test_origin" \
   GOOGLE_ALLOWED_DOMAINS=example.test \
@@ -270,7 +284,7 @@ env -u AUTH_TEST_DATABASE_URL -u CNTXT_IMPORT_TEST_DATABASE_URL \
   PERIODO_OPERATIVO=CNTXT-TEST-2026 \
   DATABASE_POOL_MAX=1 \
   HOST=127.0.0.1 \
-  PORT=3000 \
+  PORT="$api_port" \
   LOG_LEVEL=error \
   node apps/api/dist/server.js >"$api_log" 2>&1 &
 api_pid=$!
@@ -284,7 +298,8 @@ api_pid=$!
     -u BETTER_AUTH_SECRET \
     -u AUTH_BOOTSTRAP_PASSWORD \
     VITE_API_BASE_URL="" \
-    ../../node_modules/.bin/vite --host 127.0.0.1 --strictPort
+    CNTXT_API_PROXY_TARGET="$api_origin" \
+    ../../node_modules/.bin/vite --host 127.0.0.1 --port "$web_port" --strictPort
 ) >"$web_log" 2>&1 &
 web_pid=$!
 
@@ -292,11 +307,11 @@ api_ready=false
 web_ready=false
 for attempt in $(seq 1 60); do
   if [[ "$api_ready" != true ]] && kill -0 "$api_pid" 2>/dev/null \
-    && curl --silent --fail http://127.0.0.1:3000/health >/dev/null; then
+    && curl --silent --fail "http://127.0.0.1:$api_port/health" >/dev/null; then
     api_ready=true
   fi
   if [[ "$web_ready" != true ]] && kill -0 "$web_pid" 2>/dev/null \
-    && curl --silent --fail http://127.0.0.1:5173/ >/dev/null; then
+    && curl --silent --fail "http://127.0.0.1:$web_port/" >/dev/null; then
     web_ready=true
   fi
   if [[ "$api_ready" == true && "$web_ready" == true ]]; then
@@ -317,7 +332,7 @@ env -u DATABASE_URL \
   -u CNTXT_IMPORT_TEST_DATABASE_URL \
   -u BETTER_AUTH_SECRET \
   -u AUTH_BOOTSTRAP_PASSWORD \
-  CNTXT_TEST_WEB_URL=http://localhost:5173 \
+  CNTXT_TEST_WEB_URL="$web_origin" \
   CNTXT_TEST_TEACHER_EMAIL=docente.alpha@example.test \
   CNTXT_TEST_TEACHER_PASSWORD=cntxt-local-2026 \
   CNTXT_TEST_STUDENT_EMAIL=estudiante.alpha@example.test \

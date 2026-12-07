@@ -15,7 +15,7 @@ export interface AccessControlRepository {
   siteAccessOptions(): Promise<SiteAccessOptions>;
   updateRolePermissions(actorUserId: string, role: ConfigurableSiteRole, permissions: SitePermission[]): Promise<void>;
   updateUserRole(actorUserId: string, authUserId: string, role: SiteRole, assign: boolean): Promise<void>;
-  recordAdministratorIdentityChange(
+  updateAdministratorIdentity(
     actorUserId: string,
     authUserId: string,
     previous: AdministratorIdentity,

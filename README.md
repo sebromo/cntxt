@@ -65,7 +65,11 @@ The installer checks Docker, requests the canonical public URL and initial
 administrator details, generates database credentials, protects `.env`, applies
 migrations, creates the administrator through the one-time secure bootstrap,
 and waits for service health checks. It never removes volumes or overwrites
-existing configuration. Open the reviewed application URL to sign in.
+existing configuration. If initialization is interrupted after `.env` is
+created, rerun `./install.sh install`; it preserves the original settings and
+credentials, verifies database state, resumes migrations, and only bootstraps
+an administrator if one does not already exist. Open the reviewed application
+URL to sign in.
 
 For development from source, continue to use `.env.example` as described below.
 
@@ -110,9 +114,10 @@ AES-256-GCM key derived from the stable Better Auth secret with HKDF-SHA-256
 and a CNTXT-specific context, and is never returned to the browser.
 
 The initial administrator is created by the installer using the one-time
-operator-controlled bootstrap. To retry bootstrap after an interrupted first
-installation, use `./install.sh bootstrap`; the command refuses to run if an
-administrator already exists. The temporary password is not written to `.env`.
+operator-controlled bootstrap. To resume an interrupted first installation,
+use `./install.sh install`; it refuses to overwrite `.env` and does not rerun
+bootstrap if an administrator already exists. The temporary password is not
+written to `.env`.
 
 Manage additional administrator identities and privileges with
 `./install.sh admins`. Change the canonical URL with `./install.sh configure`;

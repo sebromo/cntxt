@@ -30,10 +30,13 @@ cd CNTXT
 ./install.sh
 ```
 
-The installer detects existing `.env` files, its installation marker, Compose
-containers, and CNTXT Docker volumes before selecting a workflow. For an
-external PostgreSQL installation, supply its URL only for read-only detection
-and initial configuration:
+The installer distinguishes fresh, interrupted, and completed installations.
+An interrupted installation can be resumed with `./install.sh install`; the
+original `.env`, generated credentials, and existing volumes are preserved.
+Before resuming, it inspects the database and migration ledger, applies only
+pending migrations, and skips initial administrator bootstrap if an
+administrator already exists. For an external PostgreSQL installation,
+supply its URL only for read-only detection and initial configuration:
 
 ```bash
 read -rs -p "External PostgreSQL DATABASE_URL: " CNTXT_DATABASE_URL
@@ -43,9 +46,10 @@ CNTXT_COMPOSE_FILE=docker-compose.external.yml ./install.sh
 unset CNTXT_DATABASE_URL
 ```
 
-The external-database check reads only PostgreSQL catalog metadata and refuses
-fresh setup when the `cntxt` schema already exists. It does not initialize or
-modify the external server.
+The external-database check runs in a temporary Compose container on the same
+network as the application and reads PostgreSQL catalog metadata. It refuses
+fresh setup when the `cntxt` schema or any user objects already exist in the
+target database. It does not initialize or modify the external server.
 
 The Dockerfiles pin Node.js and Nginx base images by digest. The API runtime
 upgrades six explicitly pinned Debian security packages instead of running an
@@ -241,7 +245,8 @@ CNTXT_COMPOSE_FILE=docker-compose.external.yml ./install.sh logs
 ## Management commands
 
 The same entry point provides these operations; without an explicit operation,
-`./install.sh` opens the fresh-install wizard or existing-installation menu:
+`./install.sh` opens the fresh-install wizard, resumes an interrupted setup, or
+opens the completed-installation management menu:
 
 ```bash
 ./install.sh admins       # Create, list, update, or deactivate administrators
@@ -253,10 +258,10 @@ The same entry point provides these operations; without an explicit operation,
 ./install.sh logs
 ```
 
-Administrator provisioning uses Better Auth for identity changes and the
-application access-control service for role changes. The service refuses to
-remove the last administrator. Only the global administrator role is currently
-supported; privilege granularity is not exposed by this CLI. Changing the
+Administrator identity changes and their audit records are committed together
+in a PostgreSQL transaction; role changes use the application access-control
+service. The service refuses to remove the last administrator. Only the global
+administrator role is currently supported; privilege granularity is not exposed by this CLI. Changing the
 canonical URL updates the database-managed auth base URL and derives its
 browser origin, preserves allowed email domains and OAuth credentials, and
 restarts the API after confirmation.

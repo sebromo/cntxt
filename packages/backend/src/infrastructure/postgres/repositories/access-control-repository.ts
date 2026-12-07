@@ -254,31 +254,55 @@ export class PostgresAccessControlRepository implements AccessControlRepository 
     });
   }
 
-  async recordAdministratorIdentityChange(
+  async updateAdministratorIdentity(
     actorUserId: string,
     authUserId: string,
     previous: AdministratorIdentity,
     next: AdministratorIdentity
   ): Promise<void> {
-    await inTransaction(this.env, async (client) => {
-      const activeAdmins = await client.query<{ auth_user_id: string }>(
-        "SELECT auth_user_id FROM cntxt.admin_users WHERE auth_user_id = ANY($1::text[]) FOR SHARE",
-        [[actorUserId, authUserId]]
-      );
-      const activeIds = new Set(activeAdmins.rows.map((row) => row.auth_user_id));
-      if (!activeIds.has(actorUserId) || !activeIds.has(authUserId)) {
-        throw new ApplicationError("ADMIN_REQUIRED", "Se requiere un administrador activo para esta operación.");
+    try {
+      await inTransaction(this.env, async (client) => {
+        const activeAdmins = await client.query<{ auth_user_id: string }>(
+          "SELECT auth_user_id FROM cntxt.admin_users WHERE auth_user_id = ANY($1::text[]) ORDER BY auth_user_id FOR SHARE",
+          [[...new Set([actorUserId, authUserId])]]
+        );
+        const activeIds = new Set(activeAdmins.rows.map((row) => row.auth_user_id));
+        if (!activeIds.has(actorUserId) || !activeIds.has(authUserId)) {
+          throw new ApplicationError("ADMIN_REQUIRED", "Se requiere un administrador activo para esta operación.");
+        }
+
+        const updated = await client.query(
+          `
+          UPDATE cntxt."user"
+          SET email = $2, name = $3, "emailVerified" = true, "updatedAt" = now()
+          WHERE id = $1 AND email = $4 AND name = $5
+          RETURNING id
+        `,
+          [authUserId, next.email, next.name, previous.email, previous.name]
+        );
+        if (!updated.rowCount) {
+          throw new ApplicationError(
+            "ADMIN_IDENTITY_STALE",
+            "La identidad cambió desde que se cargó. Vuelve a listar administradores e inténtalo de nuevo."
+          );
+        }
+
+        await client.query(
+          `
+          INSERT INTO cntxt.academic_admin_audit
+            (actor_user_id, action, entity_type, entity_key, field_name, old_value, new_value)
+          VALUES ($1, 'administrator_identity_updated', 'user', jsonb_build_object('authUserId', $2::text),
+            'identity', $3, $4)
+        `,
+          [actorUserId, authUserId, JSON.stringify(previous), JSON.stringify(next)]
+        );
+      });
+    } catch (error) {
+      if (errorCode(error) === "23505") {
+        throw new ApplicationError("ADMIN_IDENTITY_CONFLICT", "El correo ya está asociado a otra cuenta.");
       }
-      await client.query(
-        `
-        INSERT INTO cntxt.academic_admin_audit
-          (actor_user_id, action, entity_type, entity_key, field_name, old_value, new_value)
-        VALUES ($1, 'administrator_identity_updated', 'user', jsonb_build_object('authUserId', $2),
-          'identity', $3, $4)
-      `,
-        [actorUserId, authUserId, JSON.stringify(previous), JSON.stringify(next)]
-      );
-    });
+      throw error;
+    }
   }
 
   async linkStudentIdentity(actorUserId: string, studentId: string, authUserId: string): Promise<void> {

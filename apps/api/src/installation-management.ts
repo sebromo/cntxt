@@ -164,25 +164,13 @@ const updateAdministrator = async (operatorId: string, settings: OAuthSettingsVi
   if (!(await confirm("Save this administrator identity change? The operator confirms the new email is verified."))) {
     return;
   }
-  await (
-    await auth.$context
-  ).internalAdapter.updateUser(target.id, {
-    email: nextEmail,
-    emailVerified: true,
-    name: name.trim()
-  });
-  try {
-    await authorization.recordAdministratorIdentityChange(
-      operatorId,
-      target.id,
-      { email: target.email, name: target.name },
-      { email: nextEmail, name: name.trim() }
-    );
-  } catch (error) {
-    const detail = error instanceof Error ? error.message : "unknown error";
-    throw new Error(`The identity was updated, but its audit record failed: ${detail}`, { cause: error });
-  }
-  console.info("Administrator identity updated through Better Auth.");
+  await authorization.updateAdministratorIdentity(
+    operatorId,
+    target.id,
+    { email: target.email, name: target.name },
+    { email: nextEmail, name: name.trim() }
+  );
+  console.info("Administrator identity and its audit record were updated atomically.");
 };
 
 const deactivateAdministrator = async (operatorId: string) => {

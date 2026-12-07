@@ -55,26 +55,26 @@ Do not run the full suite repeatedly just because a test failed. Diagnose the fa
 
 Use this matrix to select tests based on the actual change.
 
-| Changed area                                                         | Minimum relevant validation                                                                         |
-| -------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
-| Markdown, README, architecture documentation                         | Review changed content; run Markdown/link checks if configured                                      |
-| Comments or formatting without behavior changes                      | No application tests; run the relevant formatter if needed                                          |
-| Shared types, schemas, or API contracts                              | Shared package tests, typechecking, and affected API/frontend checks                                |
-| Domain or application logic                                          | Targeted unit tests for the affected use cases and rules                                            |
-| PostgreSQL repositories or transactions                              | Targeted repository tests and PostgreSQL integration tests                                          |
-| SQL schema or migrations                                             | Fresh-database migration tests, upgrade tests, and migration reapplication checks                   |
-| Authentication, sessions, or authorization                           | API tests and relevant PostgreSQL/authentication integration tests                                  |
-| React components or frontend workflows                               | Affected frontend tests, typechecking, and frontend build                                           |
-| API routes, middleware, or HTTP contracts                            | Affected API tests and contract/client checks                                                       |
-| CSV parsing, normalization, or row validation                        | Targeted import tests and import integration tests                                                  |
-| CSV staging, preview, or transactional application                   | Import integration tests using an isolated PostgreSQL database                                      |
-| CSV upload or administrator UI workflow                              | `npm run test:e2e`, which creates isolated PostgreSQL 19 databases and runs the browser regressions |
-| Docker, Nginx, Compose, environment variables, or startup behavior   | Configuration validation and the relevant disposable container/browser smoke tests                  |
-| Installer lifecycle, state detection, or management input validation | `npm run test:installer` and targeted API installer/configuration tests                             |
-| Migration-runner or database-account changes                         | Isolated PostgreSQL migration and same-account integration tests; verify container startup          |
-| Authentication UI or protected frontend navigation                   | Relevant browser workflow tests                                                                     |
-| Dependencies, Node.js version, lockfile, or build configuration      | Clean installation, affected builds, broader validation, and dependency/security checks             |
-| Broad architectural refactoring                                      | Targeted checks at each milestone, followed by full validation                                      |
+| Changed area                                                         | Minimum relevant validation                                                                                  |
+| -------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| Markdown, README, architecture documentation                         | Review changed content; run Markdown/link checks if configured                                               |
+| Comments or formatting without behavior changes                      | No application tests; run the relevant formatter if needed                                                   |
+| Shared types, schemas, or API contracts                              | Shared package tests, typechecking, and affected API/frontend checks                                         |
+| Domain or application logic                                          | Targeted unit tests for the affected use cases and rules                                                     |
+| PostgreSQL repositories or transactions                              | Targeted repository tests and PostgreSQL integration tests                                                   |
+| SQL schema or migrations                                             | Fresh-database migration tests, upgrade tests, and migration reapplication checks                            |
+| Authentication, sessions, or authorization                           | API tests and relevant PostgreSQL/authentication integration tests                                           |
+| React components or frontend workflows                               | Affected frontend tests, typechecking, and frontend build                                                    |
+| API routes, middleware, or HTTP contracts                            | Affected API tests and contract/client checks                                                                |
+| CSV parsing, normalization, or row validation                        | Targeted import tests and import integration tests                                                           |
+| CSV staging, preview, or transactional application                   | Import integration tests using an isolated PostgreSQL database                                               |
+| CSV upload or administrator UI workflow                              | `npm run test:e2e`, which creates isolated PostgreSQL 19 databases and runs the browser regressions          |
+| Docker, Nginx, Compose, environment variables, or startup behavior   | Configuration validation and the relevant disposable container/browser smoke tests                           |
+| Installer lifecycle, state detection, or management input validation | `npm run test:installer`, `npm run test:installer:lifecycle`, and targeted API installer/configuration tests |
+| Migration-runner or database-account changes                         | Isolated PostgreSQL migration and same-account integration tests; verify container startup                   |
+| Authentication UI or protected frontend navigation                   | Relevant browser workflow tests                                                                              |
+| Dependencies, Node.js version, lockfile, or build configuration      | Clean installation, affected builds, broader validation, and dependency/security checks                      |
+| Broad architectural refactoring                                      | Targeted checks at each milestone, followed by full validation                                               |
 
 Apply dependency impact, not just file location. For example, a shared contract change may affect both the API and frontend even if only one package contains the modified source file.
 
@@ -94,8 +94,10 @@ npm run test:all
 
 `npm run test:all` also runs `npm run test:installer`, which exercises
 installation-state detection, URL/email validation, generated `.env` file
-permissions, refusal to overwrite configuration, and preservation of
-configuration after a simulated migration failure.
+permissions, refusal to overwrite configuration, and migration/bootstrap
+failure recovery using simulated Docker behavior. Run
+`npm run test:installer:lifecycle` separately for isolated Docker Compose and
+PostgreSQL lifecycle coverage.
 
 According to the current root scripts, this aggregates:
 
@@ -152,6 +154,15 @@ A test that was skipped because its database was not configured must be reported
 Keep integration-test database URLs separate from development and production connection strings. Use synthetic data and dedicated test databases.
 The `scripts/test-integration.sh` runner treats Node.js deprecation warnings as errors so PostgreSQL client concurrency regressions fail the integration test.
 
+The installer lifecycle suite builds isolated project copies in a temporary
+directory and uses uniquely named Compose projects, Docker volumes, a private
+test network, and synthetic PostgreSQL databases. It exercises failed
+migration/bootstrap recovery, repeated upgrades, data/configuration/volume
+preservation, start/stop, external PostgreSQL inspection and installation, and
+refusal to initialize a non-empty external database. Its cleanup removes only
+the resources it created. It is included in CI but is separate from
+`npm run test:all`.
+
 ### 2.4 Avoid Redundant Execution
 
 Do not:
@@ -205,8 +216,10 @@ synthetic fixture and never clicks **Confirmar aplicación**; each fixture
 retains the 60-second timeout.
 
 The runner requires Node.js 26.x, installed npm dependencies, the
-Docker CLI/daemon, `curl`, and free local ports 3000 and 5173. It binds
-PostgreSQL and the API to loopback; Vite uses the fixed port 5173. Docker
+Docker CLI/daemon, `curl`, and free local ports 3000 and 5173 by default. Set
+`CNTXT_E2E_API_PORT` and/or `CNTXT_E2E_WEB_PORT` to use alternate free ports
+when the defaults are occupied. It binds PostgreSQL and the API to loopback;
+Vite uses the selected web port. Docker
 access may be direct or
 authorized non-interactive `sudo -n`; the script never prompts for a password.
 It does not require Docker Compose, `.env.docker-test`, a named test volume,

@@ -58,7 +58,7 @@ export class AccessControlService implements ProjectPermissionPort, SiteAuthoriz
     await this.repository.updateUserRole(actorUserId, authUserId, role, assign);
   }
 
-  async recordAdministratorIdentityChange(
+  async updateAdministratorIdentity(
     actorUserId: string,
     authUserId: string,
     previous: AdministratorIdentity,
@@ -68,7 +68,7 @@ export class AccessControlService implements ProjectPermissionPort, SiteAuthoriz
     if (!authUserId || !(await this.repository.isAdministrator(authUserId))) {
       throw new ApplicationError("ADMIN_REQUIRED", "El usuario debe ser un administrador activo.");
     }
-    await this.repository.recordAdministratorIdentityChange(actorUserId, authUserId, previous, next);
+    await this.repository.updateAdministratorIdentity(actorUserId, authUserId, previous, next);
   }
 
   async linkStudentIdentity(actorUserId: string, studentId: string, authUserId: string): Promise<void> {

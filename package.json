@@ -19,6 +19,7 @@
     "test:e2e": "bash scripts/test-e2e.sh",
     "deps:licenses": "node scripts/report-dependency-licenses.mjs",
     "test:installer": "bash scripts/test-installer.sh",
+    "test:installer:lifecycle": "bash scripts/test-installer-lifecycle.sh",
     "test:all": "npm run typecheck && npm run lint && npm run format:check && npm test && npm run test:installer && npm run build",
     "typecheck": "npm run typecheck -w @cntxt/shared && npm run typecheck -w @cntxt/backend && npm run typecheck -w @cntxt/api && npm run typecheck -w @cntxt/web",
     "lint": "npm run lint -w @cntxt/shared && npm run lint -w @cntxt/backend && npm run lint -w @cntxt/api && npm run lint -w @cntxt/web",

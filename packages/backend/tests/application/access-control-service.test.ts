@@ -14,7 +14,7 @@ const repositoryMock = (administrator = false) => {
     siteAccessOptions: vi.fn(async () => ({ users: [], students: [], projects: [] })),
     updateRolePermissions: vi.fn(async () => undefined),
     updateUserRole: vi.fn(async () => undefined),
-    recordAdministratorIdentityChange: vi.fn(async () => undefined),
+    updateAdministratorIdentity: vi.fn(async () => undefined),
     linkStudentIdentity: vi.fn(async () => undefined),
     unlinkStudentIdentity: vi.fn(async () => undefined),
     updateGuestProjectAccess: vi.fn(async () => undefined),
@@ -34,15 +34,15 @@ const administratorOperations = (service: AccessControlService) =>
     ],
     ["updateUserRole", () => service.updateUserRole("admin-1", "user-2", "guest", true), "updateUserRole"],
     [
-      "recordAdministratorIdentityChange",
+      "updateAdministratorIdentity",
       () =>
-        service.recordAdministratorIdentityChange(
+        service.updateAdministratorIdentity(
           "admin-1",
           "admin-2",
           { email: "old@example.test", name: "Old Name" },
           { email: "new@example.test", name: "New Name" }
         ),
-      "recordAdministratorIdentityChange"
+      "updateAdministratorIdentity"
     ],
     ["linkStudentIdentity", () => service.linkStudentIdentity("admin-1", "student-1", "user-2"), "linkStudentIdentity"],
     ["unlinkStudentIdentity", () => service.unlinkStudentIdentity("admin-1", "student-1"), "unlinkStudentIdentity"],
@@ -57,7 +57,7 @@ const administratorOperationNames = [
   "siteAccessOptions",
   "updateRolePermissions",
   "updateUserRole",
-  "recordAdministratorIdentityChange",
+  "updateAdministratorIdentity",
   "linkStudentIdentity",
   "unlinkStudentIdentity",
   "updateGuestProjectAccess"
@@ -117,8 +117,8 @@ describe("AccessControlService", () => {
       case "updateUserRole":
         expect(repository.updateUserRole).toHaveBeenCalledWith("admin-1", "user-2", "guest", true);
         break;
-      case "recordAdministratorIdentityChange":
-        expect(repository.recordAdministratorIdentityChange).toHaveBeenCalledWith(
+      case "updateAdministratorIdentity":
+        expect(repository.updateAdministratorIdentity).toHaveBeenCalledWith(
           "admin-1",
           "admin-2",
           { email: "old@example.test", name: "Old Name" },
@@ -174,13 +174,13 @@ describe("AccessControlService", () => {
     const service = new AccessControlService(repository);
 
     await expect(
-      service.recordAdministratorIdentityChange(
+      service.updateAdministratorIdentity(
         "admin-1",
         "user-2",
         { email: "old@example.test", name: "Old Name" },
         { email: "new@example.test", name: "New Name" }
       )
     ).rejects.toMatchObject({ code: "ADMIN_REQUIRED" });
-    expect(repository.recordAdministratorIdentityChange).not.toHaveBeenCalled();
+    expect(repository.updateAdministratorIdentity).not.toHaveBeenCalled();
   });
 });

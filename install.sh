@@ -81,39 +81,51 @@ saved_env_file() {
 
 detect_installation_state() {
   local env_file
-  if [[ -e "$ROOT_DIR/.env" || -e "$INSTALL_MARKER" ]]; then
-    printf 'existing\n'
+  if [[ -f "$INSTALL_MARKER" ]]; then
+    case "$(cat "$INSTALL_MARKER")" in
+      initializing) printf 'interrupted\n' ;;
+      complete) printf 'complete\n' ;;
+      *) printf 'interrupted\n' ;;
+    esac
+    return
+  fi
+  if [[ -e "$ROOT_DIR/.env" ]]; then
+    printf 'interrupted\n'
     return
   fi
   for env_file in "$ROOT_DIR"/.env.*; do
     [[ -e "$env_file" ]] || continue
     [[ "$env_file" == "$ROOT_DIR/.env.example" ]] && continue
-    printf 'existing\n'
+    printf 'interrupted\n'
     return
   done
 
   command -v docker >/dev/null 2>&1 || fail "Docker is required to safely detect installation state."
   docker info >/dev/null 2>&1 || fail "Docker is unavailable; refusing to assume this is a fresh installation."
 
-  local artifacts
+  local artifacts project_name="${COMPOSE_PROJECT_NAME:-${ROOT_DIR##*/}}"
+  project_name="$(printf '%s' "$project_name" | tr '[:upper:]' '[:lower:]')"
   artifacts="$(
     {
-      docker volume ls --quiet --filter label=com.docker.compose.volume=cntxt-postgres
-      docker volume ls --quiet --filter label=com.docker.compose.volume=cntxt-branding
-      docker volume ls --quiet --filter label=com.docker.compose.volume=cntxt-auth-secret
-      docker ps --all --quiet --filter "label=com.docker.compose.project.working_dir=$ROOT_DIR"
+      docker volume ls --quiet --filter "label=com.docker.compose.project=$project_name" \
+        --filter label=com.docker.compose.volume=cntxt-postgres
+      docker volume ls --quiet --filter "label=com.docker.compose.project=$project_name" \
+        --filter label=com.docker.compose.volume=cntxt-branding
+      docker volume ls --quiet --filter "label=com.docker.compose.project=$project_name" \
+        --filter label=com.docker.compose.volume=cntxt-auth-secret
+      docker ps --all --quiet --filter "label=com.docker.compose.project=$project_name"
     } 2>/dev/null
   )" || fail "Could not inspect Docker volumes and containers; refusing to assume a fresh installation."
 
   if [[ -n "$artifacts" ]]; then
-    printf 'existing\n'
+    printf 'interrupted\n'
   elif [[ "$COMPOSE_FILE" == "docker-compose.external.yml" ]]; then
     [[ -n "${CNTXT_DATABASE_URL:-}" ]] ||
       fail "External PostgreSQL state cannot be detected without CNTXT_DATABASE_URL; refusing to assume a fresh installation."
     local initialized
     initialized="$(inspect_external_database)" ||
       fail "Could not inspect the external database. Check connectivity and retry; no database changes were made."
-    if [[ "$initialized" == true ]]; then printf 'existing\n'; else printf 'fresh\n'; fi
+    if [[ "$initialized" == true ]]; then printf 'interrupted\n'; else printf 'fresh\n'; fi
   else
     printf 'fresh\n'
   fi
@@ -122,11 +134,68 @@ detect_installation_state() {
 inspect_external_database() {
   local initialized
   initialized="$(
-    DATABASE_URL="$CNTXT_DATABASE_URL" docker run --rm --network host --env DATABASE_URL \
-      --entrypoint sh postgres:19.0-alpine3.24 -c \
-      'psql "$DATABASE_URL" -XAtq -c "SELECT EXISTS (SELECT 1 FROM pg_namespace WHERE nspname = '\''cntxt'\'')"'
+    DATABASE_URL="$CNTXT_DATABASE_URL" compose run --rm --no-deps --entrypoint sh database-inspection -c \
+      'psql "$DATABASE_URL" -XAtq -c "SELECT EXISTS (SELECT 1 FROM pg_namespace WHERE nspname = '\''cntxt'\'') OR EXISTS (SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname <> '\''information_schema'\'' AND n.nspname NOT LIKE '\''pg_%'\'' AND c.relkind IN ('\''r'\'','\''p'\'','\''v'\'','\''m'\'','\''S'\'','\''f'\''))"'
   )" || return 1
-  [[ "$initialized" == t ]] && printf 'true\n' || printf 'false\n'
+  case "$initialized" in
+    t) printf 'true\n' ;;
+    f) printf 'false\n' ;;
+    *) return 1 ;;
+  esac
+}
+
+write_installation_state() {
+  local state="$1" temporary_marker
+  temporary_marker="$(mktemp "$INSTALL_MARKER.XXXXXX")" ||
+    fail "Could not persist installation state; configuration is preserved."
+  printf '%s\n' "$state" >"$temporary_marker"
+  chmod 600 "$temporary_marker"
+  mv -f -- "$temporary_marker" "$INSTALL_MARKER"
+}
+
+inspect_database_state() {
+  local result
+  result="$(
+    compose run --rm --no-deps --entrypoint node migrate --input-type=module -e '
+      import pg from "pg";
+      const pool = new pg.Pool({
+        connectionString: process.env.DATABASE_URL,
+        connectionTimeoutMillis: 5000
+      });
+      try {
+        const inspection = await pool.query(`
+          SELECT
+            EXISTS (SELECT 1 FROM pg_namespace WHERE nspname = '\''cntxt'\'') AS schema_exists,
+            to_regclass('\''cntxt.schema_migrations'\'') IS NOT NULL AS migration_ledger_exists,
+            to_regclass('\''cntxt.admin_users'\'') IS NOT NULL AS admin_table_exists,
+            EXISTS (
+              SELECT 1 FROM pg_class c
+              JOIN pg_namespace n ON n.oid = c.relnamespace
+              WHERE n.nspname <> '\''information_schema'\''
+                AND n.nspname NOT LIKE '\''pg_%'\''
+                AND c.relkind IN ('\''r'\'','\''p'\'','\''v'\'','\''m'\'','\''S'\'','\''f'\'')
+            ) AS has_user_objects
+        `);
+        const state = inspection.rows[0];
+        let hasAdministrator = false;
+        if (state.admin_table_exists) {
+          const administrators = await pool.query("SELECT EXISTS (SELECT 1 FROM cntxt.admin_users) AS present");
+          hasAdministrator = administrators.rows[0].present;
+        }
+        process.stdout.write([
+          state.schema_exists,
+          state.migration_ledger_exists,
+          state.admin_table_exists,
+          hasAdministrator,
+          state.has_user_objects
+        ].map(value => value ? "1" : "0").join(","));
+      } finally {
+        await pool.end();
+      }
+    '
+  )" || return 1
+  [[ "$result" =~ ^[01],[01],[01],[01],[01]$ ]] || return 1
+  printf '%s\n' "$result"
 }
 
 validate_public_url() {
@@ -301,8 +370,8 @@ fresh_wizard() {
     cat >"$temporary_env" <<EOF
 DATABASE_URL=$database_url
 PUBLIC_URL=$public_url
-PORT=3000
-WEB_PORT=8080
+PORT=${PORT:-3000}
+WEB_PORT=${WEB_PORT:-8080}
 EOF
   else
     cat >"$temporary_env" <<EOF
@@ -311,8 +380,8 @@ POSTGRES_USER=cntxt
 POSTGRES_PASSWORD=$database_password
 DATABASE_URL=$database_url
 PUBLIC_URL=$public_url
-PORT=3000
-WEB_PORT=8080
+PORT=${PORT:-3000}
+WEB_PORT=${WEB_PORT:-8080}
 EOF
   fi
   if ! ln "$temporary_env" "$ROOT_DIR/.env"; then
@@ -322,51 +391,111 @@ EOF
   rm -f -- "$temporary_env"
   chmod 600 "$ROOT_DIR/.env"
   unset database_password database_url
+  write_installation_state initializing
 
-  run_fresh_install "$admin_email" "$admin_name" "$admin_password"
+  resume_interrupted_install "$admin_email" "$admin_name" "$admin_password" fresh
   unset admin_password password_confirmation
 }
 
 assert_database_uninitialized() {
-  local code
-  code="$(compose run --rm --no-deps --entrypoint node migrate --input-type=module -e \
-    'import pg from "pg"; const p = new pg.Pool({connectionString:process.env.DATABASE_URL,connectionTimeoutMillis:5000}); try { const r=await p.query("SELECT EXISTS (SELECT 1 FROM pg_namespace WHERE nspname = $1) AS initialized", ["cntxt"]); if (r.rows[0].initialized) { console.error("CNTXT schema already exists; refusing fresh initialization."); process.exitCode=20; } } finally { await p.end(); }' \
-    2>&1)" || {
-    printf '%s\n' "$code" >&2
+  local state schema_exists has_user_objects
+  state="$(inspect_database_state)" ||
     fail "Could not verify the target database is uninitialized. No migration or bootstrap was run."
-  }
+  IFS=, read -r schema_exists _ _ _ has_user_objects <<<"$state"
+  if [[ "$schema_exists" == 1 || "$has_user_objects" == 1 ]]; then
+    fail "The target database already contains CNTXT state or user objects; fresh initialization was blocked. Verify the saved DATABASE_URL and retry ./install.sh install only when it points to the intended database."
+  fi
 }
 
-run_fresh_install() {
-  local admin_email="$1" admin_name="$2" admin_password="$3"
+collect_bootstrap_credentials() {
+  local email="${1:-${CNTXT_ADMIN_EMAIL:-}}"
+  local name="${2:-${CNTXT_ADMIN_NAME:-}}"
+  local password="${3:-${CNTXT_ADMIN_PASSWORD:-}}"
+
+  if [[ -t 0 ]]; then
+    [[ -n "$email" ]] || read -r -p "Initial administrator email: " email
+    [[ -n "$name" ]] || read -r -p "Initial administrator display name: " name
+    if [[ -z "$password" ]]; then
+      read -r -s -p "Temporary administrator password (12–128 characters): " password
+      printf '\n'
+    fi
+  else
+    [[ -n "$email" && -n "$name" && -n "$password" ]] ||
+      fail "No administrator exists. Set CNTXT_ADMIN_EMAIL, CNTXT_ADMIN_NAME, and CNTXT_ADMIN_PASSWORD, then retry ./install.sh install."
+  fi
+  validate_email "$email" || fail "Set a valid CNTXT_ADMIN_EMAIL before retrying ./install.sh install."
+  [[ -n "${name//[[:space:]]/}" && ${#name} -le 200 ]] ||
+    fail "Set CNTXT_ADMIN_NAME (1–200 characters) before retrying ./install.sh install."
+  (( ${#password} >= 12 && ${#password} <= 128 )) ||
+    fail "Set CNTXT_ADMIN_PASSWORD (12–128 characters) before retrying ./install.sh install."
+
+  INSTALL_BOOTSTRAP_EMAIL="$email"
+  INSTALL_BOOTSTRAP_NAME="$name"
+  INSTALL_BOOTSTRAP_PASSWORD="$password"
+}
+
+resume_interrupted_install() {
+  local admin_email="${1:-}" admin_name="${2:-}" admin_password="${3:-}"
+  local installation_mode="${4:-resume}"
+  local database_state schema_exists migration_ledger_exists admin_table_exists has_admin has_user_objects
+
+  saved_env_file >/dev/null ||
+    fail "Interrupted installation detected, but its .env is missing. Restore the original configuration before running ./install.sh install."
+  require_install_prerequisites
+  write_installation_state initializing
   printf 'Building CNTXT images...\n'
   compose build || fail "Image build failed. Configuration is preserved; retry with ./install.sh install."
 
   if [[ "$COMPOSE_FILE" == "docker-compose.yml" ]]; then
-    compose up -d --wait db || fail "PostgreSQL did not become healthy. Data and configuration are preserved; retry installation."
+    compose up -d --wait db || fail "PostgreSQL did not become healthy. Data and configuration are preserved; retry ./install.sh install."
+  fi
+  if [[ "$installation_mode" == fresh ]]; then
+    assert_database_uninitialized
   fi
 
-  assert_database_uninitialized
-  printf 'Applying database migrations...\n'
-  compose run --rm migrate || fail "Migration failed. No volumes or configuration were removed; inspect logs and retry."
+  database_state="$(inspect_database_state)" ||
+    fail "Could not inspect PostgreSQL safely. No migrations or administrator bootstrap were run; check connectivity and retry ./install.sh install."
+  IFS=, read -r schema_exists migration_ledger_exists admin_table_exists has_admin has_user_objects <<<"$database_state"
+  if [[ "$schema_exists" == 0 && "$has_user_objects" == 1 ]]; then
+    fail "The target database contains existing user objects but no CNTXT schema. Refusing initialization; restore the intended database configuration before retrying."
+  fi
 
-  printf 'Creating the initial administrator through the one-time secure bootstrap...\n'
-  AUTH_BOOTSTRAP_PASSWORD="$admin_password" compose --profile admin-bootstrap run --rm admin-bootstrap \
-    "$admin_email" "$admin_name" ||
-    fail "Administrator bootstrap failed. Retry with: ./install.sh bootstrap (the operation is one-time and refuses existing administrators)."
+  printf 'Applying database migrations...\n'
+  compose run --rm migrate || fail "Migration failed. No volumes or configuration were removed; inspect logs and retry ./install.sh install."
+  database_state="$(inspect_database_state)" ||
+    fail "Could not verify database migrations. Configuration and data are preserved; retry ./install.sh install."
+  IFS=, read -r schema_exists migration_ledger_exists admin_table_exists has_admin _ <<<"$database_state"
+  [[ "$schema_exists" == 1 && "$migration_ledger_exists" == 1 && "$admin_table_exists" == 1 ]] ||
+    fail "Database migrations did not create the expected CNTXT schema. No administrator bootstrap was run; inspect logs and retry ./install.sh install."
+
+  if [[ "$has_admin" == 0 ]]; then
+    collect_bootstrap_credentials "$admin_email" "$admin_name" "$admin_password"
+    printf 'Creating the initial administrator through the one-time secure bootstrap...\n'
+    AUTH_BOOTSTRAP_PASSWORD="$INSTALL_BOOTSTRAP_PASSWORD" compose --profile admin-bootstrap run --rm admin-bootstrap \
+      "$INSTALL_BOOTSTRAP_EMAIL" "$INSTALL_BOOTSTRAP_NAME" ||
+      fail "Administrator bootstrap failed. Configuration and data are preserved; retry ./install.sh install with administrator credentials if no account was created."
+    unset INSTALL_BOOTSTRAP_PASSWORD
+    database_state="$(inspect_database_state)" ||
+      fail "Could not verify administrator bootstrap. Configuration and data are preserved; inspect administrator status before retrying ./install.sh install."
+    IFS=, read -r _ _ _ has_admin _ <<<"$database_state"
+    [[ "$has_admin" == 1 ]] ||
+      fail "No administrator was found after bootstrap. Configuration and data are preserved; retry ./install.sh install."
+  else
+    printf 'An administrator already exists; one-time bootstrap was skipped.\n'
+  fi
 
   printf 'Starting application services and waiting for health checks...\n'
-  compose up -d --wait api web || fail "Application health checks failed. Configuration and database are preserved; inspect status/logs and retry."
-  touch "$INSTALL_MARKER"
-  chmod 600 "$INSTALL_MARKER"
-  printf '\nCNTXT is ready at %s\n' "$public_url"
-  printf 'Sign in with %s and the password entered during installation.\n' "$admin_email"
+  compose up -d --wait api web ||
+    fail "Application health checks failed. Configuration and database are preserved; inspect status/logs and retry ./install.sh install."
+  write_installation_state complete
+  printf '\nCNTXT installation is ready.\n'
+  [[ -n "$admin_email" ]] && printf 'Sign in with %s and the password established for that account.\n' "$admin_email"
   printf 'Local application URL: http://localhost:%s\n' "${WEB_PORT:-8080}"
 }
 
 require_existing_installation() {
-  [[ "$(detect_installation_state)" == existing ]] ||
-    fail "No existing installation was detected. Use ./install.sh install for a fresh installation."
+  [[ "$(detect_installation_state)" == complete ]] ||
+    fail "No fully initialized installation was detected. Use ./install.sh install to resume initialization."
   saved_env_file >/dev/null ||
     fail "Existing CNTXT data was detected but .env is missing. Restore the original configuration before management; fresh setup is blocked."
   require_compose_prerequisites
@@ -382,8 +511,7 @@ update_installation() {
   fi
   compose run --rm migrate || fail "Migration failed. Application services were not restarted; inspect logs and retry ./install.sh update."
   compose up -d --wait api web || fail "Application did not become healthy. Data and configuration are preserved; inspect logs and retry."
-  touch "$INSTALL_MARKER"
-  chmod 600 "$INSTALL_MARKER"
+  write_installation_state complete
   compose ps --all
 }
 
@@ -400,6 +528,12 @@ bootstrap_administrator() {
   validate_email "$email" || fail "Set a valid CNTXT_ADMIN_EMAIL."
   [[ -n "${name//[[:space:]]/}" && ${#name} -le 200 ]] || fail "Set CNTXT_ADMIN_NAME (1–200 characters)."
   (( ${#password} >= 12 && ${#password} <= 128 )) || fail "Set CNTXT_ADMIN_PASSWORD (12–128 characters)."
+  local database_state admin_table_exists has_admin
+  database_state="$(inspect_database_state)" ||
+    fail "Could not verify database initialization; administrator bootstrap was not run."
+  IFS=, read -r _ _ admin_table_exists has_admin _ <<<"$database_state"
+  [[ "$admin_table_exists" == 1 ]] || fail "Database migrations must complete before administrator bootstrap."
+  [[ "$has_admin" == 0 ]] || fail "An administrator already exists; one-time bootstrap was not run."
   AUTH_BOOTSTRAP_PASSWORD="$password" compose --profile admin-bootstrap run --rm admin-bootstrap "$email" "$name"
   unset password
 }
@@ -452,17 +586,32 @@ main() {
   state="$(detect_installation_state)"
 
   if [[ -z "$command" ]]; then
-    if [[ "$state" == fresh ]]; then fresh_wizard; else management_menu; fi
+    if [[ "$state" == fresh ]]; then
+      fresh_wizard
+    elif [[ "$state" == interrupted ]]; then
+      if [[ -t 0 ]]; then
+        resume_interrupted_install
+      else
+        fail "Interrupted installation detected. Retry safely with ./install.sh install."
+      fi
+    else
+      management_menu
+    fi
     return
   fi
 
   case "$command" in
     install)
-      [[ "$state" == fresh ]] || fail "Existing installation detected; refusing fresh installation. Use ./install.sh update or the management menu."
-      fresh_wizard
+      if [[ "$state" == fresh ]]; then
+        fresh_wizard
+      elif [[ "$state" == interrupted ]]; then
+        resume_interrupted_install
+      else
+        fail "A fully initialized installation already exists. Use ./install.sh update instead of reinstalling."
+      fi
       ;;
     update|upgrade)
-      [[ "$state" == existing ]] || fail "No existing installation detected."
+      [[ "$state" == complete ]] || fail "No fully initialized installation detected. Use ./install.sh install to resume initialization."
       update_installation
       ;;
     bootstrap) bootstrap_administrator ;;

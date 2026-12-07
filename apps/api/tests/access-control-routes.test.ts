@@ -33,7 +33,7 @@ const createService = (isAdministrator = false) => {
     siteAccessOptions: vi.fn(async () => ({ users: [], students: [], projects: [] })),
     updateRolePermissions: vi.fn(async () => undefined),
     updateUserRole: vi.fn(async () => undefined),
-    recordAdministratorIdentityChange: vi.fn(async () => undefined),
+    updateAdministratorIdentity: vi.fn(async () => undefined),
     linkStudentIdentity: vi.fn(async () => undefined),
     unlinkStudentIdentity: vi.fn(async () => undefined),
     updateGuestProjectAccess: vi.fn(async () => undefined),

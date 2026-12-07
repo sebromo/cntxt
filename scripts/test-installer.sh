@@ -12,8 +12,24 @@ docker() {
   if [[ "$1" == info || "$2" == version ]]; then return 0; fi
   if [[ "$1" == volume && -n "${FAKE_DOCKER_VOLUME:-}" ]]; then printf '%s\n' "$FAKE_DOCKER_VOLUME"; return 0; fi
   if [[ "$1" == ps && -n "${FAKE_DOCKER_CONTAINER:-}" ]]; then printf '%s\n' "$FAKE_DOCKER_CONTAINER"; return 0; fi
-  if [[ "$1" == run && -n "${FAKE_EXTERNAL_INITIALIZED:-}" ]]; then printf '%s\n' "$FAKE_EXTERNAL_INITIALIZED"; return 0; fi
-  if [[ "${FAKE_FAIL_MIGRATE:-}" == yes && "$*" == *"run --rm migrate"* ]]; then return 42; fi
+  if [[ "$1" == compose && "$*" == *"database-inspection"* ]]; then
+    printf '%s\n' "${FAKE_EXTERNAL_INITIALIZED:-f}"
+    return 0
+  fi
+  if [[ "$1" == compose && "$*" == *"run --rm --no-deps --entrypoint node migrate"* ]]; then
+    printf '%s\n' "${FAKE_DATABASE_STATE:-0,0,0,0,0}"
+    return 0
+  fi
+  if [[ "$1" == compose && "$*" == *"run --rm migrate"* ]]; then
+    [[ "${FAKE_FAIL_MIGRATE:-}" == yes ]] && return 42
+    FAKE_DATABASE_STATE=1,1,1,0,1
+    return 0
+  fi
+  if [[ "$1" == compose && "$*" == *"admin-bootstrap"* ]]; then
+    [[ "${FAKE_FAIL_BOOTSTRAP:-}" == yes ]] && return 42
+    FAKE_DATABASE_STATE=1,1,1,1,1
+    return 0
+  fi
   return 0
 }
 
@@ -32,22 +48,27 @@ setup_root() {
   : >"$ROOT_DIR/docker-compose.yml"
   FAKE_DOCKER_LOG="$ROOT_DIR/docker.log"
   : >"$FAKE_DOCKER_LOG"
-  unset FAKE_DOCKER_VOLUME FAKE_DOCKER_CONTAINER FAKE_FAIL_MIGRATE
+  unset FAKE_DOCKER_VOLUME FAKE_DOCKER_CONTAINER FAKE_FAIL_MIGRATE FAKE_FAIL_BOOTSTRAP FAKE_DATABASE_STATE
 }
 
 setup_root state
 assert_equal "$(detect_installation_state)" fresh
 touch "$ROOT_DIR/.env"
-assert_equal "$(detect_installation_state)" existing
+assert_equal "$(detect_installation_state)" interrupted
 rm "$ROOT_DIR/.env"
+printf 'complete\n' >"$INSTALL_MARKER"
+assert_equal "$(detect_installation_state)" complete
+printf 'invalid\n' >"$INSTALL_MARKER"
+assert_equal "$(detect_installation_state)" interrupted
+rm "$INSTALL_MARKER"
 FAKE_DOCKER_VOLUME=cntxt-postgres
-assert_equal "$(detect_installation_state)" existing
+assert_equal "$(detect_installation_state)" interrupted
 unset FAKE_DOCKER_VOLUME
 FAKE_DOCKER_CONTAINER=container-id
-assert_equal "$(detect_installation_state)" existing
+assert_equal "$(detect_installation_state)" interrupted
 unset FAKE_DOCKER_CONTAINER
 touch "$ROOT_DIR/.env.local-preview"
-assert_equal "$(detect_installation_state)" existing
+assert_equal "$(detect_installation_state)" interrupted
 rm "$ROOT_DIR/.env.local-preview"
 
 setup_root external
@@ -55,7 +76,7 @@ COMPOSE_FILE=docker-compose.external.yml
 : >"$ROOT_DIR/docker-compose.external.yml"
 export CNTXT_DATABASE_URL=postgres://test
 export FAKE_EXTERNAL_INITIALIZED=t
-assert_equal "$(detect_installation_state)" existing
+assert_equal "$(detect_installation_state)" interrupted
 export FAKE_EXTERNAL_INITIALIZED=f
 assert_equal "$(detect_installation_state)" fresh
 unset CNTXT_DATABASE_URL FAKE_EXTERNAL_INITIALIZED
@@ -75,6 +96,7 @@ export CNTXT_ADMIN_NAME="CNTXT Administrator"
 export CNTXT_ADMIN_PASSWORD=not-a-real-test-password
 fresh_wizard
 [[ -f "$ROOT_DIR/.env" && -f "$INSTALL_MARKER" ]]
+assert_equal "$(cat "$INSTALL_MARKER")" complete
 assert_equal "$(stat -c '%a' "$ROOT_DIR/.env")" 600
 grep -q '^POSTGRES_PASSWORD=[a-f0-9]\{64\}$' "$ROOT_DIR/.env"
 grep -q '^PUBLIC_URL=https://cntxt.example.test$' "$ROOT_DIR/.env"
@@ -90,6 +112,7 @@ fi
 assert_equal "$(sha256sum "$ROOT_DIR/.env")" "$before"
 
 setup_root interrupted
+export FAKE_DATABASE_STATE=0,0,0,0,0
 export FAKE_FAIL_MIGRATE=yes
 if (fresh_wizard >/dev/null 2>&1); then
   printf 'The simulated migration failure should fail installation.\n' >&2
@@ -97,11 +120,33 @@ if (fresh_wizard >/dev/null 2>&1); then
 fi
 [[ -f "$ROOT_DIR/.env" ]]
 assert_equal "$(stat -c '%a' "$ROOT_DIR/.env")" 600
-[[ ! -e "$INSTALL_MARKER" ]]
+assert_equal "$(cat "$INSTALL_MARKER")" initializing
+assert_equal "$(detect_installation_state)" interrupted
+before="$(sha256sum "$ROOT_DIR/.env")"
+unset FAKE_FAIL_MIGRATE
+resume_interrupted_install
+assert_equal "$(sha256sum "$ROOT_DIR/.env")" "$before"
+assert_equal "$(cat "$INSTALL_MARKER")" complete
+
+setup_root bootstrap-interrupted
+export FAKE_DATABASE_STATE=0,0,0,0,0
+export FAKE_FAIL_BOOTSTRAP=yes
+if (fresh_wizard >/dev/null 2>&1); then
+  printf 'The simulated bootstrap failure should fail installation.\n' >&2
+  exit 1
+fi
+[[ -f "$ROOT_DIR/.env" ]]
+assert_equal "$(cat "$INSTALL_MARKER")" initializing
+unset FAKE_FAIL_BOOTSTRAP
+resume_interrupted_install
+assert_equal "$(cat "$INSTALL_MARKER")" complete
+[[ "${FAKE_DATABASE_STATE##*,}" == 1 ]]
 
 setup_root upgrade
 printf 'original configuration\n' >"$ROOT_DIR/.env"
 chmod 600 "$ROOT_DIR/.env"
+printf 'complete\n' >"$INSTALL_MARKER"
+export FAKE_DATABASE_STATE=1,1,1,1,1
 before="$(sha256sum "$ROOT_DIR/.env")"
 update_installation
 assert_equal "$(sha256sum "$ROOT_DIR/.env")" "$before"

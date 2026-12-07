@@ -1,4 +1,12 @@
 services:
+  database-inspection:
+    image: postgres:19.0-alpine3.24
+    environment:
+      DATABASE_URL: ${DATABASE_URL:?Set DATABASE_URL for external PostgreSQL detection}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    restart: "no"
+
   migrate:
     image: cntxt-app:local
     pull_policy: never
