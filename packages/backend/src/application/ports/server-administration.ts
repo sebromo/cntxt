@@ -1,3 +1,4 @@
+import type { ServerDiagnostics } from "@cntxt/shared";
 import type { ServerSettings } from "../../domain/server-administration/model";
 
 export interface ServerSettingsRepository {
@@ -20,5 +21,5 @@ export interface TemporaryUploadCleanupPort {
 }
 
 export interface ServerDiagnosticsPort {
-  read(): Promise<unknown>;
+  read(): Promise<ServerDiagnostics>;
 }

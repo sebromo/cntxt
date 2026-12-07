@@ -1,22 +1,7 @@
+import type { SiteAccessOptions } from "@cntxt/shared";
 import type { ConfigurableSiteRole, SiteAccess, SitePermission, SiteRole } from "../../domain/access-control/policy";
 
-export interface SiteAccessOptions {
-  users: Array<{ id: string; email: string; name: string; roles: SiteRole[] }>;
-  students: Array<{
-    id: string;
-    firstName: string;
-    lastName: string;
-    institutionalEmail: string;
-    authUserId: string | null;
-  }>;
-  projects: Array<{
-    id: string;
-    title: string;
-    course: string;
-    group: string;
-    guestUserIds: string[];
-  }>;
-}
+export type { SiteAccessOptions } from "@cntxt/shared";
 
 export interface AccessControlRepository {
   siteAccessForUser(authUserId: string): Promise<SiteAccess>;

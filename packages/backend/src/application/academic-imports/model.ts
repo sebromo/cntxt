@@ -1,22 +1,9 @@
 import type { AcademicLoadIssue, InstitutionalCsvRecord } from "../../domain/academic-imports/plan";
-import type { AcademicLoadSummary } from "../../domain/academic-imports/summary";
+import type { AdminImport } from "@cntxt/shared";
 export type { AcademicLoadSummary } from "../../domain/academic-imports/summary";
 
-export type AcademicLoadStatus = "parsing" | "ready" | "invalid" | "applied" | "failed" | "legacy";
-
-export interface AcademicLoadView {
-  importId: string;
-  period: string | null;
-  status: AcademicLoadStatus;
-  uploadedAt: string;
-  appliedAt: string | null;
-  sourceRows: number;
-  errorRows: number;
-  progressRows: number;
-  progressPhase: string | null;
-  summary: AcademicLoadSummary | Record<string, unknown>;
-  failureReason: string | null;
-}
+export type AcademicLoadStatus = AdminImport["status"];
+export type AcademicLoadView = AdminImport;
 
 export type AcademicLoadProgressPhase = "staging" | "normalizing" | "persisting" | "preview" | "complete" | "failed";
 

@@ -1,20 +1,6 @@
-export interface ServerSettings {
-  general: {
-    supportContact: string;
-    supportEmail: string;
-    institutionalContact: string;
-  };
-  sessions: {
-    lifetimeMinutes: number;
-    refreshMinutes: number;
-  };
-  maintenance: {
-    enabled: boolean;
-    message: string;
-  };
-  settingsVersion: number;
-  updatedAt: string;
-}
+import type { ServerSettings } from "@cntxt/shared";
+
+export type { ServerSettings } from "@cntxt/shared";
 
 export class ServerSettingsPolicyError extends Error {
   constructor(message: string) {

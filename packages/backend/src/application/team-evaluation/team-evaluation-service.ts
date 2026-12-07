@@ -1,5 +1,6 @@
 import type { AuthUser } from "@cntxt/shared";
 import { ApplicationError } from "../errors";
+import type { PublishedTeamResult } from "../../domain/team-evaluation/model";
 import type { AcademicGroupQueryPort } from "../ports/academic-data";
 import type { SiteAuthorizationPort } from "../ports/site-authorization";
 import type { TeamEvaluationRepository } from "../ports/team-evaluation-repository";
@@ -77,7 +78,7 @@ export class TeamEvaluationService {
     return this.repository.guestProjectSummaries(actorId);
   }
 
-  async results(actor: TeamEvaluationActor) {
+  async results(actor: TeamEvaluationActor): Promise<PublishedTeamResult[]> {
     if (await this.authorization.hasPermission(actor.id, "results.view_all")) {
       return this.repository.publishedTeamResults();
     }
@@ -86,7 +87,9 @@ export class TeamEvaluationService {
       return this.repository.publishedTeamResults(groups.map((group) => group.idGrupo));
     }
     if (await this.authorization.hasPermission(actor.id, "results.view_own")) {
-      return (await this.repository.studentTeamSubmission(actor.id)).filter((item) => item.evaluation !== null);
+      return (await this.repository.studentTeamSubmission(actor.id)).filter(
+        (item): item is PublishedTeamResult => item.evaluation !== null
+      );
     }
     throw new ApplicationError("PERMISSION_REQUIRED", "No tienes permiso para consultar resultados.");
   }

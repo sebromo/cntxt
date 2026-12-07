@@ -4,6 +4,7 @@ import { ServerAdministrationService } from "../../src/application/server-admini
 import type { ServerSettingsRepository } from "../../src/application/ports/server-administration";
 import type { SiteAuthorizationPort } from "../../src/application/ports/site-authorization";
 import type { ServerSettings } from "../../src/domain/server-administration/model";
+import type { ServerDiagnostics } from "@cntxt/shared";
 
 const settings: ServerSettings = {
   general: { supportContact: "", supportEmail: "", institutionalContact: "" },
@@ -30,7 +31,18 @@ const makeService = (isAdministrator = true) => {
   };
   const sessionRuntime = { updateSessionOptions: vi.fn() };
   const temporaryUploads = { cleanup: vi.fn(async () => 2) };
-  const diagnostics = { read: vi.fn(async () => ({ status: "ok" })) };
+  const diagnostics = {
+    read: vi.fn(async (): Promise<ServerDiagnostics> => ({
+      applicationVersion: "0.1.0",
+      nodeVersion: "v26.0.0",
+      environment: "test",
+      uptimeSeconds: 0,
+      database: { available: true, migrationVersion: 1, migrationCount: 1, pool: { total: 1, idle: 1, waiting: 0 } },
+      storage: { temporary: true, branding: true },
+      trustProxy: "loopback",
+      paths: { application: "/app", temporary: "/tmp", branding: "/branding" }
+    }))
+  };
   return {
     service: new ServerAdministrationService(repository, authorization, sessionRuntime, temporaryUploads, diagnostics),
     repository,

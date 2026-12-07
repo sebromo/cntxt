@@ -198,7 +198,7 @@ The CSV browser test previews the downloadable example and an alternate
 synthetic fixture and never clicks **Confirmar aplicación**; each fixture
 retains the 60-second timeout.
 
-The runner requires Node.js 26 or newer, installed npm dependencies, the
+The runner requires Node.js 26.x, installed npm dependencies, the
 Docker CLI/daemon, `curl`, and free local ports 3000 and 5173. It binds
 PostgreSQL and the API to loopback; Vite uses the fixed port 5173. Docker
 access may be direct or
@@ -335,7 +335,7 @@ The import suite never runs as part of a normal installation or
 
 ### GitHub Actions CI
 
-The workflow in `.github/workflows/ci.yml` uses Node.js 26, installs
+The workflow in `.github/workflows/ci.yml` selects Node.js from `.nvmrc`, installs
 dependencies with `npm ci`, runs `npm audit --audit-level=moderate`, and
 executes `npm run test:all`. It separately builds and validates the
 PostgreSQL 19 image and its volume-version guard, starts an isolated PostgreSQL

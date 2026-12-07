@@ -13,6 +13,10 @@ command. A clean final stage copies the updated base filesystem so the
 replaced Go binary is absent from the image layers scanned by Trivy.
 PostgreSQL itself, its entrypoint, and its data format are unchanged.
 
+The supported Node.js, PostgreSQL, Docker/Compose, and browser versions, plus
+the controlled dependency-update procedure, are documented in
+[Runtime and Dependency Management](docs/development/dependency-management.md).
+
 ## Standard Docker installation
 
 Requirements: Docker Engine, Docker Compose v2, and the Docker Buildx/BuildKit
@@ -194,7 +198,7 @@ database. Ensure `DATABASE_URL` targets a database dedicated to CNTXT.
 
 ## Source development
 
-Install Node.js 26 and npm, set `DATABASE_URL` to a reachable PostgreSQL 19
+Install Node.js 26.x and its bundled npm, set `DATABASE_URL` to a reachable PostgreSQL 19
 database (use `localhost` when Node runs on the host), and provide
 `BETTER_AUTH_SECRET` or configure `CNTXT_AUTH_SECRET_FILE` to persist one
 outside the database. Development uses a fixed local-only secret when neither

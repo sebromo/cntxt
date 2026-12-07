@@ -24,7 +24,7 @@ import { createAuth } from "../src/auth";
 import { assertDedicatedDatabaseUrl } from "../src/database-safety";
 import { fixturePassword, fixtureTeachers } from "../src/test-database";
 import type { BackendEnv } from "@cntxt/backend";
-import type { ProyectoPayload } from "@cntxt/shared";
+import type { ProyectoPayload, ServerDiagnostics } from "@cntxt/shared";
 
 vi.mock("@cntxt/backend", () => ({
   applyMigrations: vi.fn()
@@ -106,7 +106,23 @@ describe.skipIf(!databaseUrl)("Better Auth Express sessions", () => {
       accessControl,
       { updateSessionOptions: vi.fn() },
       { cleanup: async () => 0 },
-      { read: async () => ({}) }
+      {
+        read: async (): Promise<ServerDiagnostics> => ({
+          applicationVersion: "0.1.0",
+          nodeVersion: "v26.0.0",
+          environment: "test",
+          uptimeSeconds: 0,
+          database: {
+            available: true,
+            migrationVersion: 1,
+            migrationCount: 1,
+            pool: { total: 1, idle: 1, waiting: 0 }
+          },
+          storage: { temporary: true, branding: true },
+          trustProxy: "loopback",
+          paths: { application: "/app", temporary: "/tmp", branding: "/branding" }
+        })
+      }
     );
     const projectRepository = new PostgresProjectRepository(authEnv);
     const projectService = new ProjectService(projectRepository, accessControl);

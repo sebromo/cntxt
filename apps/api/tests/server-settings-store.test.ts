@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Pool } from "pg";
+import type { ServerDiagnostics } from "@cntxt/shared";
 
 vi.mock("../src/auth", () => ({
   createAuth: vi.fn(() => ({}))
@@ -108,7 +109,23 @@ const createService = (pool: Pool, runtime: AuthRuntime) =>
     { hasPermission: vi.fn(async () => true), isAdministrator: vi.fn(async () => true) },
     runtime,
     { cleanup: vi.fn(async () => 0) },
-    { read: vi.fn(async () => ({})) }
+    {
+      read: vi.fn(async (): Promise<ServerDiagnostics> => ({
+        applicationVersion: "0.1.0",
+        nodeVersion: "v26.0.0",
+        environment: "test",
+        uptimeSeconds: 0,
+        database: {
+          available: true,
+          migrationVersion: 1,
+          migrationCount: 1,
+          pool: { total: 1, idle: 1, waiting: 0 }
+        },
+        storage: { temporary: true, branding: true },
+        trustProxy: "loopback",
+        paths: { application: "/app", temporary: "/tmp", branding: "/branding" }
+      }))
+    }
   );
 
 describe("server settings repository and service", () => {

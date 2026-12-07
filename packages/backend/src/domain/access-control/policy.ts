@@ -1,26 +1,10 @@
-export const SITE_PERMISSIONS = [
-  "academic.import",
-  "academic.manage",
-  "project.register",
-  "project.evaluate",
-  "results.view_assigned",
-  "results.view_own",
-  "results.view_all",
-  "team.submit",
-  "team.choose",
-  "guest.summary"
-] as const;
+import { SITE_PERMISSIONS } from "@cntxt/shared";
+import type { ConfigurableSiteRole, SiteAccess, SitePermission, SiteRole, SiteRoleSettings } from "@cntxt/shared";
 
-export type SitePermission = (typeof SITE_PERMISSIONS)[number];
-export type SiteRole = "administrator" | "teacher" | "student" | "administrative" | "guest";
-export type ConfigurableSiteRole = Exclude<SiteRole, "administrator">;
+export { SITE_PERMISSIONS };
+export type { ConfigurableSiteRole, SiteAccess, SitePermission, SiteRole, SiteRoleSettings } from "@cntxt/shared";
+
 export type ManuallyAssignableSiteRole = "administrator" | "administrative" | "guest";
-
-export interface SiteAccess {
-  isAdmin: boolean;
-  roles: SiteRole[];
-  permissions: SitePermission[];
-}
 
 const roleLabels: Record<SiteRole, string> = {
   administrator: "Administrador",
@@ -74,7 +58,7 @@ export const resolveSiteAccess = (
 
 export const siteRoleSettings = (
   configuredPermissions: ReadonlyArray<{ role: ConfigurableSiteRole; permission: SitePermission }>
-): Array<{ code: ConfigurableSiteRole; label: string; permissions: SitePermission[]; available: SitePermission[] }> =>
+): SiteRoleSettings[] =>
   configurableSiteRoles.map((code) => ({
     code,
     label: roleLabels[code],

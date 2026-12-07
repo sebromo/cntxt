@@ -7,8 +7,8 @@ source "$root_dir/scripts/e2e-quiescence.sh"
 CNTXT_E2E_ROOT="$root_dir"
 
 node_major="$(node -p 'process.versions.node.split(".")[0]')"
-if (( node_major < 26 )); then
-  printf 'CNTXT local browser tests require Node.js 26 or newer; found %s.\n' "$(node --version)" >&2
+if (( node_major != 26 )); then
+  printf 'CNTXT local browser tests require Node.js 26.x; found %s.\n' "$(node --version)" >&2
   exit 1
 fi
 

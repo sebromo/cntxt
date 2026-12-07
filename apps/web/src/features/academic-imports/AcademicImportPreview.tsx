@@ -3,6 +3,11 @@ import { importStatusLabels, summaryLabels, type RowKind } from "./academic-impo
 
 type Row = Record<string, unknown>;
 
+const legacyNotice = (summary: AdminImport["summary"]): string | undefined => {
+  if (!("legacyNotice" in summary)) return undefined;
+  return typeof summary.legacyNotice === "string" ? summary.legacyNotice : undefined;
+};
+
 export function AcademicImportPreview({
   selected,
   rows,
@@ -38,7 +43,7 @@ export function AcademicImportPreview({
           {selected.status === "legacy" && (
             <div className="alert">
               {String(
-                selected.summary.legacyNotice ??
+                legacyNotice(selected.summary) ??
                   "Carga histórica conservada; vuelve a cargar el CSV para generar una vista previa con el proceso actual."
               )}
             </div>

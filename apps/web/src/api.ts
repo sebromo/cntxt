@@ -1,17 +1,86 @@
 import type {
+  AdminAuditResponse,
+  AdminAuthSettings,
+  AdminEntity,
+  AdminImport,
+  AdminImportUploadResponse,
+  AdminRecordsResponse,
+  ApplyAcademicImportResponse,
+  AuthOptions,
+  AuthSettingsUpdate,
   Catalogos,
+  CleanupServerResponse,
+  ConfigurableSiteRole,
   ContextoResponse,
+  CourseSearchResponse,
   Curriculo,
-  CursoIntegracion,
-  Estudiante,
-  ProyectoAula,
+  DeleteResponse,
+  GuestProjectAccessRequest,
+  GuestProjectSummary,
+  ImportRowsResponse,
+  LinkResponse,
+  PublishedTeamResult,
+  RemoveResponse,
+  SaveDraftRequest,
+  SaveProjectResponse,
+  SaveResponse,
+  SaveStudentSubmissionResponse,
+  SaveTeacherEvaluationRequest,
+  SaveTeacherEvaluationResponse,
+  SelectResponse,
+  SelectStudentTeamRequest,
+  ServerDiagnostics,
+  ServerSettings,
+  SiteAccess,
+  SiteAccessOptions,
+  SiteBrandingResponse,
+  SitePermission,
+  SiteRoleSettingsResponse,
+  StudentIdentityLinkRequest,
+  StudentListResponse,
+  StudentTeamOption,
+  StudentTeamSubmission,
+  TeamEvaluation,
+  TeamSubmission,
+  TeacherEvaluationsResponse,
+  TeacherIdentityLinkRequest,
+  TeacherLinksResponse,
+  UnlinkResponse,
+  UpdateResponse,
+  UpdateRolePermissionsRequest,
+  UpdateUserRoleRequest,
+  WriteAdminRecordRequest,
   ProyectoBorrador,
   ProyectoBorradorResumen,
   ProyectoPayload,
   ProyectoResponse
 } from "@cntxt/shared";
+import type { ApiErrorBody } from "@cntxt/shared";
 
 const baseUrl = (import.meta.env.VITE_API_BASE_URL ?? "").replace(/\/$/, "");
+
+export type {
+  AdminAuthSettings,
+  AdminEntity,
+  AdminImport,
+  AuthOptions,
+  AuthSettingsUpdate,
+  ConfigurableSiteRole,
+  GuestProjectSummary,
+  ProyectoAula,
+  ServerDiagnostics,
+  ServerSettings,
+  SiteAccess,
+  SiteAccessOptions,
+  SitePermission,
+  SiteRole,
+  SiteRoleSettings,
+  StudentTeamOption,
+  StudentTeamSubmission,
+  TeamEvaluation,
+  TeamSubmission,
+  TeacherTeamSubmission
+} from "@cntxt/shared";
 
 export class ApiClientError extends Error {
   constructor(
@@ -31,68 +100,90 @@ const request = async <T>(path: string, init?: RequestInit): Promise<T> => {
     credentials: "include",
     headers: { ...(isMultipart ? {} : { "content-type": "application/json" }), ...(init?.headers ?? {}) }
   });
-  const body = (await response.json().catch(() => null)) as { error?: { code?: string; message?: string } } & T;
-  if (!response.ok)
+  const body: unknown = await response.json().catch(() => {
+    if (response.ok) {
+      throw new ApiClientError(response.status, "INVALID_RESPONSE", "El servidor devolvió una respuesta no válida.");
+    }
+    return null;
+  });
+  if (!response.ok) {
+    const apiError = readApiError(body);
     throw new ApiClientError(
       response.status,
-      body?.error?.code ?? "HTTP_ERROR",
-      body?.error?.message ?? "La solicitud no pudo completarse."
+      apiError?.code ?? "HTTP_ERROR",
+      apiError?.message ?? "La solicitud no pudo completarse."
     );
+  }
   return body as T;
+};
+
+const readApiError = (body: unknown): ApiErrorBody["error"] | null => {
+  if (typeof body !== "object" || body === null || !("error" in body)) return null;
+  const error = body.error;
+  if (
+    typeof error !== "object" ||
+    error === null ||
+    !("code" in error) ||
+    typeof error.code !== "string" ||
+    !("message" in error) ||
+    typeof error.message !== "string"
+  ) {
+    return null;
+  }
+  return { code: error.code, message: error.message, ...("details" in error ? { details: error.details } : {}) };
 };
 
 export const api = {
   authOptions: () => request<AuthOptions>("/api/auth/options"),
-  siteBranding: () => request<{ logoUrl: string | null }>("/api/site/branding"),
+  siteBranding: () => request<SiteBrandingResponse>("/api/site/branding"),
   context: () => request<ContextoResponse>("/api/contexto"),
   catalogs: () => request<Catalogos>("/api/catalogos"),
   drafts: () => request<ProyectoBorradorResumen[]>("/api/proyectos/borradores"),
-  students: (groupId: string) =>
-    request<{ estudiantes: Estudiante[] }>(`/api/grupos/${encodeURIComponent(groupId)}/estudiantes`),
+  students: (groupId: string) => request<StudentListResponse>(`/api/grupos/${encodeURIComponent(groupId)}/estudiantes`),
   curriculum: (code: string) => request<Curriculo>(`/api/curriculos/${encodeURIComponent(code)}`),
   project: (groupId: string) => request<ProyectoResponse>(`/api/grupos/${encodeURIComponent(groupId)}/proyecto`),
   searchCourses: (query: string) =>
-    request<{ cursos: CursoIntegracion[] }>(`/api/cursos/integracion?q=${encodeURIComponent(query)}`),
+    request<CourseSearchResponse>(`/api/cursos/integracion?q=${encodeURIComponent(query)}`),
   saveProject: (payload: ProyectoPayload) =>
-    request<{ status: string; idProyectoAula: string; actualizado: boolean; version: number }>(
-      `/api/grupos/${encodeURIComponent(payload.idGrupo)}/proyecto`,
-      { method: "PUT", body: JSON.stringify(payload) }
-    ),
+    request<SaveProjectResponse>(`/api/grupos/${encodeURIComponent(payload.idGrupo)}/proyecto`, {
+      method: "PUT",
+      body: JSON.stringify(payload)
+    }),
   saveDraft: (payload: ProyectoPayload, expectedDraftVersion?: number) =>
     request<ProyectoBorrador>(`/api/grupos/${encodeURIComponent(payload.idGrupo)}/proyecto/borrador`, {
       method: "PUT",
-      body: JSON.stringify({ payload, expectedDraftVersion })
+      body: JSON.stringify({ payload, expectedDraftVersion } satisfies SaveDraftRequest)
     }),
   adminAccess: () => request<SiteAccess>("/api/admin/access"),
-  siteRoleSettings: () => request<{ roles: SiteRoleSettings[] }>("/api/admin/roles"),
+  siteRoleSettings: () => request<SiteRoleSettingsResponse>("/api/admin/roles"),
   updateSiteRolePermissions: (role: ConfigurableSiteRole, permissions: SitePermission[]) =>
-    request<{ saved: boolean }>(`/api/admin/roles/${role}`, {
+    request<SaveResponse>(`/api/admin/roles/${role}`, {
       method: "PUT",
-      body: JSON.stringify({ permissions })
+      body: JSON.stringify({ permissions } satisfies UpdateRolePermissionsRequest)
     }),
   siteAccessOptions: () => request<SiteAccessOptions>("/api/admin/access-options"),
-  updateSiteUserRole: (userId: string, role: "administrator" | "administrative" | "guest", assign: boolean) =>
-    request<{ updated: boolean }>(`/api/admin/users/${encodeURIComponent(userId)}/roles/${encodeURIComponent(role)}`, {
+  updateSiteUserRole: (userId: string, role: UpdateUserRoleRequest["role"], assign: boolean) =>
+    request<UpdateResponse>(`/api/admin/users/${encodeURIComponent(userId)}/roles/${encodeURIComponent(role)}`, {
       method: assign ? "PUT" : "DELETE"
     }),
   linkStudent: (studentId: string, authUserId: string) =>
-    request<{ linked: boolean }>("/api/admin/student-links", {
+    request<LinkResponse>("/api/admin/student-links", {
       method: "POST",
-      body: JSON.stringify({ studentId, authUserId })
+      body: JSON.stringify({ studentId, authUserId } satisfies StudentIdentityLinkRequest)
     }),
   unlinkStudent: (studentId: string) =>
-    request<{ unlinked: boolean }>(`/api/admin/student-links/${encodeURIComponent(studentId)}`, { method: "DELETE" }),
+    request<UnlinkResponse>(`/api/admin/student-links/${encodeURIComponent(studentId)}`, { method: "DELETE" }),
   updateGuestProjectAccess: (authUserId: string, projectId: string, assigned: boolean) =>
-    request<{ updated: boolean }>("/api/admin/guest-access", {
+    request<UpdateResponse>("/api/admin/guest-access", {
       method: "PUT",
-      body: JSON.stringify({ authUserId, projectId, assigned })
+      body: JSON.stringify({ authUserId, projectId, assigned } satisfies GuestProjectAccessRequest)
     }),
   updateLogo: (file: File) => {
     const body = new FormData();
     body.set("file", file);
-    return request<{ logoUrl: string }>("/api/admin/branding/logo", { method: "PUT", body });
+    return request<SiteBrandingResponse>("/api/admin/branding/logo", { method: "PUT", body });
   },
-  removeLogo: () => request<{ logoUrl: null }>("/api/admin/branding/logo", { method: "DELETE" }),
+  removeLogo: () => request<SiteBrandingResponse>("/api/admin/branding/logo", { method: "DELETE" }),
   adminAuthSettings: () => request<AdminAuthSettings>("/api/admin/server/authentication"),
   updateAdminAuthSettings: (settings: AuthSettingsUpdate) =>
     request<AdminAuthSettings>("/api/admin/server/authentication", {
@@ -108,7 +199,7 @@ export const api = {
     request<ServerSettings>("/api/admin/server/maintenance", { method: "PUT", body: JSON.stringify(settings) }),
   serverDiagnostics: () => request<ServerDiagnostics>("/api/admin/server/diagnostics"),
   cleanupServer: () =>
-    request<{ expiredSessions: number; temporaryUploads: number }>("/api/admin/server/cleanup", {
+    request<CleanupServerResponse>("/api/admin/server/cleanup", {
       method: "POST",
       body: JSON.stringify({ confirm: true })
     }),
@@ -116,25 +207,23 @@ export const api = {
   adminImports: () => request<AdminImport[]>("/api/admin/imports"),
   adminImport: (id: string) => request<AdminImport>(`/api/admin/imports/${encodeURIComponent(id)}`),
   deleteAcademicImport: (id: string) =>
-    request<{ deleted: boolean }>(`/api/admin/imports/${encodeURIComponent(id)}`, { method: "DELETE" }),
+    request<DeleteResponse>(`/api/admin/imports/${encodeURIComponent(id)}`, { method: "DELETE" }),
   uploadAcademicImport: (file: File) => {
     const body = new FormData();
     body.set("file", file);
-    return request<{ importId: string; status: "parsing" }>("/api/admin/imports", { method: "POST", body });
+    return request<AdminImportUploadResponse>("/api/admin/imports", { method: "POST", body });
   },
   adminImportRows: (id: string, kind: "errors" | "warnings" | "discrepancies", offset = 0) =>
-    request<{ total: number; rows: Array<Record<string, unknown>> }>(
-      `/api/admin/imports/${encodeURIComponent(id)}/rows?kind=${kind}&offset=${offset}`
-    ),
+    request<ImportRowsResponse>(`/api/admin/imports/${encodeURIComponent(id)}/rows?kind=${kind}&offset=${offset}`),
   refreshAcademicPreview: (id: string) =>
     request<AdminImport>(`/api/admin/imports/${encodeURIComponent(id)}/preview`, { method: "POST" }),
   applyAcademicImport: (id: string) =>
-    request<{ import: AdminImport; written: Record<string, number> }>(
-      `/api/admin/imports/${encodeURIComponent(id)}/apply`,
-      { method: "POST", body: JSON.stringify({ confirm: true }) }
-    ),
+    request<ApplyAcademicImportResponse>(`/api/admin/imports/${encodeURIComponent(id)}/apply`, {
+      method: "POST",
+      body: JSON.stringify({ confirm: true })
+    }),
   adminRecords: (entity: AdminEntity, query: string, period: string, offset = 0) =>
-    request<{ total: number; records: Array<Record<string, unknown>> }>(
+    request<AdminRecordsResponse>(
       `/api/admin/records?entity=${entity}&q=${encodeURIComponent(query)}${period ? `&period=${encodeURIComponent(period)}` : ""}&offset=${offset}`
     ),
   writeAdminRecord: (
@@ -143,229 +232,43 @@ export const api = {
     fields: Record<string, string>,
     create: boolean
   ) =>
-    request<{ saved: boolean }>("/api/admin/records", {
+    request<SaveResponse>("/api/admin/records", {
       method: create ? "POST" : "PUT",
-      body: JSON.stringify({ entity, key, fields })
+      body: JSON.stringify({ entity, key, fields } satisfies WriteAdminRecordRequest)
     }),
   removeAdminOverride: (entity: AdminEntity, key: Record<string, string>, field: string) =>
-    request<{ removed: boolean }>("/api/admin/overrides", {
+    request<RemoveResponse>("/api/admin/overrides", {
       method: "DELETE",
       body: JSON.stringify({ entity, key, field })
     }),
-  teacherLinks: () =>
-    request<{ teachers: Array<Record<string, unknown>>; identities: Array<Record<string, unknown>> }>(
-      "/api/admin/teacher-links"
-    ),
+  teacherLinks: () => request<TeacherLinksResponse>("/api/admin/teacher-links"),
   linkTeacher: (teacherId: string, authUserId: string) =>
-    request<{ linked: boolean }>("/api/admin/teacher-links", {
+    request<LinkResponse>("/api/admin/teacher-links", {
       method: "POST",
-      body: JSON.stringify({ teacherId, authUserId })
+      body: JSON.stringify({ teacherId, authUserId } satisfies TeacherIdentityLinkRequest)
     }),
   unlinkTeacher: (teacherId: string) =>
-    request<{ unlinked: boolean }>(`/api/admin/teacher-links/${encodeURIComponent(teacherId)}`, { method: "DELETE" }),
-  adminAudit: (offset = 0) =>
-    request<{ total: number; rows: Array<Record<string, unknown>> }>(`/api/admin/audit?offset=${offset}`),
+    request<UnlinkResponse>(`/api/admin/teacher-links/${encodeURIComponent(teacherId)}`, { method: "DELETE" }),
+  adminAudit: (offset = 0) => request<AdminAuditResponse>(`/api/admin/audit?offset=${offset}`),
   studentTeams: () => request<StudentTeamOption[]>("/api/student/teams"),
   selectStudentTeam: (projectId: string, teamNumber: number) =>
-    request<{ selected: boolean }>("/api/student/teams", {
+    request<SelectResponse>("/api/student/teams", {
       method: "PUT",
-      body: JSON.stringify({ projectId, teamNumber })
+      body: JSON.stringify({ projectId, teamNumber } satisfies SelectStudentTeamRequest)
     }),
   studentSubmissions: () => request<StudentTeamSubmission[]>("/api/student/submissions"),
   saveStudentSubmission: (projectId: string, submission: TeamSubmission) =>
-    request<{ version: number; updatedAt: string }>(`/api/student/submissions/${encodeURIComponent(projectId)}`, {
+    request<SaveStudentSubmissionResponse>(`/api/student/submissions/${encodeURIComponent(projectId)}`, {
       method: "PUT",
       body: JSON.stringify(submission)
     }),
   teacherEvaluations: (groupId: string) =>
-    request<{ teams: TeacherTeamSubmission[] }>(`/api/teacher/evaluations/${encodeURIComponent(groupId)}`),
+    request<TeacherEvaluationsResponse>(`/api/teacher/evaluations/${encodeURIComponent(groupId)}`),
   saveTeacherEvaluation: (groupId: string, teamNumber: number, projectId: string, evaluation: TeamEvaluation) =>
-    request<{ total: number | null; publishedAt: string | null }>(
-      `/api/teacher/evaluations/${encodeURIComponent(groupId)}/${teamNumber}`,
-      { method: "PUT", body: JSON.stringify({ projectId, ...evaluation }) }
-    ),
+    request<SaveTeacherEvaluationResponse>(`/api/teacher/evaluations/${encodeURIComponent(groupId)}/${teamNumber}`, {
+      method: "PUT",
+      body: JSON.stringify({ projectId, ...evaluation } satisfies SaveTeacherEvaluationRequest)
+    }),
   guestProjects: () => request<GuestProjectSummary[]>("/api/guest/projects"),
-  results: () => request<StudentTeamSubmission[]>("/api/results")
+  results: () => request<PublishedTeamResult[]>("/api/results")
 };
-
-export type { ProyectoAula };
-
-export interface AuthOptions {
-  passwordEnabled: boolean;
-  googleEnabled: boolean;
-  googleDomains: string[];
-}
-
-export type SitePermission =
-  | "academic.import"
-  | "academic.manage"
-  | "project.register"
-  | "project.evaluate"
-  | "results.view_assigned"
-  | "results.view_own"
-  | "results.view_all"
-  | "team.submit"
-  | "team.choose"
-  | "guest.summary";
-
-export type SiteRole = "administrator" | "teacher" | "student" | "administrative" | "guest";
-export type ConfigurableSiteRole = Exclude<SiteRole, "administrator">;
-
-export interface SiteAccess {
-  isAdmin: boolean;
-  roles: SiteRole[];
-  permissions: SitePermission[];
-}
-
-export interface SiteRoleSettings {
-  code: ConfigurableSiteRole;
-  label: string;
-  permissions: SitePermission[];
-  available: SitePermission[];
-}
-
-export interface SiteAccessOptions {
-  users: Array<{ id: string; email: string; name: string; roles: SiteRole[] }>;
-  students: Array<{
-    id: string;
-    firstName: string;
-    lastName: string;
-    institutionalEmail: string;
-    authUserId: string | null;
-  }>;
-  projects: Array<{
-    id: string;
-    title: string;
-    course: string;
-    group: string;
-    guestUserIds: string[];
-  }>;
-}
-
-export interface TeamSubmission {
-  title: string;
-  summary: string;
-  conclusions: string;
-}
-
-export interface TeamEvaluation {
-  alignmentScore: number | null;
-  contextScore: number | null;
-  feasibilityScore: number | null;
-  evidenceScore: number | null;
-  observations: string;
-  publish: boolean;
-}
-
-export interface StudentTeamOption {
-  projectId: string;
-  projectTitle: string;
-  projectStatement: string;
-  groupId: string;
-  course: string;
-  groupNumber: string;
-  teamNumber: number;
-  teamTitle: string;
-  selectedTeamNumber: number | null;
-  published: boolean;
-}
-
-export interface StudentTeamSubmission {
-  projectId: string;
-  projectTitle: string;
-  groupId: string;
-  course: string;
-  groupNumber: string;
-  teamNumber: number;
-  teamTitle: string;
-  submission: TeamSubmission | null;
-  evaluation: (Omit<TeamEvaluation, "publish"> & { total: number; publishedAt: string }) | null;
-}
-
-export interface TeacherTeamSubmission {
-  projectId: string;
-  projectTitle: string;
-  teamNumber: number;
-  teamTitle: string;
-  memberCount: number;
-  submission: TeamSubmission | null;
-  evaluation: (TeamEvaluation & { total: number | null; publishedAt: string | null }) | null;
-}
-
-export interface GuestProjectSummary {
-  projectId: string;
-  title: string;
-  summary: string;
-  teams: string[];
-}
-
-export interface AdminAuthSettings {
-  authBaseURL: string;
-  allowedOrigins: string[];
-  allowedDomains: string[];
-  passwordEnabled: boolean;
-  googleClientId: string;
-  googleConfigured: boolean;
-  redirectUri: string;
-  settingsVersion: number;
-  updatedAt: string;
-}
-
-export interface AuthSettingsUpdate {
-  authBaseURL: string;
-  allowedOrigins: string[];
-  allowedDomains: string[];
-  passwordEnabled: boolean;
-  googleClientId: string;
-  googleClientSecret?: string;
-  clearGoogleClient?: boolean;
-}
-
-export interface ServerSettings {
-  general: {
-    supportContact: string;
-    supportEmail: string;
-    institutionalContact: string;
-  };
-  sessions: {
-    lifetimeMinutes: number;
-    refreshMinutes: number;
-  };
-  maintenance: {
-    enabled: boolean;
-    message: string;
-  };
-  settingsVersion: number;
-  updatedAt: string;
-}
-
-export interface ServerDiagnostics {
-  applicationVersion: string;
-  nodeVersion: string;
-  environment: string;
-  uptimeSeconds: number;
-  database: {
-    available: boolean;
-    migrationVersion: number | null;
-    migrationCount: number;
-    pool: { total: number; idle: number; waiting: number };
-  };
-  storage: { temporary: boolean; branding: boolean };
-  trustProxy: string;
-  paths: { application: string; temporary: string; branding: string };
-}
-
-export type AdminEntity = "teacher" | "student" | "course" | "group" | "enrollment";
-export interface AdminImport {
-  importId: string;
-  period: string | null;
-  status: "parsing" | "ready" | "invalid" | "applied" | "failed" | "legacy";
-  uploadedAt: string;
-  appliedAt: string | null;
-  sourceRows: number;
-  errorRows: number;
-  progressRows: number;
-  progressPhase: string | null;
-  summary: Record<string, unknown>;
-  failureReason: string | null;
-}

@@ -1,4 +1,4 @@
-import { normalizeEmailDomains } from "@cntxt/shared";
+import { normalizeEmailDomains, type AdminAuthSettings } from "@cntxt/shared";
 
 export interface NormalizedOAuthSettings {
   authBaseURL: string;
@@ -14,12 +14,7 @@ export interface OAuthSettingsUpdate {
   clearGoogleClient: boolean;
 }
 
-export interface OAuthSettingsView extends NormalizedOAuthSettings {
-  googleConfigured: boolean;
-  redirectUri: string;
-  settingsVersion: number;
-  updatedAt: string;
-}
+export type OAuthSettingsView = AdminAuthSettings;
 
 export class OAuthSettingsPolicyError extends Error {
   constructor(message: string) {
