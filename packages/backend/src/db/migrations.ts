@@ -16,6 +16,7 @@ import rolesTeamEvaluation from "./migrations/015_roles_team_evaluation.sql";
 import serverAdministration from "./migrations/016_server_administration.sql";
 import type { BackendEnv } from "../env";
 import { assertPostgres19, withClient } from "./postgres";
+import { validateAppliedMigrationHistory, type AppliedMigration } from "./migration-history";
 
 const migrations = [
   { version: 1, name: "initial_cntxt_schema", sql: initialSchema },
@@ -136,10 +137,10 @@ export const applyMigrations = async (env: BackendEnv): Promise<number[]> =>
         )
       `);
 
-      const appliedResult = await client.query<{ version: number; checksum: string }>(
-        "SELECT version, checksum FROM cntxt.schema_migrations ORDER BY version"
+      const appliedResult = await client.query<AppliedMigration>(
+        "SELECT version, name, checksum FROM cntxt.schema_migrations ORDER BY version"
       );
-      const applied = new Map(appliedResult.rows.map((row) => [row.version, row.checksum]));
+      const applied = validateAppliedMigrationHistory(appliedResult.rows, migrations);
       const newlyApplied: number[] = [];
 
       for (const migration of migrations) {

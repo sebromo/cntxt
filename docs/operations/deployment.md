@@ -131,10 +131,12 @@ docker compose ps --all
 docker compose logs --tail=100 migrate api
 ```
 
-The migration ledger records applied versions and checksums, so an upgrade
-applies only pending migrations and detects edits to already-applied files.
-Do not edit or remove applied migrations. Regular restarts of the API do not
-run the migration job.
+The migration ledger records applied versions, names, and checksums. Before
+applying pending migrations, the runner verifies that the ledger is a
+contiguous prefix of known migrations and that recorded names and checksums
+match; an inconsistent ledger fails closed for operator investigation. Do not
+edit or remove applied migrations. Regular restarts of the API do not run the
+migration job.
 
 Useful operational checks:
 
