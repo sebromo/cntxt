@@ -30,6 +30,12 @@ then rebuild with `docker compose build --pull` before starting the stack.
 BuildKit caches npm downloads and reuses dependency layers when only source
 files change.
 
+Both Compose deployments build the shared `cntxt-app:local` image only from
+the API service. The one-shot migration and administrator-bootstrap services
+reuse that local image and never pull the tag from a registry. PostgreSQL keeps
+the pinned official image layers intact and adds only its security-package
+and entrypoint changes, avoiding a full-filesystem image export on each build.
+
 Set these values in `.env`:
 
 | Variable                                                                     | Meaning                                                                                                      |

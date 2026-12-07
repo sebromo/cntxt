@@ -1,6 +1,7 @@
 services:
   migrate:
     image: cntxt-app:local
+    pull_policy: never
     environment:
       NODE_ENV: production
       DATABASE_URL: ${DATABASE_URL:?Set DATABASE_URL in .env}
@@ -11,6 +12,7 @@ services:
 
   admin-bootstrap:
     image: cntxt-app:local
+    pull_policy: never
     profiles: ["admin-bootstrap"]
     entrypoint: ["node", "apps/api/dist/bootstrap-admin.js"]
     environment:
@@ -30,7 +32,9 @@ services:
 
   api:
     image: cntxt-app:local
-    build: .
+    build:
+      context: .
+      dockerfile: Dockerfile
     environment:
       NODE_ENV: production
       AUTH_MODE: password
