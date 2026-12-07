@@ -97,6 +97,7 @@ installation-state detection, internal/external wizard selection, external URL
 validation and PostgreSQL version/object checks, masked credentials, saved
 database mode and connection configuration, refusal of incomplete or ambiguous
 saved database settings, management-menu recovery after an action failure,
+interactive URL/name/database defaults while keeping email/password required,
 generated `.env` permissions, refusal to overwrite configuration, and
 migration/bootstrap failure recovery using simulated Docker behavior. The API
 management tests also verify that expected authorization failures stay concise

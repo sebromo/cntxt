@@ -40,6 +40,11 @@ managed by CNTXT. Choose the existing PostgreSQL option to enter an external
 connection URL; terminal input is hidden. The installer checks connectivity,
 requires PostgreSQL 19.x, and refuses databases containing CNTXT state or
 existing user objects.
+In the interactive wizard, press Enter to use `http://localhost:8080` as the
+initial public URL, `CNTXT Administrator` as the display name, or the
+recommended CNTXT-managed PostgreSQL option. Use the actual HTTPS public URL
+for a public deployment. The administrator email and password remain required
+and have no defaults.
 
 The selected Compose mode and database URL are persisted in the permission-
 restricted `.env` file. Subsequent `./install.sh` commands automatically use

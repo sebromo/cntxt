@@ -356,6 +356,8 @@ fresh_wizard() {
   local public_url="${CNTXT_PUBLIC_URL:-}" admin_email="${CNTXT_ADMIN_EMAIL:-}"
   local admin_name="${CNTXT_ADMIN_NAME:-}" admin_password="${CNTXT_ADMIN_PASSWORD:-}"
   local external_database_url="${CNTXT_DATABASE_URL:-}"
+  local public_url_default="${CNTXT_PUBLIC_URL:-http://localhost:8080}"
+  local admin_name_default="${CNTXT_ADMIN_NAME:-CNTXT Administrator}"
   local password_confirmation database_password database_url question_count=5
 
   require_install_prerequisites
@@ -380,11 +382,12 @@ fresh_wizard() {
     while (( step <= question_count )); do
       case "$step" in
         1)
-          ask_value "Canonical public URL (HTTPS; e.g. https://cntxt.example.org, :back to revisit)" input
+          ask_value "Canonical public URL [$public_url_default] (Enter to accept; HTTPS for public URLs, :back to revisit)" input
           if [[ "$input" == ":back" ]]; then
             printf 'This is the first question.\n'
             continue
           fi
+          input="${input:-$public_url_default}"
           if ! validate_public_url "$input"; then
             printf 'Enter an HTTPS origin without a path. HTTP is allowed only for localhost.\n'
             continue
@@ -401,8 +404,9 @@ fresh_wizard() {
           admin_email="${input,,}"
           ;;
         3)
-          ask_value "Initial administrator display name (:back to previous question)" input
+          ask_value "Initial administrator display name [$admin_name_default] (Enter to accept; :back to previous question)" input
           if [[ "$input" == ":back" ]]; then step=2; continue; fi
+          input="${input:-$admin_name_default}"
           if [[ -z "${input//[[:space:]]/}" || ${#input} -gt 200 ]]; then
             printf 'The display name must contain 1–200 characters.\n'
             continue
@@ -428,7 +432,7 @@ fresh_wizard() {
           ;;
         5)
           printf 'Database selection:\n  1. PostgreSQL managed by CNTXT (recommended)\n  2. Use an existing PostgreSQL server\n'
-          read -r -p "Select database [1]: " input
+          read -r -p "Select database [1; press Enter for the recommended CNTXT-managed option]: " input
           input="${input:-1}"
           if [[ "$input" == ":back" ]]; then step=4; continue; fi
           case "$input" in

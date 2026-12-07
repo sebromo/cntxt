@@ -232,6 +232,33 @@ fi
 ROOT_DIR="$external_wizard_root"
 INSTALL_MARKER="$ROOT_DIR/.cntxt-installation"
 
+setup_root interactive-defaults
+default_wizard_root="$ROOT_DIR"
+export TEST_ROOT_DIR="$ROOT_DIR" TEST_COMPOSE_FILE=docker-compose.yml
+unset CNTXT_PUBLIC_URL CNTXT_ADMIN_EMAIL CNTXT_ADMIN_NAME CNTXT_ADMIN_PASSWORD
+answers=$'\n\nadmin@institution.example\n\n\n'
+answers+=$'not-a-real-test-password\nnot-a-real-test-password\n\nyes\n'
+if while IFS= read -r answer; do
+  printf '%s\n' "$answer"
+  sleep 0.1
+done < <(printf '%s' "$answers") |
+  script -qefc "bash -c 'source \"$SCRIPT_DIR/install.sh\"; ROOT_DIR=\"\$TEST_ROOT_DIR\"; INSTALL_MARKER=\"\$ROOT_DIR/.cntxt-installation\"; COMPOSE_FILE=\"\$TEST_COMPOSE_FILE\"; require_install_prerequisites() { :; }; resume_interrupted_install() { write_installation_state complete; }; fresh_wizard'" \
+    /dev/null >"$ROOT_DIR/defaults-output.log" 2>&1; then
+  :
+else
+  sed -n '1,100p' "$ROOT_DIR/defaults-output.log" >&2
+  printf 'The wizard did not accept its documented defaults.\n' >&2
+  exit 1
+fi
+grep -q 'Public URL: http://localhost:8080' "$ROOT_DIR/defaults-output.log"
+grep -q 'Administrator: CNTXT Administrator (admin@institution.example)' "$ROOT_DIR/defaults-output.log"
+grep -q 'Enter a valid institutional email address.' "$ROOT_DIR/defaults-output.log"
+grep -q 'Use a password between 12 and 128 characters.' "$ROOT_DIR/defaults-output.log"
+grep -q '^PUBLIC_URL=http://localhost:8080$' "$ROOT_DIR/.env"
+grep -q '^CNTXT_COMPOSE_FILE=docker-compose.yml$' "$ROOT_DIR/.env"
+ROOT_DIR="$external_wizard_root"
+INSTALL_MARKER="$ROOT_DIR/.cntxt-installation"
+
 (
   export TEST_ROOT_DIR="$external_wizard_root" TEST_COMPOSE_FILE=docker-compose.yml
   export FAKE_DOCKER_LOG="$external_wizard_root/docker.log"
