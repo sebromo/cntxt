@@ -32,12 +32,20 @@ wait_for_service_health() {
 }
 
 start_application() {
-  compose start db api web
+  if [[ "$COMPOSE_FILE" == "docker-compose.external.yml" ]]; then
+    compose start api web
+  else
+    compose start db api web
+  fi
   wait_for_application
 }
 
 restart_application() {
-  compose restart db api web
+  if [[ "$COMPOSE_FILE" == "docker-compose.external.yml" ]]; then
+    compose restart api web
+  else
+    compose restart db api web
+  fi
   wait_for_application
 }
 
@@ -95,6 +103,69 @@ saved_env_file() {
   fi
 }
 
+read_saved_env_value() {
+  local key="$1" file="$2" value
+  value="$(awk -v key="$key" 'index($0, key "=") == 1 { print substr($0, length(key) + 2); count++ } END { if (count > 1) exit 2 }' "$file")" ||
+    return 2
+  printf '%s\n' "$value"
+}
+
+resolve_compose_configuration() {
+  local env_file="" candidate saved_compose="" saved_database_url="" has_internal_password=0 has_database_url=0
+  local candidates=()
+  if [[ -n "${CNTXT_ENV_FILE:-}" || -f "$ROOT_DIR/.env" ]]; then
+    env_file="$(saved_env_file)"
+  else
+    for candidate in "$ROOT_DIR"/.env.*; do
+      [[ -f "$candidate" && "$candidate" != "$ROOT_DIR/.env.example" ]] || continue
+      candidates+=("$candidate")
+    done
+    (( ${#candidates[@]} <= 1 )) ||
+      fail "Multiple environment files exist. Select the installation configuration with CNTXT_ENV_FILE."
+    (( ${#candidates[@]} == 0 )) || env_file="${candidates[0]}"
+  fi
+
+  if [[ -n "$env_file" ]]; then
+    saved_compose="$(read_saved_env_value CNTXT_COMPOSE_FILE "$env_file")" ||
+      fail "The saved installation mode is ambiguous; configuration was not changed."
+    if [[ -z "$saved_compose" ]]; then
+      has_internal_password="$(grep -c '^POSTGRES_PASSWORD=' "$env_file" || true)"
+      has_database_url="$(grep -c '^DATABASE_URL=' "$env_file" || true)"
+      if (( has_internal_password > 0 )); then
+        saved_compose=docker-compose.yml
+      elif (( has_database_url > 0 )); then
+        saved_compose=docker-compose.external.yml
+      fi
+    fi
+    if [[ -n "$saved_compose" ]]; then
+      [[ "$saved_compose" == docker-compose.yml || "$saved_compose" == docker-compose.external.yml ]] ||
+        fail "The saved installation mode is invalid; refusing to select a different database."
+      if [[ -n "${CNTXT_COMPOSE_FILE:-}" && "$CNTXT_COMPOSE_FILE" != "$saved_compose" ]]; then
+        fail "CNTXT_COMPOSE_FILE conflicts with the saved installation mode; refusing to switch databases."
+      fi
+      COMPOSE_FILE="$saved_compose"
+    fi
+    saved_database_url="$(read_saved_env_value DATABASE_URL "$env_file")" ||
+      fail "The saved database configuration is ambiguous; no database changes were made."
+    if [[ "$saved_database_url" == \'*\' ]]; then
+      saved_database_url="${saved_database_url:1:${#saved_database_url}-2}"
+    fi
+    if [[ -n "$saved_database_url" ]]; then
+      if [[ "$COMPOSE_FILE" == docker-compose.external.yml ]]; then
+        if [[ -n "${CNTXT_DATABASE_URL:-}" && "$CNTXT_DATABASE_URL" != "$saved_database_url" ]]; then
+          fail "CNTXT_DATABASE_URL conflicts with the saved external database; refusing to switch databases."
+        fi
+        export CNTXT_DATABASE_URL="$saved_database_url"
+      fi
+      export DATABASE_URL="$saved_database_url"
+    elif [[ "$COMPOSE_FILE" == docker-compose.external.yml ]]; then
+      fail "The saved external database URL is missing; restore the original configuration before continuing."
+    fi
+  fi
+  [[ "$COMPOSE_FILE" == docker-compose.yml || "$COMPOSE_FILE" == docker-compose.external.yml ]] ||
+    fail "CNTXT_COMPOSE_FILE must select docker-compose.yml or docker-compose.external.yml."
+}
+
 detect_installation_state() {
   local env_file
   if [[ -f "$INSTALL_MARKER" ]]; then
@@ -140,26 +211,48 @@ detect_installation_state() {
   elif [[ "$COMPOSE_FILE" == "docker-compose.external.yml" ]]; then
     [[ -n "${CNTXT_DATABASE_URL:-}" ]] ||
       fail "External PostgreSQL state cannot be detected without CNTXT_DATABASE_URL; refusing to assume a fresh installation."
-    local initialized
-    initialized="$(inspect_external_database)" ||
+    local inspection version initialized
+    inspection="$(inspect_external_database)" ||
       fail "Could not inspect the external database. Check connectivity and retry; no database changes were made."
-    if [[ "$initialized" == true ]]; then printf 'interrupted\n'; else printf 'fresh\n'; fi
+    IFS='|' read -r version initialized <<<"$inspection"
+    [[ "$version" == 19 ]] ||
+      fail "CNTXT requires PostgreSQL 19.x; refusing to continue with the selected external database."
+    if [[ "$initialized" == t ]]; then printf 'interrupted\n'; else printf 'fresh\n'; fi
   else
     printf 'fresh\n'
   fi
 }
 
 inspect_external_database() {
-  local initialized
-  initialized="$(
+  local inspection
+  inspection="$(
     DATABASE_URL="$CNTXT_DATABASE_URL" compose run --rm --no-deps --entrypoint sh database-inspection -c \
-      'psql "$DATABASE_URL" -XAtq -c "SELECT EXISTS (SELECT 1 FROM pg_namespace WHERE nspname = '\''cntxt'\'') OR EXISTS (SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname <> '\''information_schema'\'' AND n.nspname NOT LIKE '\''pg_%'\'' AND c.relkind IN ('\''r'\'','\''p'\'','\''v'\'','\''m'\'','\''S'\'','\''f'\''))"'
-  )" || return 1
-  case "$initialized" in
-    t) printf 'true\n' ;;
-    f) printf 'false\n' ;;
-    *) return 1 ;;
-  esac
+      'psql "$DATABASE_URL" -XAtq -c "SELECT current_setting('\''server_version_num'\'')::integer / 10000, EXISTS (SELECT 1 FROM pg_namespace WHERE nspname = '\''cntxt'\'') OR EXISTS (SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname <> '\''information_schema'\'' AND n.nspname NOT LIKE '\''pg_%'\'' AND c.relkind IN ('\''r'\'','\''p'\'','\''v'\'','\''m'\'','\''S'\'','\''f'\''))"'
+  )" 2>/dev/null || return 1
+  [[ "$inspection" =~ ^([0-9]+)\|([tf])$ ]] || return 1
+  printf '%s|%s\n' "${BASH_REMATCH[1]}" "${BASH_REMATCH[2]}"
+}
+
+validate_external_database_url() {
+  [[ "$1" =~ ^postgres(ql)?://([^@/[:space:]?#]+@)?(\[[0-9A-Fa-f:.]+\]|[A-Za-z0-9.-]+)(:[0-9]{1,5})?/[^/?#[:space:]]+(\?[^[:space:]#]*)?$ ]] &&
+    [[ "$1" != *"'"* && "$1" != *\\* ]]
+}
+
+mask_database_connection() {
+  printf '%s://***:***@<server>/<database>\n' "${1%%://*}"
+}
+
+validate_external_database() {
+  local inspection version initialized
+  validate_external_database_url "$CNTXT_DATABASE_URL" ||
+    fail "The external database URL is invalid; enter a PostgreSQL connection URL without spaces or fragments."
+  inspection="$(inspect_external_database)" ||
+    fail "Could not connect to or inspect the external PostgreSQL server. Check the URL and connectivity; no configuration or database changes were made."
+  IFS='|' read -r version initialized <<<"$inspection"
+  [[ "$version" == 19 ]] ||
+    fail "CNTXT requires PostgreSQL 19.x for external installations; no configuration or database changes were made."
+  [[ "$initialized" == f ]] ||
+    fail "The target database contains CNTXT state or existing user objects; fresh installation is blocked."
 }
 
 write_installation_state() {
@@ -256,7 +349,7 @@ fresh_wizard() {
   local public_url="${CNTXT_PUBLIC_URL:-}" admin_email="${CNTXT_ADMIN_EMAIL:-}"
   local admin_name="${CNTXT_ADMIN_NAME:-}" admin_password="${CNTXT_ADMIN_PASSWORD:-}"
   local external_database_url="${CNTXT_DATABASE_URL:-}"
-  local password_confirmation database_password database_url question_count=4
+  local password_confirmation database_password database_url question_count=5
 
   require_install_prerequisites
   [[ ! -e "$ROOT_DIR/.env" ]] || fail ".env already exists; refusing to overwrite installation configuration."
@@ -326,6 +419,34 @@ fresh_wizard() {
             continue
           fi
           ;;
+        5)
+          printf 'Database selection:\n  1. PostgreSQL managed by CNTXT (recommended)\n  2. Use an existing PostgreSQL server\n'
+          read -r -p "Select database [1]: " input
+          input="${input:-1}"
+          if [[ "$input" == ":back" ]]; then step=4; continue; fi
+          case "$input" in
+            1)
+              COMPOSE_FILE=docker-compose.yml
+              external_database_url=""
+              ;;
+            2)
+              COMPOSE_FILE=docker-compose.external.yml
+              if [[ -z "$external_database_url" ]]; then
+                read -r -s -p "PostgreSQL connection URL (input hidden): " external_database_url
+                printf '\n'
+              fi
+              if ! validate_external_database_url "$external_database_url"; then
+                printf 'Enter a valid PostgreSQL connection URL; the value is not displayed.\n'
+                external_database_url=""
+                continue
+              fi
+              ;;
+            *)
+              printf "Choose 1 or 2 (or :back to revisit the administrator password).\n"
+              continue
+              ;;
+          esac
+          ;;
       esac
       ((step += 1))
     done
@@ -336,23 +457,18 @@ fresh_wizard() {
   [[ -n "${admin_name//[[:space:]]/}" && ${#admin_name} -le 200 ]] || fail "CNTXT_ADMIN_NAME must be 1–200 characters."
   (( ${#admin_password} >= 12 && ${#admin_password} <= 128 )) ||
     fail "CNTXT_ADMIN_PASSWORD must be between 12 and 128 characters."
-  if [[ "$COMPOSE_FILE" == "docker-compose.external.yml" && ! "$external_database_url" =~ ^postgres(ql)?://[^[:space:]]+$ ]]; then
-    fail "CNTXT_DATABASE_URL must be a PostgreSQL connection URL."
-  fi
   if [[ "$COMPOSE_FILE" == "docker-compose.external.yml" ]]; then
-    local initialized
-    initialized="$(inspect_external_database)" ||
-      fail "Could not inspect the external database. Check connectivity and retry; no configuration or database changes were made."
-    [[ "$initialized" == false ]] ||
-      fail "CNTXT already exists in this database; fresh installation is blocked. Restore its original configuration and use the management menu."
+    CNTXT_DATABASE_URL="$external_database_url"
+    validate_external_database
   fi
 
   printf '\nConfiguration review\n'
   printf '  Public URL: %s\n' "$public_url"
   printf '  Administrator: %s (%s)\n' "$admin_name" "$admin_email"
   if [[ "$COMPOSE_FILE" == "docker-compose.external.yml" ]]; then
-    printf '  Database: externally managed PostgreSQL (connection string masked)\n'
+    printf '  Database: external PostgreSQL 19.x (URL: %s)\n' "$(mask_database_connection "$external_database_url")"
   else
+    printf '  Database: PostgreSQL managed by CNTXT (recommended)\n'
     printf '  Database password: generated automatically\n'
   fi
   printf '  Authentication secret: generated and persisted by CNTXT\n'
@@ -386,13 +502,15 @@ fresh_wizard() {
   chmod 600 "$temporary_env"
   if [[ "$COMPOSE_FILE" == "docker-compose.external.yml" ]]; then
     cat >"$temporary_env" <<EOF
-DATABASE_URL=$database_url
+CNTXT_COMPOSE_FILE=$COMPOSE_FILE
+DATABASE_URL='$database_url'
 PUBLIC_URL=$public_url
 PORT=${PORT:-3000}
 WEB_PORT=${WEB_PORT:-8080}
 EOF
   else
     cat >"$temporary_env" <<EOF
+CNTXT_COMPOSE_FILE=$COMPOSE_FILE
 POSTGRES_DB=cntxt
 POSTGRES_USER=cntxt
 POSTGRES_PASSWORD=$database_password
@@ -577,10 +695,20 @@ management_menu() {
         restart_api
         ;;
       4) require_existing_installation; start_application ;;
-      5) require_existing_installation; compose stop api web db ;;
+      5)
+        require_existing_installation
+        if [[ "$COMPOSE_FILE" == "docker-compose.external.yml" ]]; then compose stop api web; else compose stop db api web; fi
+        ;;
       6) require_existing_installation; restart_application ;;
       7) require_existing_installation; compose ps --all ;;
-      8) require_existing_installation; compose logs --tail=100 db migrate api web ;;
+      8)
+        require_existing_installation
+        if [[ "$COMPOSE_FILE" == "docker-compose.external.yml" ]]; then
+          compose logs --tail=100 migrate api web
+        else
+          compose logs --tail=100 db migrate api web
+        fi
+        ;;
       9) bootstrap_administrator ;;
       10) return ;;
       *) printf 'Choose an option from 1 to 10.\n' ;;
@@ -591,6 +719,7 @@ management_menu() {
 main() {
   local state command="${1:-}"
   [[ $# -eq 0 ]] || shift
+  resolve_compose_configuration
   if [[ "$COMPOSE_FILE" == "docker-compose.external.yml" && -z "${CNTXT_DATABASE_URL:-}" ]] &&
     ! saved_env_file >/dev/null 2>&1; then
     if [[ -t 0 ]]; then
@@ -634,10 +763,20 @@ main() {
       ;;
     bootstrap) bootstrap_administrator ;;
     start) require_existing_installation; start_application ;;
-    stop) require_existing_installation; compose stop api web db ;;
+    stop)
+      require_existing_installation
+      if [[ "$COMPOSE_FILE" == "docker-compose.external.yml" ]]; then compose stop api web; else compose stop db api web; fi
+      ;;
     restart) require_existing_installation; restart_application ;;
     status) require_existing_installation; compose ps --all ;;
-    logs) require_existing_installation; compose logs --tail="${CNTXT_LOG_TAIL:-100}" db migrate api web ;;
+    logs)
+      require_existing_installation
+      if [[ "$COMPOSE_FILE" == "docker-compose.external.yml" ]]; then
+        compose logs --tail="${CNTXT_LOG_TAIL:-100}" migrate api web
+      else
+        compose logs --tail="${CNTXT_LOG_TAIL:-100}" db migrate api web
+      fi
+      ;;
     admins)
       require_existing_installation
       compose run --rm --no-deps -e CNTXT_OPERATOR_EMAIL -e CNTXT_ADMIN_ACTION -e CNTXT_ADMIN_EMAIL \

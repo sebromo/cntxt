@@ -306,10 +306,20 @@ EOF
   -c 'SELECT count(*) FROM cntxt.admin_users')" == 1 ]] ||
   fail "The external PostgreSQL installation did not complete administrator bootstrap."
 [[ -f "$external_dir/.env" ]] || fail "External installation configuration was not persisted."
-grep -q '^DATABASE_URL=postgresql://cntxt:' "$external_dir/.env" ||
+grep -q "^DATABASE_URL='postgresql://cntxt:" "$external_dir/.env" ||
   fail "The external database URL was not preserved in the installer configuration."
+grep -q '^CNTXT_COMPOSE_FILE=docker-compose.external.yml$' "$external_dir/.env" ||
+  fail "The external Compose mode was not persisted."
 if grep -q '^POSTGRES_PASSWORD=' "$external_dir/.env"; then
   fail "External PostgreSQL installation unexpectedly generated internal database credentials."
 fi
+(
+  cd "$external_dir"
+  export COMPOSE_PROJECT_NAME="$EXTERNAL_PROJECT"
+  unset CNTXT_COMPOSE_FILE CNTXT_DATABASE_URL
+  ./install.sh status
+  ./install.sh restart
+) >"$TMP_DIR/external-subsequent-commands.log" 2>&1 ||
+  fail "External status/restart commands did not recover their saved Compose mode."
 
 printf 'Isolated installer lifecycle tests passed (fresh, migration/bootstrap recovery, upgrades, persistence, start/stop, and external PostgreSQL).\n'

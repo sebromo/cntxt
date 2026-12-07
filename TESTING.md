@@ -93,9 +93,11 @@ npm run test:all
 ```
 
 `npm run test:all` also runs `npm run test:installer`, which exercises
-installation-state detection, URL/email validation, generated `.env` file
-permissions, refusal to overwrite configuration, and migration/bootstrap
-failure recovery using simulated Docker behavior. Run
+installation-state detection, internal/external wizard selection, external URL
+validation and PostgreSQL version/object checks, masked credentials, saved
+database mode and connection configuration, generated `.env` permissions,
+refusal to overwrite configuration, and migration/bootstrap failure recovery
+using simulated Docker behavior. Run
 `npm run test:installer:lifecycle` separately for isolated Docker Compose and
 PostgreSQL lifecycle coverage.
 
@@ -158,9 +160,11 @@ The installer lifecycle suite builds isolated project copies in a temporary
 directory and uses uniquely named Compose projects, Docker volumes, a private
 test network, and synthetic PostgreSQL databases. It exercises failed
 migration/bootstrap recovery, repeated upgrades, data/configuration/volume
-preservation, start/stop, external PostgreSQL inspection and installation, and
-refusal to initialize a non-empty external database. Its cleanup removes only
-the resources it created. It is included in CI but is separate from
+preservation, internal/external database selection, masked interactive external
+credentials, saved Compose/database configuration across later commands,
+external PostgreSQL connectivity and version checks, and refusal to initialize
+a non-empty external database. Its cleanup removes only the resources it
+created. It is included in CI but is separate from
 `npm run test:all`.
 
 ### 2.4 Avoid Redundant Execution

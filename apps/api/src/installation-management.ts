@@ -6,7 +6,13 @@ import { createAuth } from "./auth";
 import { AuthRuntime } from "./auth-runtime";
 import { loadConfig } from "./config";
 import { createAdministrationServices } from "./maintenance-composition";
-import { publicUrlSettingsUpdate, validateAdministratorEmail } from "./installation-management-core";
+import {
+  AdministratorAuthorizationError,
+  isVerifiedAdministratorOperator,
+  publicUrlSettingsUpdate,
+  runManagementCommand,
+  validateAdministratorEmail
+} from "./installation-management-core";
 import type { OAuthSettingsView } from "@cntxt/backend/oauth-settings";
 
 loadDotEnv({
@@ -85,10 +91,12 @@ const selectOperator = async () => {
     .trim()
     .toLowerCase();
   const identity = await (await auth.$context).internalAdapter.findUserByEmail(email);
-  if (!identity?.user || !identity.user.emailVerified || !(await authorization.isAdministrator(identity.user.id))) {
-    throw new Error("The operator must be a verified, active CNTXT administrator.");
+  const operator = identity?.user ?? null;
+  const isAdministrator = operator ? await authorization.isAdministrator(operator.id) : false;
+  if (!operator || !isVerifiedAdministratorOperator(operator, isAdministrator)) {
+    throw new AdministratorAuthorizationError();
   }
-  return identity.user;
+  return operator;
 };
 
 const listAdministrators = async (operatorId: string) => {
@@ -257,8 +265,14 @@ const run = async () => {
   }
 };
 
-try {
-  await run();
-} finally {
-  await pool.end();
-}
+const main = async (): Promise<void> => {
+  let exitCode: number;
+  try {
+    exitCode = await runManagementCommand(run, process.stdin.isTTY);
+  } finally {
+    await pool.end();
+  }
+  process.exitCode = exitCode;
+};
+
+await main();

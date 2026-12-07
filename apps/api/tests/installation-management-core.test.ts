@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { publicUrlSettingsUpdate, validateAdministratorEmail } from "../src/installation-management-core";
+import {
+  AdministratorAuthorizationError,
+  isVerifiedAdministratorOperator,
+  publicUrlSettingsUpdate,
+  runManagementCommand,
+  validateAdministratorEmail
+} from "../src/installation-management-core";
 import type { OAuthSettingsView } from "@cntxt/backend/oauth-settings";
 
 const settings: OAuthSettingsView = {
@@ -25,6 +31,57 @@ describe("installation management configuration", () => {
       googleClientSecret: "",
       clearGoogleClient: false
     });
+  });
+
+  it("rejects an unverified operator", () => {
+    expect(isVerifiedAdministratorOperator({ emailVerified: false }, true)).toBe(false);
+  });
+
+  it("rejects an inactive operator", () => {
+    expect(isVerifiedAdministratorOperator({ emailVerified: true }, false)).toBe(false);
+  });
+
+  it("rejects a non-administrator operator", () => {
+    expect(isVerifiedAdministratorOperator({ emailVerified: true }, false)).toBe(false);
+  });
+
+  it("accepts a verified, active CNTXT administrator", () => {
+    expect(isVerifiedAdministratorOperator({ emailVerified: true }, true)).toBe(true);
+    expect(isVerifiedAdministratorOperator(null, true)).toBe(false);
+  });
+
+  it("does not grant authorization from an email identity alone", () => {
+    expect(isVerifiedAdministratorOperator({ emailVerified: false }, true)).toBe(false);
+    expect(isVerifiedAdministratorOperator({ emailVerified: true }, false)).toBe(false);
+  });
+
+  it("reports authorization failures without a stack and keeps interactive management open", async () => {
+    let message = "";
+    const exitCode = await runManagementCommand(
+      async () => {
+        throw new AdministratorAuthorizationError();
+      },
+      true,
+      (value) => (message = value)
+    );
+    expect(exitCode).toBe(0);
+    expect(message).toBe(
+      "Administrator authorization failed.\n\nThe operator must be a verified, active CNTXT administrator.\nNo changes were made."
+    );
+    expect(message).not.toContain("Error:");
+    expect(message).not.toContain(" at ");
+  });
+
+  it("returns a nonzero result for non-interactive authorization failures", async () => {
+    await expect(
+      runManagementCommand(
+        async () => {
+          throw new AdministratorAuthorizationError();
+        },
+        false,
+        () => undefined
+      )
+    ).resolves.toBe(1);
   });
 
   it("validates administrator email against exact configured domains", () => {

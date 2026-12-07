@@ -35,21 +35,20 @@ An interrupted installation can be resumed with `./install.sh install`; the
 original `.env`, generated credentials, and existing volumes are preserved.
 Before resuming, it inspects the database and migration ledger, applies only
 pending migrations, and skips initial administrator bootstrap if an
-administrator already exists. For an external PostgreSQL installation,
-supply its URL only for read-only detection and initial configuration:
+administrator already exists. The fresh-install wizard defaults to PostgreSQL
+managed by CNTXT. Choose the existing PostgreSQL option to enter an external
+connection URL; terminal input is hidden. The installer checks connectivity,
+requires PostgreSQL 19.x, and refuses databases containing CNTXT state or
+existing user objects.
 
-```bash
-read -rs -p "External PostgreSQL DATABASE_URL: " CNTXT_DATABASE_URL
-printf '\n'
-export CNTXT_DATABASE_URL
-CNTXT_COMPOSE_FILE=docker-compose.external.yml ./install.sh
-unset CNTXT_DATABASE_URL
-```
-
-The external-database check runs in a temporary Compose container on the same
-network as the application and reads PostgreSQL catalog metadata. It refuses
-fresh setup when the `cntxt` schema or any user objects already exist in the
-target database. It does not initialize or modify the external server.
+The selected Compose mode and database URL are persisted in the permission-
+restricted `.env` file. Subsequent `./install.sh` commands automatically use
+that mode, including `update`, `status`, and `restart`; no Compose environment
+variable needs to be remembered. Legacy `.env` files are identified from their
+internal PostgreSQL credentials or external `DATABASE_URL`. An explicit
+`CNTXT_COMPOSE_FILE` that conflicts with the saved installation is rejected.
+The external database check runs in a temporary Compose container and does not
+modify the external server.
 
 The Dockerfiles pin Node.js and Nginx base images by digest. The API runtime
 upgrades six explicitly pinned Debian security packages instead of running an
@@ -184,8 +183,7 @@ git pull
 The management menu's **Update application** operation builds images, applies
 pending migrations, restarts the required services, and checks health. It
 never invokes initial administrator bootstrap. The explicit equivalent is
-`./install.sh update`; for an external database use
-`CNTXT_COMPOSE_FILE=docker-compose.external.yml ./install.sh update`.
+`./install.sh update`; the saved database mode is selected automatically.
 Migration, build, and health failures leave `.env` and volumes intact for
 investigation and retry; no automatic rollback or data deletion is attempted.
 
@@ -258,13 +256,17 @@ docker compose --file docker-compose.external.yml logs --tail=100 migrate api
 The external mode does not initialize PostgreSQL or alter another service's
 database. Ensure `DATABASE_URL` targets a database dedicated to CNTXT.
 
-For ongoing external-database operations, select the same Compose file:
+For operations through `install.sh`, the saved external database mode is
+selected automatically:
 
 ```bash
-CNTXT_COMPOSE_FILE=docker-compose.external.yml ./install.sh update
-CNTXT_COMPOSE_FILE=docker-compose.external.yml ./install.sh status
-CNTXT_COMPOSE_FILE=docker-compose.external.yml ./install.sh logs
+./install.sh update
+./install.sh status
+./install.sh restart
 ```
+
+Direct `docker compose` commands still require
+`--file docker-compose.external.yml`.
 
 ## Management commands
 
@@ -308,7 +310,9 @@ with `CNTXT_TARGET_EMAIL`. A configuration change uses
 `CNTXT_OPERATOR_EMAIL`, `CNTXT_PUBLIC_URL`, and `CNTXT_CONFIRM=yes` with
 `./install.sh configure`. Do not put password values in shell command text or
 save them in `.env`; read them into environment variables without terminal
-echo and unset them after use.
+echo and unset them after use. An operator who is not a verified, active CNTXT
+administrator receives a concise authorization error; interactive management
+returns to the menu, while non-interactive commands fail with a nonzero status.
 
 For automation, explicitly confirm a fresh install and provide the required
 answers as environment variables:
@@ -325,9 +329,10 @@ unset CNTXT_ADMIN_PASSWORD CNTXT_INSTALL_CONFIRM
 ```
 
 Non-interactive upgrades use `./install.sh update`. The script requires the
-existing `.env`; it never reruns administrator bootstrap. External fresh
-installations additionally require `CNTXT_DATABASE_URL` and are checked
-read-only before any configuration file is created.
+existing `.env`; it never reruns administrator bootstrap. Non-interactive fresh
+external installations additionally require
+`CNTXT_COMPOSE_FILE=docker-compose.external.yml` and `CNTXT_DATABASE_URL`;
+the URL is checked read-only before any configuration file is created.
 
 ## Source development
 

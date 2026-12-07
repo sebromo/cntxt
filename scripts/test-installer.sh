@@ -40,7 +40,8 @@ docker() {
     return 0
   fi
   if [[ "$1" == compose && "$*" == *"database-inspection"* ]]; then
-    printf '%s\n' "${FAKE_EXTERNAL_INITIALIZED:-f}"
+    [[ "${FAKE_EXTERNAL_UNREACHABLE:-}" == yes ]] && return 42
+    printf '%s|%s\n' "${FAKE_EXTERNAL_VERSION:-19}" "${FAKE_EXTERNAL_INITIALIZED:-f}"
     return 0
   fi
   if [[ "$1" == compose && "$*" == *"run --rm --no-deps --entrypoint node migrate"* ]]; then
@@ -79,6 +80,42 @@ setup_root() {
   unset FAKE_DOCKER_VOLUME FAKE_DOCKER_CONTAINER FAKE_DOCKER_CONTAINER_WORKING_DIR
   unset FAKE_PREVIEW_PROJECT FAKE_PREVIEW_VOLUME FAKE_PREVIEW_CONTAINER
   unset FAKE_FAIL_MIGRATE FAKE_FAIL_BOOTSTRAP FAKE_DATABASE_STATE
+  unset FAKE_EXTERNAL_VERSION FAKE_EXTERNAL_UNREACHABLE
+}
+
+run_interactive_wizard() {
+  local name="$1" database_choice="$2" database_url="${3:-}" root
+  setup_root "$name"
+  root="$ROOT_DIR"
+  : >"$ROOT_DIR/docker-compose.external.yml"
+  export TEST_ROOT_DIR="$root" TEST_COMPOSE_FILE=docker-compose.yml
+  export FAKE_DOCKER_LOG ROOT_DIR COMPOSE_FILE INSTALL_MARKER
+  export CNTXT_PUBLIC_URL=https://cntxt.example.test
+  export CNTXT_ADMIN_EMAIL=admin@institution.example
+  export CNTXT_ADMIN_NAME="CNTXT Administrator"
+  unset CNTXT_INSTALL_CONFIRM CNTXT_COMPOSE_FILE CNTXT_DATABASE_URL
+  export -f docker
+  local answers
+  answers=$'https://cntxt.example.test\nadmin@institution.example\nCNTXT Administrator\nnot-a-real-test-password\nnot-a-real-test-password\n'
+  if [[ "$database_choice" == 2 ]]; then
+    answers+=$'2\n'
+    answers+="$database_url"$'\n'
+  else
+    answers+=$'1\n'
+  fi
+  answers+=$'yes\n'
+  if while IFS= read -r answer; do
+    printf '%s\n' "$answer"
+    sleep 0.1
+  done < <(printf '%s' "$answers") |
+    script -qefc "bash -c 'source \"$SCRIPT_DIR/install.sh\"; ROOT_DIR=\"\$TEST_ROOT_DIR\"; INSTALL_MARKER=\"\$ROOT_DIR/.cntxt-installation\"; COMPOSE_FILE=\"\$TEST_COMPOSE_FILE\"; require_install_prerequisites() { :; }; resume_interrupted_install() { write_installation_state complete; }; fresh_wizard'" /dev/null \
+      >"$root/interactive-output.log" 2>&1; then
+    :
+  else
+    sed -n '1,100p' "$root/interactive-output.log" >&2
+    printf 'Interactive installation selection failed.\n' >&2
+    exit 1
+  fi
 }
 
 setup_root state
@@ -131,12 +168,113 @@ fi
 setup_root external
 COMPOSE_FILE=docker-compose.external.yml
 : >"$ROOT_DIR/docker-compose.external.yml"
-export CNTXT_DATABASE_URL=postgres://test
+export CNTXT_DATABASE_URL=postgresql://test:secret@db.example.test:5432/cntxt
 export FAKE_EXTERNAL_INITIALIZED=t
 assert_equal "$(detect_installation_state)" interrupted
 export FAKE_EXTERNAL_INITIALIZED=f
 assert_equal "$(detect_installation_state)" fresh
+export FAKE_EXTERNAL_VERSION=18
+if ( detect_installation_state >/dev/null 2>&1 ); then
+  printf 'Unsupported external PostgreSQL versions must be rejected.\n' >&2
+  exit 1
+fi
+export FAKE_EXTERNAL_VERSION=19
+export FAKE_EXTERNAL_UNREACHABLE=yes
+if ( validate_external_database >/dev/null 2>&1 ); then
+  printf 'Unreachable external PostgreSQL servers must be rejected.\n' >&2
+  exit 1
+fi
+unset FAKE_EXTERNAL_UNREACHABLE
+if ( CNTXT_DATABASE_URL='not-a-postgres-url' validate_external_database >/dev/null 2>&1 ); then
+  printf 'Invalid external PostgreSQL URLs must be rejected.\n' >&2
+  exit 1
+fi
+export FAKE_EXTERNAL_INITIALIZED=t
+if ( validate_external_database >/dev/null 2>&1 ); then
+  printf 'External databases containing objects must be rejected.\n' >&2
+  exit 1
+fi
+assert_equal "$(mask_database_connection "$CNTXT_DATABASE_URL")" "postgresql://***:***@<server>/<database>"
 unset CNTXT_DATABASE_URL FAKE_EXTERNAL_INITIALIZED
+
+if ! command -v script >/dev/null 2>&1; then
+  printf 'The installer wizard tests require the util-linux script command.\n' >&2
+  exit 1
+fi
+run_interactive_wizard interactive-internal 1
+grep -q '^CNTXT_COMPOSE_FILE=docker-compose.yml$' "$ROOT_DIR/.env"
+grep -q 'Database: PostgreSQL managed by CNTXT (recommended)' "$ROOT_DIR/interactive-output.log"
+run_interactive_wizard interactive-external 2 postgresql://wizard-user:secret-value@db.example.test:5432/cntxt
+external_wizard_root="$ROOT_DIR"
+grep -q '^CNTXT_COMPOSE_FILE=docker-compose.external.yml$' "$ROOT_DIR/.env"
+grep -q "^DATABASE_URL='postgresql://wizard-user:secret-value@db.example.test:5432/cntxt'$" "$ROOT_DIR/.env"
+grep -q 'postgresql://\*\*\*:\*\*\*@<server>/<database>' "$ROOT_DIR/interactive-output.log"
+if grep -Fq 'secret-value' "$ROOT_DIR/interactive-output.log"; then
+  printf 'The external database credential was displayed by the wizard.\n' >&2
+  exit 1
+fi
+(
+  export TEST_ROOT_DIR="$external_wizard_root" TEST_COMPOSE_FILE=docker-compose.yml
+  export FAKE_DOCKER_LOG="$external_wizard_root/docker.log"
+  export -f docker
+  source "$SCRIPT_DIR/install.sh"
+  ROOT_DIR="$TEST_ROOT_DIR"
+  INSTALL_MARKER="$ROOT_DIR/.cntxt-installation"
+  COMPOSE_FILE="$TEST_COMPOSE_FILE"
+  unset CNTXT_COMPOSE_FILE CNTXT_DATABASE_URL
+  resolve_compose_configuration
+  assert_equal "$COMPOSE_FILE" docker-compose.external.yml
+  assert_equal "$CNTXT_DATABASE_URL" "postgresql://wizard-user:secret-value@db.example.test:5432/cntxt"
+  compose status
+  wait_for_application() { :; }
+  restart_application
+)
+grep -q -- '--file.*/docker-compose.external.yml status' "$ROOT_DIR/docker.log"
+grep -q -- '--file.*/docker-compose.external.yml restart api web' "$ROOT_DIR/docker.log"
+(
+  ROOT_DIR="$external_wizard_root"
+  INSTALL_MARKER="$ROOT_DIR/.cntxt-installation"
+  COMPOSE_FILE=docker-compose.yml
+  DATABASE_URL=postgresql://different:credential@other.example.test:5432/other
+  unset CNTXT_COMPOSE_FILE CNTXT_DATABASE_URL
+  resolve_compose_configuration
+  if [[ "$DATABASE_URL" != "postgresql://wizard-user:secret-value@db.example.test:5432/cntxt" ]]; then
+    printf 'The saved database URL did not override the ambient DATABASE_URL.\n' >&2
+    exit 1
+  fi
+)
+if (
+  ROOT_DIR="$external_wizard_root"
+  INSTALL_MARKER="$ROOT_DIR/.cntxt-installation"
+  COMPOSE_FILE=docker-compose.yml
+  CNTXT_DATABASE_URL=postgresql://different:credential@other.example.test:5432/other
+  unset CNTXT_COMPOSE_FILE DATABASE_URL
+  resolve_compose_configuration
+) >/dev/null 2>&1; then
+  printf 'A conflicting external database selector must be rejected.\n' >&2
+  exit 1
+fi
+if grep -Fq 'secret-value' "$ROOT_DIR/docker.log"; then
+  printf 'The external database credential appeared in Docker command output.\n' >&2
+  exit 1
+fi
+
+setup_root legacy-internal
+printf 'POSTGRES_PASSWORD=legacy-secret\nDATABASE_URL=postgresql://cntxt:legacy-secret@db:5432/cntxt\n' >"$ROOT_DIR/.env"
+printf 'complete\n' >"$INSTALL_MARKER"
+resolve_compose_configuration
+assert_equal "$COMPOSE_FILE" docker-compose.yml
+assert_equal "$(detect_installation_state)" complete
+setup_root legacy-external
+printf "DATABASE_URL='postgresql://legacy:secret@db.example.test:5432/cntxt'\n" >"$ROOT_DIR/.env"
+printf 'complete\n' >"$INSTALL_MARKER"
+resolve_compose_configuration
+assert_equal "$COMPOSE_FILE" docker-compose.external.yml
+assert_equal "$(detect_installation_state)" complete
+if ( CNTXT_COMPOSE_FILE=docker-compose.yml resolve_compose_configuration >/dev/null 2>&1 ); then
+  printf 'An explicit compose mode must not silently switch a saved external installation.\n' >&2
+  exit 1
+fi
 
 validate_public_url "https://cntxt.example.test"
 validate_public_url "http://localhost:8080/"
