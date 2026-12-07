@@ -1,19 +1,22 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import express from "express";
 import type { Server } from "node:http";
-import { AcademicAdminService } from "@cntxt/backend/application/academic-admin/academic-admin-service";
-import type {
-  AcademicAdminRepository,
-  AcademicAdminTransaction
-} from "@cntxt/backend/application/ports/academic-admin-repository";
+import { AcademicAdminService } from "@cntxt/backend/academic-administration";
+import type { AcademicAdminRepository, AcademicAdminTransaction } from "@cntxt/backend/academic-administration";
 import { createAcademicAdminRouter } from "../src/http/routes/academic-admin";
 
 const servers: Server[] = [];
 
-const startServer = async (canManage = true, administrator = true, authenticated = true, hasActiveTeacher = true) => {
+const startServer = async (
+  canManage = true,
+  administrator = true,
+  authenticated = true,
+  hasActiveTeacher = true,
+  teacherExists = true
+) => {
   const transaction: AcademicAdminTransaction = {
     createRecord: vi.fn(async () => undefined),
-    teacherExists: vi.fn(async () => true),
+    teacherExists: vi.fn(async () => teacherExists),
     sourceValue: vi.fn(async () => "Original"),
     overrideValue: vi.fn(async () => null),
     setOverride: vi.fn(async () => undefined),
@@ -132,6 +135,24 @@ describe("academic administration HTTP routes", () => {
     });
     expect(missingTeacherResponse.status).toBe(404);
     await expect(missingTeacherResponse.json()).resolves.toMatchObject({ error: { code: "TEACHER_NOT_FOUND" } });
+  });
+
+  it("maps translated academic policy failures to the existing validation response", async () => {
+    const invalidAssignment = await startServer(true, true, true, true, false);
+    const response = await fetch(`${invalidAssignment.baseUrl}/api/admin/records`, {
+      method: "PUT",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        entity: "group",
+        key: { period_id: "P", group_id: "G" },
+        fields: { teacher_id: "T-missing" }
+      })
+    });
+
+    expect(response.status).toBe(422);
+    await expect(response.json()).resolves.toMatchObject({
+      error: { code: "TEACHER_NOT_FOUND" }
+    });
   });
 
   it("supports record creation, override removal, audit pagination, and teacher unlinking", async () => {

@@ -144,6 +144,7 @@ Do not configure optional integration-test URLs globally in the normal developme
 A test that was skipped because its database was not configured must be reported as skipped, not passed.
 
 Keep integration-test database URLs separate from development and production connection strings. Use synthetic data and dedicated test databases.
+The `scripts/test-integration.sh` runner treats Node.js deprecation warnings as errors so PostgreSQL client concurrency regressions fail the integration test.
 
 ### 2.4 Avoid Redundant Execution
 

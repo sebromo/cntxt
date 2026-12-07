@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { createCipheriv, randomBytes } from "node:crypto";
 import { decryptOAuthSecret, encryptOAuthSecret } from "../src/oauth-settings";
-import { normalizeOAuthSettings } from "@cntxt/backend/domain/server-administration/oauth-settings-policy";
+import { normalizeOAuthSettings } from "@cntxt/backend/oauth-settings";
 
 const authSecret = "cntxt-test-auth-secret-with-more-than-32-characters";
 const legacyKey = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";

@@ -1,7 +1,6 @@
 import express, { Router, type Request, type RequestHandler, type Response } from "express";
-import { ApplicationError } from "@cntxt/backend/application/errors";
-import type { ServerAdministrationService } from "@cntxt/backend/application/server-administration/server-administration-service";
-import { ServerSettingsPolicyError } from "@cntxt/backend/domain/server-administration/model";
+import { ApplicationError } from "@cntxt/backend/shared";
+import type { ServerAdministrationService } from "@cntxt/backend/server-administration";
 
 interface ServerAdminActor {
   id: string;
@@ -19,7 +18,8 @@ const sendJson = (response: Response, body: unknown, status = 200): void => {
   response.status(status).json(body);
 };
 
-const statusFor = (code: string): number => {
+const statusFor = (code: string, isValidationError: boolean): number => {
+  if (isValidationError) return 422;
   if (code === "ADMIN_REQUIRED") return 403;
   if (code === "CONFIRMATION_REQUIRED") return 422;
   return 500;
@@ -42,11 +42,11 @@ const execute =
       })
       .catch((error: unknown) => {
         if (error instanceof ApplicationError) {
-          sendJson(response, { error: { code: error.code, message: error.message } }, statusFor(error.code));
-          return;
-        }
-        if (error instanceof ServerSettingsPolicyError) {
-          sendJson(response, { error: { code: "INVALID_SERVER_SETTINGS", message: error.message } }, 422);
+          sendJson(
+            response,
+            { error: { code: error.code, message: error.message } },
+            statusFor(error.code, error.kind === "validation")
+          );
           return;
         }
         next(error);

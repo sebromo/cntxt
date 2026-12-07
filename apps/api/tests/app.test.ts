@@ -5,28 +5,28 @@ import { Pool } from "pg";
 import { testUtils, type TestHelpers } from "better-auth/plugins";
 import { createApp, type AppDependencies } from "../src/app";
 import { createTestAppDependencies, type TestAppDependencyOverrides } from "./app-dependencies";
-import { AccessControlService } from "@cntxt/backend/application/access-control/access-control-service";
-import { ProjectService } from "@cntxt/backend/application/projects/project-service";
-import { AcademicDataService } from "@cntxt/backend/application/academic-data/academic-data-service";
-import { OAuthSettingsService } from "@cntxt/backend/application/oauth-settings/oauth-settings-service";
-import { ServerAdministrationService } from "@cntxt/backend/application/server-administration/server-administration-service";
-import { TeamEvaluationService } from "@cntxt/backend/application/team-evaluation/team-evaluation-service";
-import type { OAuthSettingsRepository } from "@cntxt/backend/application/ports/oauth-settings-repository";
-import type { ServerSettingsRepository } from "@cntxt/backend/application/ports/server-administration";
-import { PostgresProjectRepository } from "@cntxt/backend/infrastructure/postgres/repositories/project-repository";
-import { PostgresAccessControlRepository } from "@cntxt/backend/infrastructure/postgres/repositories/access-control-repository";
-import { PostgresAcademicCatalogRepository } from "@cntxt/backend/infrastructure/postgres/repositories/academic-catalog-repository";
-import { PostgresAcademicGroupRepository } from "@cntxt/backend/infrastructure/postgres/repositories/academic-group-repository";
-import { PostgresCurriculumRepository } from "@cntxt/backend/infrastructure/postgres/repositories/curriculum-repository";
-import { PostgresIntegrationCourseRepository } from "@cntxt/backend/infrastructure/postgres/repositories/integration-course-repository";
-import { PostgresTeamEvaluationRepository } from "@cntxt/backend/infrastructure/postgres/repositories/team-evaluation-repository";
+import { AccessControlService } from "@cntxt/backend/access-control";
+import { AcademicDataService } from "@cntxt/backend/academic-data";
+import { OAuthSettingsService, type OAuthSettingsRepository } from "@cntxt/backend/oauth-settings";
+import { ProjectService } from "@cntxt/backend/projects";
+import { ServerAdministrationService, type ServerSettingsRepository } from "@cntxt/backend/server-administration";
+import { TeamEvaluationService } from "@cntxt/backend/team-evaluation";
+import {
+  PostgresProjectRepository,
+  PostgresAccessControlRepository,
+  PostgresAcademicCatalogRepository,
+  PostgresAcademicGroupRepository,
+  PostgresCurriculumRepository,
+  PostgresIntegrationCourseRepository,
+  PostgresTeamEvaluationRepository
+} from "@cntxt/backend/composition";
 import { createAuth } from "../src/auth";
 import { assertDedicatedDatabaseUrl } from "../src/database-safety";
 import { fixturePassword, fixtureTeachers } from "../src/test-database";
 import type { BackendEnv } from "@cntxt/backend";
 import type { ProyectoPayload } from "@cntxt/shared";
 
-vi.mock("@cntxt/backend/db/migrations", () => ({
+vi.mock("@cntxt/backend", () => ({
   applyMigrations: vi.fn()
 }));
 

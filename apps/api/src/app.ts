@@ -13,7 +13,8 @@ import { createAcademicAdminRouter } from "./http/routes/academic-admin";
 import { createAccessControlRouter } from "./http/routes/access-control";
 import { createAcademicDataRouter } from "./http/routes/academic-data";
 import { createAcademicImportsRouter, type AcademicCsvReader } from "./http/routes/academic-imports";
-import type { DatabaseHealthPort } from "@cntxt/backend/application/ports/database-health";
+import type { DatabaseHealthPort } from "@cntxt/backend/shared";
+import type { AccessControlService } from "@cntxt/backend/access-control";
 import { createTeamEvaluationRouter } from "./http/routes/team-evaluation";
 import { createBrandingRouter } from "./http/routes/branding";
 
@@ -32,7 +33,7 @@ export interface AppDependencies {
   serverAdministration: Parameters<typeof createServerAdministrationRouter>[0];
   projects: Parameters<typeof createProjectRouter>[0];
   academicAdministration: Parameters<typeof createAcademicAdminRouter>[0];
-  accessControl: Parameters<typeof createAccessControlRouter>[0];
+  accessControl: Parameters<typeof createAccessControlRouter>[0] & Pick<AccessControlService, "isAdministrator">;
   academicData: Parameters<typeof createAcademicDataRouter>[0];
   databaseHealth: DatabaseHealthPort;
   academicImports: Parameters<typeof createAcademicImportsRouter>[0];

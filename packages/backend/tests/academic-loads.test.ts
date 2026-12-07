@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { performance } from "node:perf_hooks";
-import { Pool } from "pg";
+import { Client, Pool } from "pg";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import type { BackendEnv } from "../src/env";
 import {
@@ -12,7 +12,9 @@ import {
 import { buildAcademicLoadSummary } from "../src/domain/academic-imports/summary";
 import { AcademicImportService } from "../src/application/academic-imports/academic-import-service";
 import { PostgresAcademicImportRepository } from "../src/infrastructure/postgres/repositories/academic-import-repository";
+import { PostgresActiveImportLease } from "../src/infrastructure/postgres/active-import-lease";
 import type { SiteAuthorizationPort } from "../src/application/ports/site-authorization";
+import { ApplicationError } from "../src/application/errors";
 import { assertDedicatedDatabaseUrl } from "../../../apps/api/src/database-safety";
 
 const record = (changes: Partial<InstitutionalCsvRecord> = {}): InstitutionalCsvRecord => ({
@@ -340,7 +342,9 @@ describeWithDatabase("academic load PostgreSQL integration", () => {
     hasPermission: async () => true,
     isAdministrator: async () => true
   };
-  const importService = new AcademicImportService(new PostgresAcademicImportRepository(env), authorization);
+  const importRepository = new PostgresAcademicImportRepository(env);
+  const activeImportLease = new PostgresActiveImportLease(pool);
+  const importService = new AcademicImportService(importRepository, authorization, activeImportLease);
   const actorId = `load-test-${runId}`;
   const periodId = `CNTXT-LOAD-TEST-${runId}`;
   const secondPeriodId = `${periodId}-NEXT`;
@@ -464,6 +468,95 @@ describeWithDatabase("academic load PostgreSQL integration", () => {
     return load;
   };
 
+  it("holds shared leases concurrently until each import ends and rejects work during exclusive shutdown", async () => {
+    const makeGate = () => {
+      let release: (() => void) | undefined;
+      const promise = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      return { promise, release: () => release?.() };
+    };
+    const firstStarted = makeGate();
+    const secondStarted = makeGate();
+    const finishFirst = makeGate();
+    const finishSecond = makeGate();
+    const first = activeImportLease.withActiveImportLease(async () => {
+      firstStarted.release();
+      await finishFirst.promise;
+    });
+    const probe = await pool.connect();
+    let second: Promise<void> | undefined;
+
+    try {
+      await firstStarted.promise;
+      second = activeImportLease.withActiveImportLease(async () => {
+        secondStarted.release();
+        await finishSecond.promise;
+      });
+      await secondStarted.promise;
+
+      const activeLock = await probe.query<{ acquired: boolean }>(
+        "SELECT pg_try_advisory_lock(hashtextextended($1, 0)) AS acquired",
+        ["cntxt-academic-import-processing"]
+      );
+      expect(activeLock.rows[0]?.acquired).toBe(false);
+
+      finishFirst.release();
+      await first;
+      const remainingLock = await probe.query<{ acquired: boolean }>(
+        "SELECT pg_try_advisory_lock(hashtextextended($1, 0)) AS acquired",
+        ["cntxt-academic-import-processing"]
+      );
+      expect(remainingLock.rows[0]?.acquired).toBe(false);
+
+      finishSecond.release();
+      await second;
+      const availableLock = await probe.query<{ acquired: boolean }>(
+        "SELECT pg_try_advisory_lock(hashtextextended($1, 0)) AS acquired",
+        ["cntxt-academic-import-processing"]
+      );
+      expect(availableLock.rows[0]?.acquired).toBe(true);
+      await probe.query("SELECT pg_advisory_unlock(hashtextextended($1, 0))", ["cntxt-academic-import-processing"]);
+
+      await activeImportLease.withExclusiveImportLease(async () => {
+        await expect(activeImportLease.withActiveImportLease(async () => undefined)).rejects.toMatchObject({
+          code: "IMPORT_SHUTDOWN_IN_PROGRESS"
+        } satisfies Partial<ApplicationError>);
+      });
+    } finally {
+      finishFirst.release();
+      finishSecond.release();
+      await Promise.allSettled([first, ...(second ? [second] : [])]);
+      probe.release();
+    }
+  });
+
+  it("reconciles stale parsing rows without treating their status as a live lease", async () => {
+    const importId = await importRepository.create(createHash("sha256").update("stale-import").digest("hex"), actorId);
+    loadIds.push(importId);
+    await importRepository.updateProgress(importId, "normalizing", 7);
+
+    await expect(importService.recoverInterrupted()).resolves.toBe(1);
+    await expect(importService.get(actorId, importId)).resolves.toMatchObject({
+      status: "failed",
+      sourceRows: 7,
+      progressRows: 7,
+      progressPhase: "failed",
+      failureReason: "Import processing was interrupted by API shutdown."
+    });
+  });
+
+  it("releases a session lease when its PostgreSQL connection terminates", async () => {
+    const interruptedSession = new Client({ connectionString: databaseUrl });
+    await interruptedSession.connect();
+    await interruptedSession.query("SELECT pg_advisory_lock_shared(hashtextextended($1, 0))", [
+      "cntxt-academic-import-processing"
+    ]);
+    await interruptedSession.end();
+
+    await expect(activeImportLease.withExclusiveImportLease(async () => "quiescent")).resolves.toBe("quiescent");
+  });
+
   it("does not serialize separate imports behind a global or another import's advisory lock", async () => {
     const repository = new PostgresAcademicImportRepository(env);
     const importId = await repository.create(createHash("sha256").update("lock-scope").digest("hex"), actorId);
@@ -471,34 +564,62 @@ describeWithDatabase("academic load PostgreSQL integration", () => {
     const plan = await buildAcademicLoadPlan(records([fixture(studentIds[0] ?? "CNTXT-TEST-STUDENT")]));
     const otherImportId = randomUUID();
     const blocker = await pool.connect();
-    let staging: Promise<void> | undefined;
-    let timeout: ReturnType<typeof setTimeout> | undefined;
-    let outcome: "completed" | "blocked";
+    const lockTimeoutPool = new Pool({
+      connectionString: databaseUrl,
+      options: "-c lock_timeout=1500ms"
+    });
+    const previousPool = env.PG_POOL;
 
     try {
       await blocker.query("BEGIN");
-      await blocker.query("SELECT pg_advisory_xact_lock(hashtext($1))", ["cntxt-academic-import-operation"]);
-      await blocker.query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", [
-        `cntxt-academic-import-operation:${otherImportId}`
+      await blocker.query("SELECT pg_advisory_xact_lock(hashtextextended($1 || $2, 0))", [
+        "cntxt-academic-import:",
+        otherImportId
       ]);
-      staging = repository.stagePlan(importId, plan);
-      outcome = await Promise.race([
-        staging.then(() => "completed" as const),
-        new Promise<"blocked">((resolve) => {
-          timeout = setTimeout(() => resolve("blocked"), 5_000);
-        })
-      ]);
+      env.PG_POOL = lockTimeoutPool;
+      await repository.stagePlan(importId, plan);
     } finally {
-      if (timeout) clearTimeout(timeout);
       try {
         await blocker.query("ROLLBACK");
       } finally {
         blocker.release();
+        env.PG_POOL = previousPool;
+        await lockTimeoutPool.end();
+      }
+    }
+  });
+
+  it("serializes conflicting staging operations on the same import and releases the lock after rollback", async () => {
+    const repository = new PostgresAcademicImportRepository(env);
+    const importId = await repository.create(createHash("sha256").update("same-import-lock").digest("hex"), actorId);
+    loadIds.push(importId);
+    const plan = await buildAcademicLoadPlan(records([fixture(studentIds[0] ?? "CNTXT-TEST-STUDENT")]));
+    const blocker = await pool.connect();
+    const lockTimeoutPool = new Pool({
+      connectionString: databaseUrl,
+      options: "-c lock_timeout=500ms"
+    });
+    const previousPool = env.PG_POOL;
+
+    try {
+      await blocker.query("BEGIN");
+      await blocker.query("SELECT pg_advisory_xact_lock(hashtextextended($1 || $2, 0))", [
+        "cntxt-academic-import:",
+        importId
+      ]);
+      env.PG_POOL = lockTimeoutPool;
+      await expect(repository.stagePlan(importId, plan)).rejects.toMatchObject({ code: "55P03" });
+    } finally {
+      try {
+        await blocker.query("ROLLBACK");
+      } finally {
+        blocker.release();
+        env.PG_POOL = previousPool;
+        await lockTimeoutPool.end();
       }
     }
 
-    await staging;
-    expect(outcome).toBe("completed");
+    await repository.stagePlan(importId, plan);
   });
 
   it("protects project- and draft-referenced group identities during preparation", async () => {
@@ -837,6 +958,26 @@ describeWithDatabase("academic load PostgreSQL integration", () => {
       enrollments: "0",
       audit: "0"
     });
+
+    const lockProbe = await pool.connect();
+    try {
+      const locks = await lockProbe.query<{ import_lock: boolean; apply_lock: boolean }>(
+        `
+        SELECT
+          pg_try_advisory_lock(hashtextextended($1 || $2, 0)) AS import_lock,
+          pg_try_advisory_lock(hashtextextended($3, 0)) AS apply_lock
+      `,
+        ["cntxt-academic-import:", load.importId, "cntxt-academic-import-apply"]
+      );
+      expect(locks.rows[0]).toEqual({ import_lock: true, apply_lock: true });
+      await lockProbe.query("SELECT pg_advisory_unlock(hashtextextended($1 || $2, 0))", [
+        "cntxt-academic-import:",
+        load.importId
+      ]);
+      await lockProbe.query("SELECT pg_advisory_unlock(hashtextextended($1, 0))", ["cntxt-academic-import-apply"]);
+    } finally {
+      lockProbe.release();
+    }
   });
 
   it("serializes concurrent application so only one transaction applies and audits the import", async () => {
@@ -857,5 +998,30 @@ describeWithDatabase("academic load PostgreSQL integration", () => {
       [load.importId]
     );
     expect(audit.rows[0]?.count).toBe("1");
+  });
+
+  it("serializes canonical writes across distinct imports without serializing their preparation", async () => {
+    const sharedStudentId = `${studentIds[0]}-CROSS-IMPORT`;
+    const first = await prepare([fixture(sharedStudentId, { NombresDeEstudiante: "First" })]);
+    const second = await prepare([fixture(sharedStudentId, { NombresDeEstudiante: "Second" })]);
+    expect(first.importId).not.toBe(second.importId);
+
+    const outcomes = await Promise.allSettled([
+      importService.apply(actorId, first.importId, true),
+      importService.apply(actorId, second.importId, true)
+    ]);
+    expect(outcomes.filter((outcome) => outcome.status === "fulfilled")).toHaveLength(1);
+    expect(outcomes.filter((outcome) => outcome.status === "rejected")).toHaveLength(1);
+
+    const canonical = await pool.query<{ student_count: string; audit_count: string }>(
+      `
+      SELECT
+        (SELECT count(*)::text FROM cntxt.students WHERE student_id = $1) AS student_count,
+        (SELECT count(*)::text FROM cntxt.academic_admin_audit
+          WHERE action = 'apply' AND entity_key->>'loadId' = ANY($2::text[])) AS audit_count
+    `,
+      [sharedStudentId, [first.importId, second.importId]]
+    );
+    expect(canonical.rows[0]).toEqual({ student_count: "1", audit_count: "1" });
   });
 });

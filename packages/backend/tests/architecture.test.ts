@@ -1,7 +1,9 @@
+import { existsSync } from "node:fs";
 import { readdir, readFile } from "node:fs/promises";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
+import * as ts from "typescript";
 
 const repositoryRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../../..");
 const webFeaturesDirectory = join(repositoryRoot, "apps/web/src/features");
@@ -28,6 +30,244 @@ const importSpecifiers = (content: string): string[] =>
 const isWithinDirectory = (directory: string, candidate: string): boolean => {
   const path = relative(directory, candidate);
   return path === "" || (!isAbsolute(path) && path !== ".." && !path.startsWith(`..${sep}`));
+};
+
+interface SourceDependency {
+  path: string;
+  specifier: string;
+  importedNames: string[];
+  kind: "import" | "re-export" | "dynamic-import" | "require" | "import-type";
+}
+
+interface ParsedSource {
+  path: string;
+  content: string;
+}
+
+const syntaxDependencies = ({ path, content }: ParsedSource): SourceDependency[] => {
+  const source = ts.createSourceFile(path, content, ts.ScriptTarget.Latest, true);
+  const dependencies: SourceDependency[] = [];
+  const record = (
+    specifier: ts.Expression | undefined,
+    importedNames: string[],
+    kind: SourceDependency["kind"]
+  ): void => {
+    if (specifier && ts.isStringLiteralLike(specifier)) {
+      dependencies.push({ path, specifier: specifier.text, importedNames, kind });
+    }
+  };
+
+  const visit = (node: ts.Node): void => {
+    if (ts.isImportDeclaration(node)) {
+      const clause = node.importClause;
+      const names = clause
+        ? [
+            ...(clause.name ? ["default"] : []),
+            ...(clause.namedBindings
+              ? ts.isNamespaceImport(clause.namedBindings)
+                ? ["*"]
+                : clause.namedBindings.elements.map((element) => element.propertyName?.text ?? element.name.text)
+              : [])
+          ]
+        : [];
+      record(node.moduleSpecifier, names, "import");
+    } else if (ts.isExportDeclaration(node)) {
+      const names =
+        node.exportClause && ts.isNamedExports(node.exportClause)
+          ? node.exportClause.elements.map((element) => element.propertyName?.text ?? element.name.text)
+          : node.exportClause
+            ? []
+            : ["*"];
+      record(node.moduleSpecifier, names, "re-export");
+    } else if (ts.isImportTypeNode(node) && ts.isLiteralTypeNode(node.argument)) {
+      record(node.argument.literal, [], "import-type");
+    } else if (ts.isCallExpression(node)) {
+      if (node.expression.kind === ts.SyntaxKind.ImportKeyword) {
+        record(node.arguments[0], [], "dynamic-import");
+      } else if (ts.isIdentifier(node.expression) && node.expression.text === "require") {
+        record(node.arguments[0], [], "require");
+      }
+    }
+    ts.forEachChild(node, visit);
+  };
+
+  visit(source);
+  return dependencies;
+};
+
+const constructorNames = ({ path, content }: ParsedSource): string[] => {
+  const source = ts.createSourceFile(path, content, ts.ScriptTarget.Latest, true);
+  const names: string[] = [];
+  const visit = (node: ts.Node): void => {
+    if (ts.isNewExpression(node) && ts.isIdentifier(node.expression)) names.push(node.expression.text);
+    ts.forEachChild(node, visit);
+  };
+  visit(source);
+  return names;
+};
+
+const resolvedDependencyTarget = (
+  sourcePath: string,
+  specifier: string,
+  packageExports: Record<string, { import: string }>
+): string | null => {
+  if (specifier === "@cntxt/backend" || specifier.startsWith("@cntxt/backend/")) {
+    const subpath = specifier === "@cntxt/backend" ? "." : `.${specifier.slice("@cntxt/backend".length)}`;
+    const exportTarget = packageExports[subpath]?.import;
+    return exportTarget ? `packages/backend/${exportTarget.slice(2)}` : null;
+  }
+  if (!specifier.startsWith(".")) return null;
+
+  const sourceAbsolute = resolve(repositoryRoot, sourcePath);
+  const base = resolve(dirname(sourceAbsolute), specifier);
+  const candidates = [
+    base,
+    `${base}.ts`,
+    `${base}.tsx`,
+    `${base}.mts`,
+    `${base}.cts`,
+    base.replace(/\.js$/, ".ts"),
+    base.replace(/\.jsx$/, ".tsx"),
+    join(base, "index.ts"),
+    join(base, "index.tsx")
+  ];
+  const target =
+    candidates.find((candidate) => existsSync(candidate)) ?? (/\.[cm]?tsx?$/.test(base) ? base : `${base}.ts`);
+  return relative(repositoryRoot, target);
+};
+
+const sourceBoundaryViolations = (
+  sources: ParsedSource[],
+  packageExports: Record<string, { import: string }>
+): string[] => {
+  const violations: string[] = [];
+  const publicDomainPolicyExports = new Map<string, Set<string>>();
+  for (const source of sources.filter(({ path }) => path.startsWith("packages/backend/src/public/"))) {
+    const entryName = source.path.match(/^packages\/backend\/src\/public\/([a-z-]+)\.ts$/)?.[1];
+    if (!entryName) continue;
+    for (const dependency of syntaxDependencies(source)) {
+      if (dependency.kind !== "re-export") continue;
+      const target = resolvedDependencyTarget(source.path, dependency.specifier, packageExports);
+      if (!target?.startsWith("packages/backend/src/domain/")) continue;
+      const policyNames = dependency.importedNames.filter(
+        (name) => name === "*" || /^(?:validate|normalize|is[A-Z])|(?:PolicyError|ValidationError)$/.test(name)
+      );
+      if (policyNames.length > 0) publicDomainPolicyExports.set(`@cntxt/backend/${entryName}`, new Set(policyNames));
+    }
+  }
+
+  for (const source of sources) {
+    const isDomain = source.path.startsWith("packages/backend/src/domain/");
+    const isApplication = source.path.startsWith("packages/backend/src/application/");
+    const isInfrastructure = source.path.startsWith("packages/backend/src/infrastructure/");
+    const isRoute = source.path.startsWith("apps/api/src/http/routes/");
+    const isApiSource = source.path.startsWith("apps/api/src/");
+
+    for (const { specifier, importedNames, kind } of syntaxDependencies(source)) {
+      const target = resolvedDependencyTarget(source.path, specifier, packageExports);
+      if ((specifier === "@cntxt/backend" || specifier.startsWith("@cntxt/backend/")) && !target) {
+        violations.push(`${source.path}: unapproved backend subpath ${specifier}`);
+        continue;
+      }
+      const targetPath = target ?? "";
+      const targetIsInfrastructure = targetPath.startsWith("packages/backend/src/infrastructure/");
+      const targetIsDomain = targetPath.startsWith("packages/backend/src/domain/");
+      const targetIsApi = targetPath.startsWith("apps/api/src/");
+
+      if (isDomain && /\/(?:application|infrastructure)\//.test(targetPath)) {
+        violations.push(`${source.path}: domain depends on ${specifier}`);
+      }
+      if (isDomain && specifier.startsWith("@cntxt/backend")) {
+        violations.push(`${source.path}: domain depends on backend public implementation ${specifier}`);
+      }
+      if (
+        isApplication &&
+        (targetIsInfrastructure || targetPath.startsWith("apps/api/") || targetPath.startsWith("apps/web/"))
+      ) {
+        violations.push(`${source.path}: application depends on ${specifier}`);
+      }
+      if (
+        isApplication &&
+        (specifier === "@cntxt/backend" ||
+          specifier === "@cntxt/backend/composition" ||
+          specifier === "@cntxt/backend/database")
+      ) {
+        violations.push(`${source.path}: application imports infrastructure or migration capabilities ${specifier}`);
+      }
+      if (isApplication && specifier === "express") {
+        violations.push(`${source.path}: application imports Express`);
+      }
+      if (isInfrastructure && targetIsApi)
+        violations.push(`${source.path}: infrastructure depends on API ${specifier}`);
+      if (isRoute && (specifier === "pg" || specifier === "pg-copy-streams" || targetIsInfrastructure)) {
+        violations.push(`${source.path}: route depends on PostgreSQL infrastructure ${specifier}`);
+      }
+      if (isRoute && specifier === "@cntxt/backend/composition") {
+        violations.push(`${source.path}: route imports the composition entry point`);
+      }
+      if (isRoute && targetIsDomain)
+        violations.push(`${source.path}: route depends on domain implementation ${specifier}`);
+      const domainPolicyExports = publicDomainPolicyExports.get(specifier);
+      if (
+        isRoute &&
+        domainPolicyExports &&
+        (kind === "dynamic-import" ||
+          kind === "require" ||
+          importedNames.includes("*") ||
+          importedNames.some((name) => domainPolicyExports.has(name) || domainPolicyExports.has("*")))
+      ) {
+        violations.push(`${source.path}: route imports domain policy through ${specifier}`);
+      }
+
+      const sourceApplicationFeature = source.path.match(/^packages\/backend\/src\/application\/([^/]+)\//)?.[1];
+      const targetApplicationFeature = targetPath.match(/^packages\/backend\/src\/application\/([^/]+)\//)?.[1];
+      if (
+        sourceApplicationFeature &&
+        sourceApplicationFeature !== "ports" &&
+        targetApplicationFeature &&
+        sourceApplicationFeature !== targetApplicationFeature &&
+        targetApplicationFeature !== "ports"
+      ) {
+        violations.push(`${source.path}: bypasses feature entry point to ${specifier}`);
+      }
+      const sourceDomainFeature = source.path.match(/^packages\/backend\/src\/domain\/([^/]+)\//)?.[1];
+      const targetDomainFeature = targetPath.match(/^packages\/backend\/src\/domain\/([^/]+)\//)?.[1];
+      if (sourceDomainFeature && targetDomainFeature && sourceDomainFeature !== targetDomainFeature) {
+        violations.push(`${source.path}: domain bypasses shared contracts to ${specifier}`);
+      }
+      if (
+        isApiSource &&
+        !isRoute &&
+        source.path !== "apps/api/src/server.ts" &&
+        /@cntxt\/backend\/composition/.test(specifier)
+      ) {
+        violations.push(`${source.path}: composition entry point is restricted to server.ts`);
+      }
+      if (
+        isApiSource &&
+        source.path !== "apps/api/src/server.ts" &&
+        targetPath.startsWith("packages/backend/src/infrastructure/")
+      ) {
+        violations.push(`${source.path}: constructs or imports a backend adapter outside server.ts`);
+      }
+      if (
+        isApiSource &&
+        source.path !== "apps/api/src/server.ts" &&
+        targetPath.startsWith("apps/api/src/infrastructure/postgres/")
+      ) {
+        violations.push(`${source.path}: imports a PostgreSQL adapter outside server.ts`);
+      }
+    }
+
+    if (
+      isApiSource &&
+      source.path !== "apps/api/src/server.ts" &&
+      constructorNames(source).some((name) => /^Postgres[A-Za-z]+(?:Repository|Lease)$/.test(name))
+    ) {
+      violations.push(`${source.path}: constructs a PostgreSQL adapter outside server.ts`);
+    }
+  }
+  return violations;
 };
 
 describe("architecture boundaries", () => {
@@ -178,5 +418,123 @@ describe("architecture boundaries", () => {
       "createServerAdministrationRouter"
     ]);
     expect(app?.content).toMatch(/app\.get\(\s*["']\/health["']/);
+  });
+
+  it("publishes only deliberate backend feature and infrastructure entry points", async () => {
+    const manifest = JSON.parse(await readFile(join(repositoryRoot, "packages/backend/package.json"), "utf8")) as {
+      exports: Record<string, { import: string; types: string }>;
+    };
+    expect(manifest.exports["./*"]).toBeUndefined();
+    expect(manifest.exports["."]?.import).toBe("./src/index.ts");
+    for (const [subpath, entry] of Object.entries(manifest.exports)) {
+      if (subpath === ".") continue;
+      expect(subpath).toMatch(
+        /^\.\/(?:access-control|academic-administration|academic-data|academic-imports|branding|composition|database|oauth-settings|projects|server-administration|shared|team-evaluation)$/
+      );
+      expect(entry.import).toMatch(/^\.\/src\/public\/[a-z-]+\.ts$/);
+      expect(entry.types).toBe(entry.import);
+    }
+
+    const rootExports = await readFile(join(repositoryRoot, "packages/backend/src/index.ts"), "utf8");
+    expect(rootExports).toMatch(/export type \{ BackendEnv \}/);
+    expect(rootExports).toMatch(/export \{ applyMigrations \}/);
+    expect(rootExports).not.toMatch(/export \*|infrastructure|application|domain/);
+  });
+
+  it("parses imports, re-exports, dynamic imports, and require calls with the TypeScript AST", () => {
+    const parsed = syntaxDependencies({
+      path: "fixture.ts",
+      content: [
+        'import { value } from "./static";',
+        'export { value } from "./re-export";',
+        'const dynamic = import("./dynamic");',
+        'const required = require("./required");'
+      ].join("\n")
+    });
+    expect(parsed.map(({ specifier }) => specifier)).toEqual(["./static", "./re-export", "./dynamic", "./required"]);
+  });
+
+  it("enforces source dependency boundaries using parsed module references", async () => {
+    const backendDirectory = join(repositoryRoot, "packages/backend/src");
+    const apiDirectory = join(repositoryRoot, "apps/api/src");
+    const sources = [...(await sourceText(backendDirectory)), ...(await sourceText(apiDirectory))];
+    const manifest = JSON.parse(await readFile(join(repositoryRoot, "packages/backend/package.json"), "utf8")) as {
+      exports: Record<string, { import: string }>;
+    };
+    expect(sourceBoundaryViolations(sources, manifest.exports)).toEqual([]);
+  });
+
+  it("rejects each required dependency-boundary violation in checker fixtures", () => {
+    const manifestExports = {
+      ".": { import: "./src/index.ts" },
+      "./composition": { import: "./src/public/composition.ts" },
+      "./branding": { import: "./src/public/branding.ts" },
+      "./oauth-settings": { import: "./src/public/oauth-settings.ts" },
+      "./projects": { import: "./src/public/projects.ts" }
+    };
+    const fixtures: ParsedSource[] = [
+      {
+        path: "packages/backend/src/domain/sample/policy.ts",
+        content: 'import { useCase } from "../../application/sample/use-case";'
+      },
+      {
+        path: "packages/backend/src/application/sample/use-case.ts",
+        content: 'import { adapter } from "../../infrastructure/postgres/adapter";'
+      },
+      {
+        path: "packages/backend/src/application/sample/use-case.ts",
+        content: 'import express from "express";'
+      },
+      {
+        path: "apps/api/src/http/routes/sample.ts",
+        content: 'import { Repository } from "@cntxt/backend/composition";'
+      },
+      {
+        path: "apps/api/src/http/routes/sample.ts",
+        content:
+          'import { BrandingPolicyError } from "../../../../../packages/backend/src/domain/server-administration/branding-policy";'
+      },
+      {
+        path: "packages/backend/src/application/projects/project-service.ts",
+        content: 'import { BrandingService } from "../branding/branding-service";'
+      },
+      {
+        path: "packages/backend/src/domain/projects/project-policy.ts",
+        content: 'import { ProjectService } from "@cntxt/backend/projects";'
+      },
+      {
+        path: "packages/backend/src/application/projects/project-service.ts",
+        content: 'import { PostgresProjectRepository } from "@cntxt/backend/composition";'
+      },
+      {
+        path: "packages/backend/src/public/oauth-settings.ts",
+        content: 'export { normalizeOAuthSettings } from "../domain/server-administration/oauth-settings-policy";'
+      },
+      {
+        path: "apps/api/src/http/routes/sample.ts",
+        content: 'import { normalizeOAuthSettings } from "@cntxt/backend/oauth-settings";'
+      },
+      {
+        path: "apps/api/src/server.ts",
+        content: 'import { internal } from "@cntxt/backend/infrastructure/private";'
+      },
+      {
+        path: "apps/api/src/http/routes/sample.ts",
+        content: "new PostgresProjectRepository();"
+      }
+    ];
+    const violations = sourceBoundaryViolations(fixtures, manifestExports);
+    expect(violations).toHaveLength(11);
+    expect(violations.join("\n")).toContain("domain depends");
+    expect(violations.join("\n")).toContain("application depends");
+    expect(violations.join("\n")).toContain("application imports Express");
+    expect(violations.join("\n")).toContain("route imports the composition entry point");
+    expect(violations.join("\n")).toContain("route depends on domain implementation");
+    expect(violations.join("\n")).toContain("bypasses feature entry point");
+    expect(violations.join("\n")).toContain("domain depends on backend public implementation");
+    expect(violations.join("\n")).toContain("application imports infrastructure or migration capabilities");
+    expect(violations.join("\n")).toContain("route imports domain policy through");
+    expect(violations.join("\n")).toContain("unapproved backend subpath");
+    expect(violations.join("\n")).toContain("constructs a PostgreSQL adapter outside server.ts");
   });
 });

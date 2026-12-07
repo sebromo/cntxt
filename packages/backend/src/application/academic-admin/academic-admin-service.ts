@@ -48,62 +48,66 @@ export class AcademicAdminService {
     create: boolean
   ): Promise<void> {
     await this.requireAcademicManage(actorId);
-    if (create) {
-      const record = validateAcademicRecordCreation(entity, key, fields);
-      await this.repository.transaction(async (transaction) => {
-        await transaction.createRecord(record.entity, record.key, record.fields);
-        await transaction.recordAudit({
-          actorId,
-          action: "record_created",
-          entity,
-          key: record.key,
-          newValue: fields
+    return this.translateValidation(async () => {
+      if (create) {
+        const record = validateAcademicRecordCreation(entity, key, fields);
+        await this.repository.transaction(async (transaction) => {
+          await transaction.createRecord(record.entity, record.key, record.fields);
+          await transaction.recordAudit({
+            actorId,
+            action: "record_created",
+            entity,
+            key: record.key,
+            newValue: fields
+          });
         });
-      });
-      return;
-    }
-
-    const auditKey = academicKeyForAudit(entity, key);
-    const entries = validateAcademicOverrideFields(entity, fields);
-    for (const [field, value] of entries) validateAcademicOverrideValue(entity, field, value);
-    await this.repository.transaction(async (transaction) => {
-      for (const [field, value] of entries) {
-        if (entity === "group" && field === "teacher_id" && value && !(await transaction.teacherExists(value))) {
-          throw new AcademicAdminValidationError("TEACHER_NOT_FOUND", "El docente seleccionado no existe.");
-        }
-        const oldValue = await transaction.sourceValue(entity, auditKey, field);
-        const previousValue = (await transaction.overrideValue(entity, auditKey, field)) ?? oldValue;
-        if (previousValue === value) continue;
-        await transaction.setOverride(actorId, entity, auditKey, field, value);
-        await transaction.recordAudit({
-          actorId,
-          action: "override_set",
-          entity,
-          key: auditKey,
-          field,
-          oldValue: previousValue,
-          newValue: value
-        });
+        return;
       }
+
+      const auditKey = academicKeyForAudit(entity, key);
+      const entries = validateAcademicOverrideFields(entity, fields);
+      for (const [field, value] of entries) validateAcademicOverrideValue(entity, field, value);
+      await this.repository.transaction(async (transaction) => {
+        for (const [field, value] of entries) {
+          if (entity === "group" && field === "teacher_id" && value && !(await transaction.teacherExists(value))) {
+            throw new AcademicAdminValidationError("TEACHER_NOT_FOUND", "El docente seleccionado no existe.");
+          }
+          const oldValue = await transaction.sourceValue(entity, auditKey, field);
+          const previousValue = (await transaction.overrideValue(entity, auditKey, field)) ?? oldValue;
+          if (previousValue === value) continue;
+          await transaction.setOverride(actorId, entity, auditKey, field, value);
+          await transaction.recordAudit({
+            actorId,
+            action: "override_set",
+            entity,
+            key: auditKey,
+            field,
+            oldValue: previousValue,
+            newValue: value
+          });
+        }
+      });
     });
   }
 
   async removeOverride(actorId: string, entity: AcademicEntity, key: AcademicEntityKey, field: string): Promise<void> {
     await this.requireAcademicManage(actorId);
-    validateAcademicOverrideRemoval(entity, field);
-    const auditKey = academicKeyForAudit(entity, key);
-    await this.repository.transaction(async (transaction) => {
-      const oldValue = await transaction.removeOverride(entity, auditKey, field);
-      if (oldValue === null) {
-        throw new ApplicationError("OVERRIDE_NOT_FOUND", "No existe una corrección local para ese campo.");
-      }
-      await transaction.recordAudit({
-        actorId,
-        action: "override_removed",
-        entity,
-        key: auditKey,
-        field,
-        oldValue
+    return this.translateValidation(async () => {
+      validateAcademicOverrideRemoval(entity, field);
+      const auditKey = academicKeyForAudit(entity, key);
+      await this.repository.transaction(async (transaction) => {
+        const oldValue = await transaction.removeOverride(entity, auditKey, field);
+        if (oldValue === null) {
+          throw new ApplicationError("OVERRIDE_NOT_FOUND", "No existe una corrección local para ese campo.");
+        }
+        await transaction.recordAudit({
+          actorId,
+          action: "override_removed",
+          entity,
+          key: auditKey,
+          field,
+          oldValue
+        });
       });
     });
   }
@@ -188,6 +192,17 @@ export class AcademicAdminService {
   private async requireAdministrator(actorId: string): Promise<void> {
     if (!(await this.access.isAdministrator(actorId))) {
       throw new ApplicationError("ADMIN_REQUIRED", "Se requiere autorización de administrador del sitio.");
+    }
+  }
+
+  private async translateValidation<T>(operation: () => Promise<T>): Promise<T> {
+    try {
+      return await operation();
+    } catch (error) {
+      if (error instanceof AcademicAdminValidationError) {
+        throw new ApplicationError(error.code, error.message, undefined, "validation");
+      }
+      throw error;
     }
   }
 }

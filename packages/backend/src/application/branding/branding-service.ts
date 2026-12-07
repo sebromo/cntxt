@@ -1,7 +1,7 @@
 import { ApplicationError } from "../errors";
 import type { BrandingAuditPort, BrandingStoragePort } from "../ports/branding-storage";
 import type { SiteAuthorizationPort } from "../ports/site-authorization";
-import { validateBrandingImage } from "../../domain/server-administration/branding-policy";
+import { BrandingPolicyError, validateBrandingImage } from "../../domain/server-administration/branding-policy";
 
 export class BrandingService {
   constructor(
@@ -20,7 +20,15 @@ export class BrandingService {
 
   async updateLogo(actorUserId: string, content: Uint8Array) {
     await this.requireAdministrator(actorUserId);
-    const mimeType = validateBrandingImage(content);
+    let mimeType: ReturnType<typeof validateBrandingImage>;
+    try {
+      mimeType = validateBrandingImage(content);
+    } catch (error) {
+      if (error instanceof BrandingPolicyError) {
+        throw new ApplicationError("INVALID_LOGO", error.message, undefined, "validation");
+      }
+      throw error;
+    }
     await this.storage.replaceLogo(content, mimeType);
     await this.audit.recordBrandingChange(actorUserId, "site_logo_updated", { mimeType });
     return { logoUrl: "/api/site/branding/logo" };

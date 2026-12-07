@@ -23,35 +23,33 @@ export class PostgresCurriculumRepository implements CurriculumQueryPort {
       );
       const row = curriculum.rows[0];
       if (!row) return null;
-      const [uras, eras, iras] = await Promise.all([
-        client.query<{ ura_id: string; description: string }>(
-          `
+      const uras = await client.query<{ ura_id: string; description: string }>(
+        `
           SELECT ura_id, description
           FROM cntxt.curriculum_uras
           WHERE course_code = $1 AND active
           ORDER BY ordinal
         `,
-          [code]
-        ),
-        client.query<{ ura_id: string; era_id: string; description: string }>(
-          `
+        [code]
+      );
+      const eras = await client.query<{ ura_id: string; era_id: string; description: string }>(
+        `
           SELECT ura_id, era_id, description
           FROM cntxt.curriculum_eras
           WHERE course_code = $1 AND active
           ORDER BY ura_id, ordinal
         `,
-          [code]
-        ),
-        client.query<{ ura_id: string; era_id: string; ira_id: string; ira_indicator: string }>(
-          `
+        [code]
+      );
+      const iras = await client.query<{ ura_id: string; era_id: string; ira_id: string; ira_indicator: string }>(
+        `
           SELECT ura_id, era_id, ira_id, ira_indicator
           FROM cntxt.curriculum_iras
           WHERE course_code = $1 AND active
           ORDER BY ura_id, era_id, ordinal
         `,
-          [code]
-        )
-      ]);
+        [code]
+      );
       const curriculumUras = uras.rows.map((ura) => ({
         id: ura.ura_id,
         nombre: ura.description,

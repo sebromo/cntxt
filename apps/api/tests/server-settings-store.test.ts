@@ -10,9 +10,9 @@ import {
   validateGeneralSettings,
   validateMaintenanceSettings,
   validateSessionSettings
-} from "@cntxt/backend/domain/server-administration/model";
-import { PostgresServerSettingsRepository } from "@cntxt/backend/infrastructure/postgres/repositories/server-settings-repository";
-import { ServerAdministrationService } from "@cntxt/backend/application/server-administration/server-administration-service";
+} from "@cntxt/backend/server-administration";
+import { PostgresServerSettingsRepository } from "@cntxt/backend/composition";
+import { ServerAdministrationService } from "@cntxt/backend/server-administration";
 import type { AuthConfig } from "../src/auth";
 
 interface StoredRow {

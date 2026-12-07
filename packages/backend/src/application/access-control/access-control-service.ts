@@ -27,15 +27,18 @@ export class AccessControlService implements ProjectPermissionPort, SiteAuthoriz
     return authUserId ? this.repository.isAdministrator(authUserId) : Promise.resolve(false);
   }
 
-  async roleSettings() {
+  async roleSettings(actorUserId: string) {
+    await this.requireAdministrator(actorUserId);
     return siteRoleSettings(await this.repository.configuredRolePermissions());
   }
 
-  siteAccessOptions() {
+  async siteAccessOptions(actorUserId: string) {
+    await this.requireAdministrator(actorUserId);
     return this.repository.siteAccessOptions();
   }
 
   async updateRolePermissions(actorUserId: string, role: string, permissions: string[]): Promise<void> {
+    await this.requireAdministrator(actorUserId);
     if (
       !isConfigurableSiteRole(role) ||
       permissions.some((permission) => !isSitePermission(permission)) ||
@@ -47,29 +50,38 @@ export class AccessControlService implements ProjectPermissionPort, SiteAuthoriz
   }
 
   async updateUserRole(actorUserId: string, authUserId: string, role: string, assign: boolean): Promise<void> {
+    await this.requireAdministrator(actorUserId);
     if (!isManuallyAssignableSiteRole(role)) {
       throw new ApplicationError("INVALID_ROLE", "Este rol requiere un vínculo académico explícito.");
     }
     await this.repository.updateUserRole(actorUserId, authUserId, role, assign);
   }
 
-  linkStudentIdentity(actorUserId: string, studentId: string, authUserId: string): Promise<void> {
+  async linkStudentIdentity(actorUserId: string, studentId: string, authUserId: string): Promise<void> {
+    await this.requireAdministrator(actorUserId);
     if (!studentId || !authUserId) {
       throw new ApplicationError("INVALID_STUDENT_LINK", "Indica el registro y la cuenta institucional.");
     }
-    return this.repository.linkStudentIdentity(actorUserId, studentId, authUserId);
+    await this.repository.linkStudentIdentity(actorUserId, studentId, authUserId);
   }
 
-  unlinkStudentIdentity(actorUserId: string, studentId: string): Promise<void> {
+  async unlinkStudentIdentity(actorUserId: string, studentId: string): Promise<void> {
+    await this.requireAdministrator(actorUserId);
     if (!studentId) throw new ApplicationError("INVALID_STUDENT_LINK", "El registro estudiantil no es válido.");
-    return this.repository.unlinkStudentIdentity(actorUserId, studentId);
+    await this.repository.unlinkStudentIdentity(actorUserId, studentId);
   }
 
-  updateGuestProjectAccess(actorUserId: string, authUserId: string, projectId: string, assign: boolean): Promise<void> {
+  async updateGuestProjectAccess(
+    actorUserId: string,
+    authUserId: string,
+    projectId: string,
+    assign: boolean
+  ): Promise<void> {
+    await this.requireAdministrator(actorUserId);
     if (!authUserId || !projectId) {
       throw new ApplicationError("INVALID_GUEST_ACCESS", "La asignación del invitado no es válida.");
     }
-    return this.repository.updateGuestProjectAccess(actorUserId, authUserId, projectId, assign);
+    await this.repository.updateGuestProjectAccess(actorUserId, authUserId, projectId, assign);
   }
 
   recordBrandingChange(
@@ -78,5 +90,20 @@ export class AccessControlService implements ProjectPermissionPort, SiteAuthoriz
     metadata: { mimeType: string } | null
   ): Promise<void> {
     return this.repository.recordBrandingChange(actorUserId, action, metadata);
+  }
+
+  private async requireAdministrator(actorUserId: string): Promise<void> {
+    if (
+      typeof actorUserId !== "string" ||
+      actorUserId.trim().length === 0 ||
+      actorUserId.length > 200 ||
+      [...actorUserId].some((character) => {
+        const code = character.charCodeAt(0);
+        return code < 32 || code === 127;
+      }) ||
+      !(await this.repository.isAdministrator(actorUserId))
+    ) {
+      throw new ApplicationError("ADMIN_REQUIRED", "Se requiere autorización de administrador del sitio.");
+    }
   }
 }

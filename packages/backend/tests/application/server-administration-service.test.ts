@@ -75,6 +75,16 @@ describe("ServerAdministrationService", () => {
     expect(temporaryUploads.cleanup).not.toHaveBeenCalled();
   });
 
+  it("translates server policy validation into an application error", async () => {
+    const { service, repository } = makeService();
+
+    await expect(service.updateSessions("admin-1", { lifetimeMinutes: 0, refreshMinutes: 0 })).rejects.toMatchObject({
+      code: "INVALID_SERVER_SETTINGS",
+      kind: "validation"
+    });
+    expect(repository.updateSessions).not.toHaveBeenCalled();
+  });
+
   it("keeps maintenance status publicly readable", async () => {
     const { service, repository, authorization } = makeService(false);
 

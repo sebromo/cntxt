@@ -1,10 +1,7 @@
 import express, { Router, type Request, type RequestHandler, type Response } from "express";
-import { ApplicationError } from "@cntxt/backend/application/errors";
-import type {
-  TeamEvaluationActor,
-  TeamEvaluationService
-} from "@cntxt/backend/application/team-evaluation/team-evaluation-service";
-import type { EvaluationInput } from "@cntxt/backend/domain/team-evaluation/model";
+import { ApplicationError } from "@cntxt/backend/shared";
+import type { TeamEvaluationActor, TeamEvaluationService } from "@cntxt/backend/team-evaluation";
+import type { EvaluationInput } from "@cntxt/backend/team-evaluation";
 
 type ActorResolver = (request: Request, response: Response) => Promise<TeamEvaluationActor | null>;
 

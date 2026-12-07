@@ -1,8 +1,6 @@
 import express, { Router, type ErrorRequestHandler, type Request, type RequestHandler, type Response } from "express";
-import { ApplicationError } from "@cntxt/backend/application/errors";
-import type { ProjectActor } from "@cntxt/backend/application/ports/project-repository";
-import type { ProjectService } from "@cntxt/backend/application/projects/project-service";
-import { ProjectValidationError } from "@cntxt/backend/domain/projects/project-policy";
+import { ApplicationError } from "@cntxt/backend/shared";
+import type { ProjectActor, ProjectService } from "@cntxt/backend/projects";
 
 type ActorResolver = (request: Request, response: Response) => Promise<ProjectActor | null>;
 
@@ -19,7 +17,8 @@ const sendJson = (response: Response, body: unknown, status = 200): void => {
   response.status(status).json(body);
 };
 
-const statusFor = (code: string): number => {
+const statusFor = (code: string, isValidationError: boolean): number => {
+  if (isValidationError) return 422;
   if (code === "DATABASE_UNAVAILABLE") return 503;
   if (code === "PERMISSION_REQUIRED" || code === "GROUP_FORBIDDEN") return 403;
   if (code === "GROUP_NOT_FOUND" || code === "CURRICULUM_NOT_FOUND") return 404;
@@ -54,10 +53,6 @@ const execute =
         await operation(request, response, actor);
       })
       .catch((error: unknown) => {
-        if (error instanceof ProjectValidationError) {
-          sendJson(response, { error: { code: error.code, message: error.message, details: error.details } }, 422);
-          return;
-        }
         if (error instanceof ApplicationError) {
           sendJson(
             response,
@@ -68,7 +63,7 @@ const execute =
                 ...(error.details === undefined ? {} : { details: error.details })
               }
             },
-            statusFor(error.code)
+            statusFor(error.code, error.kind === "validation")
           );
           return;
         }

@@ -2,7 +2,7 @@ import { config as loadDotEnv } from "dotenv";
 import { resolve } from "node:path";
 import { Pool } from "pg";
 import { createAuth, isAllowedInstitutionalEmail, LOCAL_AUTH_DEFAULTS } from "./auth";
-import { assertPostgres19 } from "@cntxt/backend/db/postgres";
+import { assertPostgres19 } from "@cntxt/backend/database";
 
 const currentDirectory = process.cwd();
 loadDotEnv({

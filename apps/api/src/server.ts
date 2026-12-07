@@ -1,33 +1,36 @@
 import { Pool } from "pg";
 import pino from "pino";
 import { createApp } from "./app";
-import { AccessControlService } from "@cntxt/backend/application/access-control/access-control-service";
-import { PostgresAccessControlRepository } from "@cntxt/backend/infrastructure/postgres/repositories/access-control-repository";
-import { ProjectService } from "@cntxt/backend/application/projects/project-service";
-import { PostgresProjectRepository } from "@cntxt/backend/infrastructure/postgres/repositories/project-repository";
-import { AcademicAdminService } from "@cntxt/backend/application/academic-admin/academic-admin-service";
-import { PostgresAcademicAdminRepository } from "@cntxt/backend/infrastructure/postgres/repositories/academic-admin-repository";
-import { AcademicDataService } from "@cntxt/backend/application/academic-data/academic-data-service";
-import { PostgresAcademicCatalogRepository } from "@cntxt/backend/infrastructure/postgres/repositories/academic-catalog-repository";
-import { PostgresAcademicGroupRepository } from "@cntxt/backend/infrastructure/postgres/repositories/academic-group-repository";
-import { PostgresCurriculumRepository } from "@cntxt/backend/infrastructure/postgres/repositories/curriculum-repository";
-import { PostgresIntegrationCourseRepository } from "@cntxt/backend/infrastructure/postgres/repositories/integration-course-repository";
-import { PostgresDatabaseHealthRepository } from "@cntxt/backend/infrastructure/postgres/repositories/database-health-repository";
-import { AcademicImportService } from "@cntxt/backend/application/academic-imports/academic-import-service";
-import { PostgresAcademicImportRepository } from "@cntxt/backend/infrastructure/postgres/repositories/academic-import-repository";
+import { AccessControlService } from "@cntxt/backend/access-control";
+import { AcademicAdminService } from "@cntxt/backend/academic-administration";
+import { AcademicDataService } from "@cntxt/backend/academic-data";
+import { AcademicImportService } from "@cntxt/backend/academic-imports";
+import { BrandingService } from "@cntxt/backend/branding";
+import { OAuthSettingsService } from "@cntxt/backend/oauth-settings";
+import { ProjectService } from "@cntxt/backend/projects";
+import { ServerAdministrationService } from "@cntxt/backend/server-administration";
+import { TeamEvaluationService } from "@cntxt/backend/team-evaluation";
+import {
+  PostgresAccessControlRepository,
+  PostgresAcademicAdminRepository,
+  PostgresAcademicCatalogRepository,
+  PostgresAcademicGroupRepository,
+  PostgresAcademicImportRepository,
+  PostgresCurriculumRepository,
+  PostgresDatabaseHealthRepository,
+  PostgresIntegrationCourseRepository,
+  PostgresProjectRepository,
+  PostgresServerSettingsRepository,
+  PostgresTeamEvaluationRepository,
+  PostgresActiveImportLease
+} from "@cntxt/backend/composition";
 import { readAcademicCsv } from "./infrastructure/academic-csv-reader";
 import { AuthRuntime } from "./auth-runtime";
 import { loadConfig } from "./config";
-import { OAuthSettingsService } from "@cntxt/backend/application/oauth-settings/oauth-settings-service";
 import { PostgresOAuthSettingsRepository } from "./infrastructure/postgres/oauth-settings-repository";
-import { ServerAdministrationService } from "@cntxt/backend/application/server-administration/server-administration-service";
-import { PostgresServerSettingsRepository } from "@cntxt/backend/infrastructure/postgres/repositories/server-settings-repository";
 import { ApiServerDiagnostics, TemporaryUploadCleaner } from "./infrastructure/server-administration-runtime";
-import { BrandingService } from "@cntxt/backend/application/branding/branding-service";
 import { FilesystemBrandingStorage } from "./infrastructure/filesystem-branding-storage";
-import { assertPostgres19 } from "@cntxt/backend/db/postgres";
-import { TeamEvaluationService } from "@cntxt/backend/application/team-evaluation/team-evaluation-service";
-import { PostgresTeamEvaluationRepository } from "@cntxt/backend/infrastructure/postgres/repositories/team-evaluation-repository";
+import { assertPostgres19 } from "@cntxt/backend/database";
 
 const config = loadConfig();
 const logger = pino({
@@ -90,10 +93,14 @@ const brandingService = new BrandingService(
   accessControlService
 );
 const databaseHealth = new PostgresDatabaseHealthRepository(config.env);
+const academicImportRepository = new PostgresAcademicImportRepository(config.env);
+const activeImportLease = new PostgresActiveImportLease(pool);
 const academicImportService = new AcademicImportService(
-  new PostgresAcademicImportRepository(config.env),
-  accessControlService
+  academicImportRepository,
+  accessControlService,
+  activeImportLease
 );
+await academicImportService.recoverInterrupted();
 const app = createApp({
   env: config.env,
   logger,

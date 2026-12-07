@@ -1,7 +1,7 @@
 import express from "express";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { AcademicDataService } from "@cntxt/backend/application/academic-data/academic-data-service";
-import { ApplicationError } from "@cntxt/backend/application/errors";
+import type { AcademicDataService } from "@cntxt/backend/academic-data";
+import { ApplicationError } from "@cntxt/backend/shared";
 import { createAcademicDataRouter } from "../src/http/routes/academic-data";
 
 const servers: Array<ReturnType<ReturnType<typeof express>["listen"]>> = [];

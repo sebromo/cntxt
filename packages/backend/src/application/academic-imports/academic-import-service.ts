@@ -11,6 +11,7 @@ import {
   refreshAcademicLoadSummary
 } from "../../domain/academic-imports/summary";
 import { ApplicationError } from "../errors";
+import type { ActiveImportLeasePort } from "../ports/active-import-lease";
 import type { SiteAuthorizationPort } from "../ports/site-authorization";
 import type { AcademicImportRepository } from "../ports/academic-import-repository";
 import type {
@@ -25,7 +26,6 @@ import type {
 
 const MAX_IMPORT_ROWS = 250_000;
 const PROGRESS_INTERVAL = 2_500;
-const IMPORT_DELETE_GRACE_PERIOD_MS = 5 * 60_000;
 const validFileHash = /^[0-9a-f]{64}$/;
 
 const validatePage = (limit: number, offset: number): void => {
@@ -40,7 +40,8 @@ const isImportRowKind = (kind: string): kind is AcademicImportRowKind =>
 export class AcademicImportService {
   constructor(
     private readonly repository: AcademicImportRepository,
-    private readonly authorization: SiteAuthorizationPort
+    private readonly authorization: SiteAuthorizationPort,
+    private readonly activeImportLease: ActiveImportLeasePort
   ) {}
 
   authorize(actorUserId: string): Promise<void> {
@@ -59,52 +60,57 @@ export class AcademicImportService {
       throw new ApplicationError("INVALID_FILE_HASH", "No se pudo verificar el archivo recibido.");
     }
 
-    const importId = await this.repository.create(fileSha256, actorUserId);
-    callbacks?.onCreated?.(importId);
-
-    let processedRows = 0;
-    let plan: AcademicLoadPlan | undefined;
-    try {
-      const normalizationStarted = performance.now();
-      await this.reportProgress(importId, "staging", 0, callbacks);
-      const reportProgress = async (phase: AcademicLoadProgressPhase, rows: number): Promise<void> =>
-        this.reportProgress(importId, phase, rows, callbacks);
-      async function* boundedRecords(): AsyncGenerator<InstitutionalCsvRecord> {
-        for await (const record of records) {
-          processedRows += 1;
-          if (processedRows > MAX_IMPORT_ROWS) {
-            throw new ApplicationError("IMPORT_ROW_LIMIT", `El CSV supera el límite de ${MAX_IMPORT_ROWS} filas.`);
+    return this.activeImportLease.withActiveImportLease(async () => {
+      const importId = await this.repository.create(fileSha256, actorUserId);
+      let processedRows = 0;
+      let plan: AcademicLoadPlan | undefined;
+      try {
+        callbacks?.onCreated?.(importId);
+        const normalizationStarted = performance.now();
+        await this.reportProgress(importId, "staging", 0, callbacks);
+        const reportProgress = async (phase: AcademicLoadProgressPhase, rows: number): Promise<void> =>
+          this.reportProgress(importId, phase, rows, callbacks);
+        async function* boundedRecords(): AsyncGenerator<InstitutionalCsvRecord> {
+          for await (const record of records) {
+            processedRows += 1;
+            if (processedRows > MAX_IMPORT_ROWS) {
+              throw new ApplicationError("IMPORT_ROW_LIMIT", `El CSV supera el límite de ${MAX_IMPORT_ROWS} filas.`);
+            }
+            if (processedRows % PROGRESS_INTERVAL === 0) {
+              await reportProgress("normalizing", processedRows);
+            }
+            yield record;
           }
-          if (processedRows % PROGRESS_INTERVAL === 0) {
-            await reportProgress("normalizing", processedRows);
-          }
-          yield record;
         }
+
+        plan = await buildAcademicLoadPlan(boundedRecords());
+        observePhase?.("normalization", performance.now() - normalizationStarted);
+
+        await this.reportProgress(importId, "persisting", processedRows, callbacks);
+        await this.repository.stagePlan(importId, plan);
+
+        const conflicts = await this.repository.discoverConflicts(importId);
+        const adjustedPlan = rejectReferencedAcademicGroups(plan, conflicts);
+
+        await this.reportProgress(importId, "preview", processedRows, callbacks);
+        const previewStarted = performance.now();
+        const result = await this.repository.completePreparation(importId, adjustedPlan, conflicts, (comparison) =>
+          buildAcademicLoadSummary(adjustedPlan, comparison)
+        );
+        observePhase?.("preview", performance.now() - previewStarted);
+        await this.reportProgress(importId, "complete", processedRows, callbacks);
+        return result;
+      } catch (error) {
+        const reason = error instanceof ApplicationError ? error.message : "Error interno al procesar la carga.";
+        const failed = await this.repository.markFailed(importId, reason, plan?.sourceRows ?? processedRows);
+        callbacks?.onProgress?.("failed", plan?.sourceRows ?? processedRows);
+        return failed;
       }
+    });
+  }
 
-      plan = await buildAcademicLoadPlan(boundedRecords());
-      observePhase?.("normalization", performance.now() - normalizationStarted);
-
-      await this.reportProgress(importId, "persisting", processedRows, callbacks);
-      await this.repository.stagePlan(importId, plan);
-
-      const conflicts = await this.repository.discoverConflicts(importId);
-      const adjustedPlan = rejectReferencedAcademicGroups(plan, conflicts);
-
-      await this.reportProgress(importId, "preview", processedRows, callbacks);
-      const previewStarted = performance.now();
-      const result = await this.repository.completePreparation(importId, adjustedPlan, conflicts, (comparison) =>
-        buildAcademicLoadSummary(adjustedPlan, comparison)
-      );
-      observePhase?.("preview", performance.now() - previewStarted);
-      await this.reportProgress(importId, "complete", processedRows, callbacks);
-      return result;
-    } catch (error) {
-      const reason = error instanceof ApplicationError ? error.message : "Error interno al procesar la carga.";
-      const failed = await this.repository.markFailed(importId, reason, plan?.sourceRows ?? processedRows);
-      callbacks?.onProgress?.("failed", plan?.sourceRows ?? processedRows);
-      return failed;
-    }
+  recoverInterrupted(): Promise<number> {
+    return this.activeImportLease.withExclusiveImportLease(() => this.repository.recoverInterrupted());
   }
 
   async get(actorUserId: string, importId: string): Promise<AcademicLoadView> {
@@ -136,10 +142,7 @@ export class AcademicImportService {
   async delete(actorUserId: string, importId: string): Promise<void> {
     await this.requirePermission(actorUserId);
     const current = await this.repository.get(importId);
-    if (
-      current.status === "parsing" &&
-      Date.now() - new Date(current.uploadedAt).getTime() < IMPORT_DELETE_GRACE_PERIOD_MS
-    ) {
+    if (current.status === "parsing") {
       throw new ApplicationError(
         "IMPORT_IN_PROGRESS",
         "No se puede eliminar una carga que todavía se está procesando."

@@ -1,7 +1,10 @@
 import express, { Router, type ErrorRequestHandler, type Request, type RequestHandler, type Response } from "express";
-import { ApplicationError } from "@cntxt/backend/application/errors";
-import type { AcademicAdminService } from "@cntxt/backend/application/academic-admin/academic-admin-service";
-import { AcademicAdminValidationError, isAcademicEntity } from "@cntxt/backend/domain/academic-admin/policy";
+import { ApplicationError } from "@cntxt/backend/shared";
+import type { AcademicAdminService } from "@cntxt/backend/academic-administration";
+
+type AcademicEntity = "teacher" | "student" | "course" | "group" | "enrollment";
+const academicEntities = new Set<string>(["teacher", "student", "course", "group", "enrollment"]);
+const isAcademicEntity = (value: string): value is AcademicEntity => academicEntities.has(value);
 
 type ActorResolver = (request: Request, response: Response) => Promise<{ id: string } | null>;
 
@@ -53,11 +56,11 @@ const execute =
         await operation(request, response, actor);
       })
       .catch((error: unknown) => {
-        if (error instanceof ApplicationError || error instanceof AcademicAdminValidationError) {
+        if (error instanceof ApplicationError) {
           sendJson(
             response,
             { error: { code: error.code, message: error.message } },
-            statusFor(error.code, error instanceof AcademicAdminValidationError)
+            statusFor(error.code, error.kind === "validation")
           );
           return;
         }

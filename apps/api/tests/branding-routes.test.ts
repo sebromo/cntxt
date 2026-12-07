@@ -1,7 +1,7 @@
 import express from "express";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { ApplicationError } from "@cntxt/backend/application/errors";
-import type { BrandingService } from "@cntxt/backend/application/branding/branding-service";
+import { ApplicationError } from "@cntxt/backend/shared";
+import type { BrandingService } from "@cntxt/backend/branding";
 import { createBrandingRouter } from "../src/http/routes/branding";
 
 const servers: Array<ReturnType<ReturnType<typeof express>["listen"]>> = [];
@@ -77,5 +77,23 @@ describe("Branding Express routes", () => {
 
     expect(response.status).toBe(403);
     expect(updateLogo).not.toHaveBeenCalled();
+  });
+
+  it("maps application validation errors without importing domain policy errors", async () => {
+    const updateLogo = vi.fn(async () => {
+      throw new ApplicationError("INVALID_LOGO", "El logo no es válido.", undefined, "validation");
+    });
+    const baseUrl = await startServer({ assertAdministrator: vi.fn(async () => undefined), updateLogo });
+    const form = new FormData();
+    form.append("file", new Blob([new Uint8Array([1, 2, 3])]), "logo.png");
+
+    const response = await fetch(`${baseUrl}/api/admin/branding/logo`, {
+      method: "PUT",
+      headers: { origin: "https://cntxt.example" },
+      body: form
+    });
+
+    expect(response.status).toBe(422);
+    await expect(response.json()).resolves.toMatchObject({ error: { code: "INVALID_LOGO" } });
   });
 });

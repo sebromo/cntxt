@@ -3,14 +3,14 @@ import { normalizeEmailDomains } from "@cntxt/shared";
 import type { AuthConfig } from "../../auth";
 import { AuthRuntime } from "../../auth-runtime";
 import { decryptOAuthSecret, encryptOAuthSecret } from "../../oauth-settings";
+import { ApplicationError } from "@cntxt/backend/shared";
 import {
-  OAuthSettingsPolicyError,
   normalizeOAuthSettings,
+  type OAuthSettingsRepository,
   type NormalizedOAuthSettings,
   type OAuthSettingsUpdate,
   type OAuthSettingsView
-} from "@cntxt/backend/domain/server-administration/oauth-settings-policy";
-import type { OAuthSettingsRepository } from "@cntxt/backend/application/ports/oauth-settings-repository";
+} from "@cntxt/backend/oauth-settings";
 
 interface OAuthSettingsRow {
   auth_base_url: string;
@@ -52,10 +52,11 @@ const configFor = (
 ): AuthConfig => {
   const googleEnabled = Boolean(settings.googleClientId && googleClientSecret);
   if (Boolean(settings.googleClientId) !== Boolean(googleClientSecret)) {
-    throw new OAuthSettingsPolicyError("El Client ID y el secreto de Google deben configurarse juntos.");
+    throw invalidOAuthSettings("El Client ID y el secreto de Google deben configurarse juntos.");
   }
-  if (!settings.passwordEnabled && !googleEnabled)
-    throw new OAuthSettingsPolicyError("Debe habilitarse al menos un método de acceso.");
+  if (!settings.passwordEnabled && !googleEnabled) {
+    throw invalidOAuthSettings("Debe habilitarse al menos un método de acceso.");
+  }
   return {
     mode: settings.passwordEnabled ? (googleEnabled ? "both" : "password") : "google",
     baseURL: settings.authBaseURL,
@@ -66,6 +67,9 @@ const configFor = (
     allowPasswordSignUp: false
   };
 };
+
+const invalidOAuthSettings = (message: string): ApplicationError =>
+  new ApplicationError("INVALID_AUTH_SETTINGS", message, undefined, "validation");
 
 export class PostgresOAuthSettingsRepository implements OAuthSettingsRepository {
   private updateQueue: Promise<void> = Promise.resolve();
@@ -173,15 +177,14 @@ export class PostgresOAuthSettingsRepository implements OAuthSettingsRepository 
 
       if (!clearGoogleClient) {
         if (suppliedSecret) {
-          if (!googleClientId)
-            throw new OAuthSettingsPolicyError("Indica un Client ID para guardar el secreto de Google.");
+          if (!googleClientId) throw invalidOAuthSettings("Indica un Client ID para guardar el secreto de Google.");
           googleClientSecret = suppliedSecret;
           encryptedSecret = encryptOAuthSecret(suppliedSecret, this.stableConfig.secret);
         } else if (googleClientId && googleClientId === existing.google_client_id && previousSecret) {
           googleClientSecret = previousSecret;
           encryptedSecret = encryptOAuthSecret(previousSecret, this.stableConfig.secret);
         } else if (googleClientId || existing.google_client_id) {
-          throw new OAuthSettingsPolicyError("Ingresa el secreto de Google para configurar o cambiar el Client ID.");
+          throw invalidOAuthSettings("Ingresa el secreto de Google para configurar o cambiar el Client ID.");
         }
       } else {
         googleClientId = "";

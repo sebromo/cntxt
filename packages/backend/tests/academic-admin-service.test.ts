@@ -120,8 +120,20 @@ describe("academic administration application service", () => {
         { teacher_id: "T-X" },
         false
       )
-    ).rejects.toMatchObject({ code: "TEACHER_NOT_FOUND" });
+    ).rejects.toMatchObject({ code: "TEACHER_NOT_FOUND", kind: "validation" });
     expect(missingTeacher.transaction.setOverride).not.toHaveBeenCalled();
+  });
+
+  it("translates academic policy validation errors at the application boundary", async () => {
+    const { service, repository } = makeService();
+
+    await expect(
+      service.writeRecord("actor-1", "teacher", { teacher_id: "" }, { first_name: "New" }, false)
+    ).rejects.toMatchObject({
+      code: "INVALID_ENTITY_KEY",
+      kind: "validation"
+    });
+    expect(repository.transaction).not.toHaveBeenCalled();
   });
 
   it("creates and audits a teacher identity link, while allowing an identical existing link", async () => {

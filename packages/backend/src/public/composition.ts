@@ -1,0 +1,12 @@
+export { PostgresAcademicAdminRepository } from "../infrastructure/postgres/repositories/academic-admin-repository";
+export { PostgresAcademicCatalogRepository } from "../infrastructure/postgres/repositories/academic-catalog-repository";
+export { PostgresAcademicGroupRepository } from "../infrastructure/postgres/repositories/academic-group-repository";
+export { PostgresAcademicImportRepository } from "../infrastructure/postgres/repositories/academic-import-repository";
+export { PostgresAccessControlRepository } from "../infrastructure/postgres/repositories/access-control-repository";
+export { PostgresCurriculumRepository } from "../infrastructure/postgres/repositories/curriculum-repository";
+export { PostgresDatabaseHealthRepository } from "../infrastructure/postgres/repositories/database-health-repository";
+export { PostgresIntegrationCourseRepository } from "../infrastructure/postgres/repositories/integration-course-repository";
+export { PostgresProjectRepository } from "../infrastructure/postgres/repositories/project-repository";
+export { PostgresServerSettingsRepository } from "../infrastructure/postgres/repositories/server-settings-repository";
+export { PostgresTeamEvaluationRepository } from "../infrastructure/postgres/repositories/team-evaluation-repository";
+export { PostgresActiveImportLease } from "../infrastructure/postgres/active-import-lease";

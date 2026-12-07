@@ -2,7 +2,7 @@ import "dotenv/config";
 import { getMigrations } from "better-auth/db/migration";
 import { Pool } from "pg";
 import { createAuth } from "./auth";
-import { assertPostgres19 } from "@cntxt/backend/db/postgres";
+import { assertPostgres19 } from "@cntxt/backend/database";
 
 const connectionString = process.env.DATABASE_URL;
 if (!connectionString) throw new Error("DATABASE_URL is required to migrate Better Auth.");

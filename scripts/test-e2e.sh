@@ -3,6 +3,8 @@ set -euo pipefail
 
 root_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$root_dir"
+source "$root_dir/scripts/e2e-quiescence.sh"
+CNTXT_E2E_ROOT="$root_dir"
 
 node_major="$(node -p 'process.versions.node.split(".")[0]')"
 if (( node_major < 26 )); then
@@ -62,28 +64,44 @@ auth_secret="$(random_hex)"
 admin_password="$(random_hex)"
 api_log="$(mktemp)"
 web_log="$(mktemp)"
+shutdown_lock_log="$(mktemp)"
 playwright_results="$(mktemp -d "${TMPDIR:-/tmp}/cntxt-playwright-results.XXXXXX")"
 image_built=false
 api_pid=""
 web_pid=""
+e2e_database_url=""
 
 cleanup() {
   local exit_status=$?
   trap - EXIT INT TERM HUP
 
-  for process_id in "$web_pid" "$api_pid"; do
-    if [[ -n "$process_id" ]] && kill -0 "$process_id" 2>/dev/null; then
-      if ! kill "$process_id"; then
-        printf 'Could not stop local test process %s.\n' "$process_id" >&2
-        exit_status=1
-      fi
+  if [[ -n "$web_pid" ]] && kill -0 "$web_pid" 2>/dev/null; then
+    if ! kill "$web_pid"; then
+      printf 'Could not stop the local test web ingress.\n' >&2
+      exit_status=1
     fi
-  done
-  for process_id in "$web_pid" "$api_pid"; do
-    if [[ -n "$process_id" ]]; then
-      wait "$process_id" 2>/dev/null || true
+    wait "$web_pid" 2>/dev/null || true
+    web_pid=""
+  fi
+
+  if [[ -n "$api_pid" ]] && kill -0 "$api_pid" 2>/dev/null && [[ -n "$e2e_database_url" ]]; then
+    if ! cntxt_e2e_quiesce_api "$e2e_database_url" "$api_pid" "$shutdown_lock_log" "$web_log"; then
+      web_pid="${CNTXT_E2E_WEB_PID:-}"
+      printf 'Local test services and isolated container %s were preserved (API PID %s).\n' \
+        "$container_name" "$api_pid" >&2
+      exit 1
     fi
-  done
+    api_pid=""
+  fi
+
+  if [[ -n "$api_pid" ]] && kill -0 "$api_pid" 2>/dev/null; then
+    if ! kill "$api_pid"; then
+      printf 'Could not stop the local test API.\n' >&2
+      exit_status=1
+    fi
+    wait "$api_pid" 2>/dev/null || true
+    api_pid=""
+  fi
 
   if container_id="$(docker container ls -aq --filter "name=^/${container_name}$")"; then
     if [[ -n "$container_id" ]] && ! docker container rm --force --volumes "$container_id" >/dev/null; then
@@ -99,7 +117,7 @@ cleanup() {
     printf 'Could not remove the temporary PostgreSQL test image tag.\n' >&2
     exit_status=1
   fi
-  rm -f -- "$api_log" "$web_log"
+  rm -f -- "$api_log" "$web_log" "$shutdown_lock_log"
   rm -rf -- "$playwright_results"
   exit "$exit_status"
 }

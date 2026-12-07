@@ -1,8 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import type { BrandingImage, BrandingStoragePort } from "@cntxt/backend/application/ports/branding-storage";
-import type { BrandingMimeType } from "@cntxt/backend/domain/server-administration/branding-policy";
+import type { BrandingImage, BrandingMimeType, BrandingStoragePort } from "@cntxt/backend/branding";
 
 interface BrandingMetadata {
   fileName: string;

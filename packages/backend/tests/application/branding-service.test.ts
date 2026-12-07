@@ -36,7 +36,10 @@ describe("BrandingService", () => {
   it("validates image bytes and attributes successful changes", async () => {
     const { service, storage, audit } = makeService();
 
-    await expect(service.updateLogo("admin-1", new Uint8Array([1, 2, 3]))).rejects.toThrow("PNG, JPEG o WebP");
+    await expect(service.updateLogo("admin-1", new Uint8Array([1, 2, 3]))).rejects.toMatchObject({
+      code: "INVALID_LOGO",
+      kind: "validation"
+    });
     expect(storage.replaceLogo).not.toHaveBeenCalled();
 
     await expect(service.updateLogo("admin-1", png)).resolves.toEqual({ logoUrl: "/api/site/branding/logo" });

@@ -1,6 +1,6 @@
 import express, { Router, type Request, type RequestHandler, type Response } from "express";
-import { ApplicationError } from "@cntxt/backend/application/errors";
-import type { AccessControlService } from "@cntxt/backend/application/access-control/access-control-service";
+import { ApplicationError } from "@cntxt/backend/shared";
+import type { AccessControlService } from "@cntxt/backend/access-control";
 
 export interface AccessControlActor {
   id: string;
@@ -24,6 +24,7 @@ const sendJson = (response: Response, body: unknown, status = 200): void => {
 };
 
 const statusFor = (code: string): number => {
+  if (code === "ADMIN_REQUIRED") return 403;
   if (code === "DATABASE_UNAVAILABLE") return 503;
   if (["STUDENT_NOT_FOUND", "STUDENT_LINK_NOT_FOUND", "PROJECT_NOT_FOUND"].includes(code)) return 404;
   if (
@@ -63,7 +64,6 @@ export const createAccessControlRouter = (
   service: Pick<
     AccessControlService,
     | "siteAccessForUser"
-    | "isAdministrator"
     | "roleSettings"
     | "updateRolePermissions"
     | "siteAccessOptions"
@@ -84,30 +84,15 @@ export const createAccessControlRouter = (
     })
   );
 
-  const administratorOnly = (
-    operation: (request: Request, response: Response, actor: AccessControlActor) => Promise<void>
-  ): RequestHandler =>
-    execute(resolveActor, async (request, response, actor) => {
-      if (!(await service.isAdministrator(actor.id))) {
-        sendJson(
-          response,
-          { error: { code: "ADMIN_REQUIRED", message: "Se requiere autorización de administrador del sitio." } },
-          403
-        );
-        return;
-      }
-      await operation(request, response, actor);
-    });
-
   router.get(
     "/api/admin/roles",
-    administratorOnly(async (_request, response) => {
-      sendJson(response, { roles: await service.roleSettings() });
+    execute(resolveActor, async (_request, response, actor) => {
+      sendJson(response, { roles: await service.roleSettings(actor.id) });
     })
   );
   router.put(
     "/api/admin/roles/:role",
-    administratorOnly(async (request, response, actor) => {
+    execute(resolveActor, async (request, response, actor) => {
       const role = singleParam(request, "role");
       const permissions = isRecord(request.body) ? request.body.permissions : null;
       if (!role || !Array.isArray(permissions) || permissions.some((permission) => typeof permission !== "string")) {
@@ -124,13 +109,13 @@ export const createAccessControlRouter = (
   );
   router.get(
     "/api/admin/access-options",
-    administratorOnly(async (_request, response) => {
-      sendJson(response, await service.siteAccessOptions());
+    execute(resolveActor, async (_request, response, actor) => {
+      sendJson(response, await service.siteAccessOptions(actor.id));
     })
   );
   router.put(
     "/api/admin/users/:authUserId/roles/:role",
-    administratorOnly(async (request, response, actor) => {
+    execute(resolveActor, async (request, response, actor) => {
       const authUserId = singleParam(request, "authUserId");
       const role = singleParam(request, "role");
       if (!authUserId || !role) {
@@ -143,7 +128,7 @@ export const createAccessControlRouter = (
   );
   router.delete(
     "/api/admin/users/:authUserId/roles/:role",
-    administratorOnly(async (request, response, actor) => {
+    execute(resolveActor, async (request, response, actor) => {
       const authUserId = singleParam(request, "authUserId");
       const role = singleParam(request, "role");
       if (!authUserId || !role) {
@@ -156,7 +141,7 @@ export const createAccessControlRouter = (
   );
   router.post(
     "/api/admin/student-links",
-    administratorOnly(async (request, response, actor) => {
+    execute(resolveActor, async (request, response, actor) => {
       if (
         !isRecord(request.body) ||
         typeof request.body.studentId !== "string" ||
@@ -175,7 +160,7 @@ export const createAccessControlRouter = (
   );
   router.delete(
     "/api/admin/student-links/:studentId",
-    administratorOnly(async (request, response, actor) => {
+    execute(resolveActor, async (request, response, actor) => {
       const studentId = singleParam(request, "studentId");
       if (!studentId) {
         sendJson(
@@ -191,7 +176,7 @@ export const createAccessControlRouter = (
   );
   router.put(
     "/api/admin/guest-access",
-    administratorOnly(async (request, response, actor) => {
+    execute(resolveActor, async (request, response, actor) => {
       if (
         !isRecord(request.body) ||
         typeof request.body.authUserId !== "string" ||

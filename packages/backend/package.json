@@ -7,9 +7,53 @@
       "types": "./src/index.ts",
       "import": "./src/index.ts"
     },
-    "./*": {
-      "types": "./src/*.ts",
-      "import": "./src/*.ts"
+    "./access-control": {
+      "types": "./src/public/access-control.ts",
+      "import": "./src/public/access-control.ts"
+    },
+    "./academic-administration": {
+      "types": "./src/public/academic-administration.ts",
+      "import": "./src/public/academic-administration.ts"
+    },
+    "./academic-data": {
+      "types": "./src/public/academic-data.ts",
+      "import": "./src/public/academic-data.ts"
+    },
+    "./academic-imports": {
+      "types": "./src/public/academic-imports.ts",
+      "import": "./src/public/academic-imports.ts"
+    },
+    "./branding": {
+      "types": "./src/public/branding.ts",
+      "import": "./src/public/branding.ts"
+    },
+    "./composition": {
+      "types": "./src/public/composition.ts",
+      "import": "./src/public/composition.ts"
+    },
+    "./database": {
+      "types": "./src/public/database.ts",
+      "import": "./src/public/database.ts"
+    },
+    "./oauth-settings": {
+      "types": "./src/public/oauth-settings.ts",
+      "import": "./src/public/oauth-settings.ts"
+    },
+    "./projects": {
+      "types": "./src/public/projects.ts",
+      "import": "./src/public/projects.ts"
+    },
+    "./server-administration": {
+      "types": "./src/public/server-administration.ts",
+      "import": "./src/public/server-administration.ts"
+    },
+    "./shared": {
+      "types": "./src/public/shared.ts",
+      "import": "./src/public/shared.ts"
+    },
+    "./team-evaluation": {
+      "types": "./src/public/team-evaluation.ts",
+      "import": "./src/public/team-evaluation.ts"
     }
   },
   "scripts": {

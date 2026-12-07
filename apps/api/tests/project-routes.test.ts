@@ -2,12 +2,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import express from "express";
 import type { Server } from "node:http";
 import type { ProyectoBorrador, ProyectoPayload } from "@cntxt/shared";
-import { ProjectService } from "@cntxt/backend/application/projects/project-service";
-import type {
-  ProjectActor,
-  ProjectPermissionPort,
-  ProjectRepository
-} from "@cntxt/backend/application/ports/project-repository";
+import { ProjectService } from "@cntxt/backend/projects";
+import type { ProjectActor, ProjectPermissionPort, ProjectRepository } from "@cntxt/backend/projects";
 import { createProjectRouter } from "../src/http/routes/projects";
 
 const actor: ProjectActor = { id: "teacher-1", email: "teacher@example.test" };
@@ -37,7 +33,7 @@ const payload: ProyectoPayload = {
 
 const servers: Server[] = [];
 
-const startServer = async (hasPermission = true, authenticated = true) => {
+const startServer = async (hasPermission = true, authenticated = true, unexpectedFailure = false) => {
   const repository: ProjectRepository = {
     projectForGroup: vi.fn(async () => null),
     projectDraftForGroup: vi.fn(async () => null),
@@ -48,11 +44,18 @@ const startServer = async (hasPermission = true, authenticated = true) => {
       fechaActualizacion: "2026-01-01T00:00:00.000Z",
       payload: normalizedPayload
     })),
-    saveProject: vi.fn(async () => ({ id: "project-1", updated: false, version: 1 }))
+    saveProject: vi.fn(async () => {
+      if (unexpectedFailure) throw new Error("Unexpected persistence failure.");
+      return { id: "project-1", updated: false, version: 1 };
+    })
   };
   const permissions: ProjectPermissionPort = { hasPermission: vi.fn(async () => hasPermission) };
   const app = express();
   app.use(createProjectRouter(new ProjectService(repository, permissions), async () => (authenticated ? actor : null)));
+  app.use((error: unknown, _request: express.Request, response: express.Response, next: express.NextFunction) => {
+    void next;
+    response.status(500).json({ forwarded: error instanceof Error ? error.message : "unknown" });
+  });
   const server = app.listen(0);
   servers.push(server);
   await new Promise<void>((resolve) => server.once("listening", resolve));
@@ -117,6 +120,20 @@ describe("project HTTP routes", () => {
     });
   });
 
+  it("preserves project validation status, code, and details from the application service", async () => {
+    const { baseUrl } = await startServer();
+    const response = await fetch(`${baseUrl}/api/grupos/group-1/proyecto`, {
+      method: "PUT",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({})
+    });
+
+    expect(response.status).toBe(422);
+    await expect(response.json()).resolves.toMatchObject({
+      error: { code: "VALIDATION_ERROR", details: [] }
+    });
+  });
+
   it("returns a client error for malformed JSON instead of treating it as an internal failure", async () => {
     const { baseUrl } = await startServer();
     const response = await fetch(`${baseUrl}/api/grupos/group-1/proyecto`, {
@@ -129,5 +146,17 @@ describe("project HTTP routes", () => {
     await expect(response.json()).resolves.toMatchObject({
       error: { code: "INVALID_JSON" }
     });
+  });
+
+  it("forwards unexpected application/infrastructure errors to Express error middleware", async () => {
+    const { baseUrl } = await startServer(true, true, true);
+    const response = await fetch(`${baseUrl}/api/grupos/group-1/proyecto`, {
+      method: "PUT",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(payload)
+    });
+
+    expect(response.status).toBe(500);
+    await expect(response.json()).resolves.toEqual({ forwarded: "Unexpected persistence failure." });
   });
 });

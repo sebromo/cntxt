@@ -354,18 +354,17 @@ export class PostgresAcademicAdminRepository implements AcademicAdminRepository 
 
   async identityOptions(): Promise<AcademicIdentityOptions> {
     return withClient(this.env, async (client) => {
-      const [teachers, identities] = await Promise.all([
-        client.query(
-          `SELECT t.teacher_id AS id, t.teacher_first_name AS first_name, t.teacher_last_name AS last_name,
+      const teachers = await client.query(
+        `SELECT t.teacher_id AS id, t.teacher_first_name AS first_name, t.teacher_last_name AS last_name,
             t.teacher_email_institutional AS institutional_email, link.auth_user_id
            FROM cntxt.teachers t
            LEFT JOIN cntxt.teacher_auth_links link ON link.teacher_id = t.teacher_id
            WHERE t.active
            ORDER BY t.teacher_last_name, t.teacher_first_name, t.teacher_id
            LIMIT 1000`
-        ),
-        client.query(
-          `SELECT DISTINCT u.id, u.email, u.name
+      );
+      const identities = await client.query(
+        `SELECT DISTINCT u.id, u.email, u.name
            FROM cntxt."user" u
            JOIN cntxt.account a ON a."userId" = u.id
            LEFT JOIN cntxt.teacher_auth_links link ON link.auth_user_id = u.id
@@ -373,8 +372,7 @@ export class PostgresAcademicAdminRepository implements AcademicAdminRepository 
              AND link.auth_user_id IS NULL
            ORDER BY u.email
            LIMIT 1000`
-        )
-      ]);
+      );
       return { teachers: teachers.rows, identities: identities.rows };
     });
   }

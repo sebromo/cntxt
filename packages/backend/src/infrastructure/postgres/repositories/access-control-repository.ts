@@ -39,9 +39,8 @@ export class PostgresAccessControlRepository implements AccessControlRepository 
       const admin = await client.query("SELECT 1 FROM cntxt.admin_users WHERE auth_user_id = $1", [authUserId]);
       if (admin.rowCount) return resolveSiteAccess(true, [], []);
 
-      const [roles, permissions] = await Promise.all([
-        client.query<{ role_code: SiteRole }>(
-          `
+      const roles = await client.query<{ role_code: SiteRole }>(
+        `
           SELECT role_code FROM cntxt.site_user_roles WHERE auth_user_id = $1
           UNION
           SELECT 'teacher'::text WHERE EXISTS (
@@ -52,10 +51,10 @@ export class PostgresAccessControlRepository implements AccessControlRepository 
             SELECT 1 FROM cntxt.student_auth_links WHERE auth_user_id = $1
           )
         `,
-          [authUserId]
-        ),
-        client.query<{ permission_code: SitePermission }>(
-          `
+        [authUserId]
+      );
+      const permissions = await client.query<{ permission_code: SitePermission }>(
+        `
           SELECT DISTINCT permission.permission_code
           FROM cntxt.site_role_permissions permission
           WHERE permission.role_code IN (
@@ -70,9 +69,8 @@ export class PostgresAccessControlRepository implements AccessControlRepository 
             )
           )
         `,
-          [authUserId]
-        )
-      ]);
+        [authUserId]
+      );
       return resolveSiteAccess(
         false,
         roles.rows.map((row) => row.role_code),
@@ -100,9 +98,8 @@ export class PostgresAccessControlRepository implements AccessControlRepository 
 
   async siteAccessOptions(): Promise<SiteAccessOptions> {
     return withClient(this.env, async (client) => {
-      const [users, students, projects] = await Promise.all([
-        client.query<{ id: string; email: string; name: string; roles: SiteRole[] }>(
-          `
+      const users = await client.query<{ id: string; email: string; name: string; roles: SiteRole[] }>(
+        `
           WITH assigned_roles AS (
             SELECT auth_user_id, role_code::text AS role_code FROM cntxt.site_user_roles
             UNION ALL SELECT auth_user_id, 'administrator' FROM cntxt.admin_users
@@ -120,14 +117,14 @@ export class PostgresAccessControlRepository implements AccessControlRepository 
           ORDER BY u.email
           LIMIT 1000
         `
-        ),
-        client.query<{
-          id: string;
-          first_name: string;
-          last_name: string;
-          institutional_email: string;
-          auth_user_id: string | null;
-        }>(`
+      );
+      const students = await client.query<{
+        id: string;
+        first_name: string;
+        last_name: string;
+        institutional_email: string;
+        auth_user_id: string | null;
+      }>(`
           SELECT student.student_id AS id, student.student_first_name AS first_name,
             student.student_last_name AS last_name, student.student_email_institutional AS institutional_email,
             link.auth_user_id
@@ -135,14 +132,14 @@ export class PostgresAccessControlRepository implements AccessControlRepository 
           LEFT JOIN cntxt.student_auth_links link ON link.student_id = student.student_id
           ORDER BY student.student_last_name, student.student_first_name, student.student_id
           LIMIT 2000
-        `),
-        client.query<{
-          id: string;
-          title: string;
-          course: string;
-          group: string;
-          guest_user_ids: string[];
-        }>(`
+        `);
+      const projects = await client.query<{
+        id: string;
+        title: string;
+        course: string;
+        group: string;
+        guest_user_ids: string[];
+      }>(`
           SELECT project.project_id AS id, project.project_title AS title,
             coalesce(course.course_name, project.course_code) AS course,
             academic_group.group_number AS "group",
@@ -158,8 +155,7 @@ export class PostgresAccessControlRepository implements AccessControlRepository 
             project.course_code, academic_group.group_number
           ORDER BY project.updated_at DESC, project.project_id
           LIMIT 1000
-        `)
-      ]);
+        `);
       return {
         users: users.rows,
         students: students.rows.map((row) => ({

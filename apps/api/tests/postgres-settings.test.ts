@@ -4,10 +4,10 @@ import { AuthRuntime } from "../src/auth-runtime";
 import type { AuthConfig } from "../src/auth";
 import { PostgresOAuthSettingsRepository } from "../src/infrastructure/postgres/oauth-settings-repository";
 import { decryptOAuthSecret } from "../src/oauth-settings";
-import { PostgresServerSettingsRepository } from "@cntxt/backend/infrastructure/postgres/repositories/server-settings-repository";
-import { assertPostgres19 } from "@cntxt/backend/db/postgres";
+import { PostgresServerSettingsRepository } from "@cntxt/backend/composition";
+import { assertPostgres19 } from "@cntxt/backend/database";
 import { assertDedicatedDatabaseUrl } from "../src/database-safety";
-import type { OAuthSettingsUpdate } from "@cntxt/backend/domain/server-administration/oauth-settings-policy";
+import type { OAuthSettingsUpdate } from "@cntxt/backend/oauth-settings";
 
 vi.mock("../src/auth", () => ({
   createAuth: vi.fn(() => ({}))

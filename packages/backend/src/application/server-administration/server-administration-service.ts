@@ -7,6 +7,7 @@ import type {
 } from "../ports/server-administration";
 import type { SiteAuthorizationPort } from "../ports/site-authorization";
 import {
+  ServerSettingsPolicyError,
   validateGeneralSettings,
   validateMaintenanceSettings,
   validateSessionSettings
@@ -78,6 +79,13 @@ export class ServerAdministrationService {
     if (!(await this.authorization.isAdministrator(actorUserId))) {
       throw new ApplicationError("ADMIN_REQUIRED", "Se requiere autorización de administrador del sitio.");
     }
-    return operation();
+    try {
+      return await operation();
+    } catch (error) {
+      if (error instanceof ServerSettingsPolicyError) {
+        throw new ApplicationError("INVALID_SERVER_SETTINGS", error.message, undefined, "validation");
+      }
+      throw error;
+    }
   }
 }

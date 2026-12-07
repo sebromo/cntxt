@@ -11,6 +11,7 @@ import type {
 } from "../academic-imports/model";
 
 export interface AcademicImportRepository {
+  recoverInterrupted(): Promise<number>;
   create(fileSha256: string, uploadedBy: string): Promise<string>;
   updateProgress(importId: string, phase: AcademicLoadProgressPhase, processedRows: number): Promise<void>;
   stagePlan(importId: string, plan: AcademicLoadPlan): Promise<void>;

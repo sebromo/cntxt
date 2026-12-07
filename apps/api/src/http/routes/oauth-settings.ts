@@ -1,7 +1,6 @@
 import express, { Router, type Request, type RequestHandler, type Response } from "express";
-import { ApplicationError } from "@cntxt/backend/application/errors";
-import type { OAuthSettingsService } from "@cntxt/backend/application/oauth-settings/oauth-settings-service";
-import { OAuthSettingsPolicyError } from "@cntxt/backend/domain/server-administration/oauth-settings-policy";
+import { ApplicationError } from "@cntxt/backend/shared";
+import type { OAuthSettingsService } from "@cntxt/backend/oauth-settings";
 
 interface OAuthSettingsActor {
   id: string;
@@ -36,12 +35,8 @@ const execute =
           sendJson(
             response,
             { error: { code: error.code, message: error.message } },
-            error.code === "ADMIN_REQUIRED" ? 403 : 500
+            error.code === "ADMIN_REQUIRED" ? 403 : error.kind === "validation" ? 422 : 500
           );
-          return;
-        }
-        if (error instanceof OAuthSettingsPolicyError) {
-          sendJson(response, { error: { code: "INVALID_AUTH_SETTINGS", message: error.message } }, 422);
           return;
         }
         next(error);

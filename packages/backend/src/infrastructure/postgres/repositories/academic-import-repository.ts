@@ -24,7 +24,8 @@ import type {
 } from "../../../application/academic-imports/model";
 import type { AcademicImportRepository } from "../../../application/ports/academic-import-repository";
 
-const IMPORT_OPERATION_LOCK = "cntxt-academic-import-operation";
+const IMPORT_LOCK_NAMESPACE = "cntxt-academic-import:";
+const IMPORT_APPLY_LOCK = "cntxt-academic-import-apply";
 
 interface LoadRow extends QueryResultRow {
   load_id: string;
@@ -348,9 +349,8 @@ const compareLoad = async (
   comparison: AcademicLoadComparison;
   fingerprint: string;
 }> => {
-  const [countsResult, fingerprintResult] = await Promise.all([
-    client.query<Counts>(
-      `
+  const countsResult = await client.query<Counts>(
+    `
       WITH students AS (
         SELECT s.*, t.student_id AS existing_id,
           (
@@ -480,10 +480,10 @@ const compareLoad = async (
                 AND s.student_id = e.student_id)
             )::text AS unreported_active_enrollments
     `,
-      [importId]
-    ),
-    client.query<{ fingerprint: string }>(
-      `
+    [importId]
+  );
+  const fingerprintResult = await client.query<{ fingerprint: string }>(
+    `
       SELECT md5(concat_ws('|',
         coalesce((SELECT string_agg(jsonb_build_array(s.student_id, to_jsonb(t),
           coalesce((SELECT jsonb_agg(to_jsonb(o) ORDER BY o.field_name) FROM cntxt.academic_overrides o
@@ -541,9 +541,8 @@ const compareLoad = async (
           )), '')
       )) AS fingerprint
     `,
-      [importId]
-    )
-  ]);
+    [importId]
+  );
   const counts = countsResult.rows[0];
   const fingerprint = fingerprintResult.rows[0]?.fingerprint;
   if (!counts || !fingerprint) throw new Error("No se pudo construir la vista previa de la carga.");
@@ -593,14 +592,20 @@ const withImportTransaction = async <T>(
   env: BackendEnv,
   isolation: "READ COMMITTED" | "REPEATABLE READ" | "SERIALIZABLE",
   importId: string,
-  operation: (client: Client) => Promise<T>
+  operation: (client: Client) => Promise<T>,
+  serializeCanonicalWrites = false
 ): Promise<T> =>
   withClient(env, async (client) => {
     await client.query(`BEGIN ISOLATION LEVEL ${isolation}`);
     try {
-      await client.query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", [
-        `${IMPORT_OPERATION_LOCK}:${importId}`
+      // Lifecycle writes serialize per import; canonical writes add a second, consistently ordered global lock.
+      await client.query("SELECT pg_advisory_xact_lock(hashtextextended($1 || $2, 0))", [
+        IMPORT_LOCK_NAMESPACE,
+        importId
       ]);
+      if (serializeCanonicalWrites) {
+        await client.query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", [IMPORT_APPLY_LOCK]);
+      }
       const result = await operation(client);
       await client.query("COMMIT");
       return result;
@@ -630,7 +635,7 @@ const updateAcademicImportProgress = async (
   phase: AcademicLoadProgressPhase,
   processedRows: number
 ): Promise<void> => {
-  await withClient(env, async (client) => {
+  await withImportTransaction(env, "READ COMMITTED", importId, async (client) => {
     await client.query(
       `
       UPDATE cntxt.academic_loads
@@ -717,7 +722,7 @@ const markAcademicImportFailed = async (
   reason: string,
   processedRows: number
 ): Promise<AcademicLoadView> => {
-  await withClient(env, async (client) => {
+  await withImportTransaction(env, "READ COMMITTED", importId, async (client) => {
     await client.query(
       `
       UPDATE cntxt.academic_loads
@@ -730,6 +735,22 @@ const markAcademicImportFailed = async (
   });
   return getAcademicImport(env, importId);
 };
+
+const recoverInterruptedAcademicImports = async (env: BackendEnv): Promise<number> =>
+  withClient(env, async (client) => {
+    const result = await client.query(
+      `
+      UPDATE cntxt.academic_loads
+      SET status = 'failed',
+        source_rows = GREATEST(source_rows, progress_rows),
+        progress_rows = GREATEST(progress_rows, source_rows),
+        progress_phase = 'failed',
+        failure_reason = 'Import processing was interrupted by API shutdown.'
+      WHERE status = 'parsing'
+    `
+    );
+    return result.rowCount ?? 0;
+  });
 
 export const getAcademicImport = async (env: BackendEnv, importId: string): Promise<AcademicLoadView> =>
   withClient(env, async (client) => viewFromRow(await getLoadWithClient(client, importId)));
@@ -776,7 +797,7 @@ const refreshAcademicImportPreview = async (
 const deleteAcademicImport = async (env: BackendEnv, importId: string, actorUserId: string): Promise<void> =>
   withImportTransaction(env, "READ COMMITTED", importId, async (client) => {
     const load = await getLoadWithClient(client, importId, true);
-    if (load.status === "parsing" && Date.now() - new Date(load.uploaded_at).getTime() < 5 * 60_000) {
+    if (load.status === "parsing") {
       throw new ApplicationError(
         "IMPORT_IN_PROGRESS",
         "No se puede eliminar una carga que todavía se está procesando."
@@ -1125,11 +1146,17 @@ const applyAcademicImport = async (
   import: AcademicLoadView;
   written: { courses: number; teachers: number; groups: number; students: number; enrollments: number };
 }> =>
-  withImportTransaction(env, "SERIALIZABLE", importId, async (client) => {
-    const { written } = await applyLoad(client, importId, actorUserId, summarize);
-    const load = await getLoadWithClient(client, importId);
-    return { import: viewFromRow(load), written };
-  });
+  withImportTransaction(
+    env,
+    "SERIALIZABLE",
+    importId,
+    async (client) => {
+      const { written } = await applyLoad(client, importId, actorUserId, summarize);
+      const load = await getLoadWithClient(client, importId);
+      return { import: viewFromRow(load), written };
+    },
+    true
+  );
 
 const getAcademicImportApplicationState = async (
   env: BackendEnv,
@@ -1154,6 +1181,10 @@ const getAcademicImportApplicationState = async (
 
 export class PostgresAcademicImportRepository implements AcademicImportRepository {
   constructor(private readonly env: BackendEnv) {}
+
+  recoverInterrupted(): Promise<number> {
+    return recoverInterruptedAcademicImports(this.env);
+  }
 
   create(fileSha256: string, uploadedBy: string): Promise<string> {
     if (!/^[0-9a-f]{64}$/.test(fileSha256)) {

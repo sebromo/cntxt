@@ -1,7 +1,11 @@
 import type { ProyectoPayload } from "@cntxt/shared";
 import { ApplicationError } from "../errors";
 import type { ProjectActor, ProjectPermissionPort, ProjectRepository } from "../ports/project-repository";
-import { normalizeProjectDraftPayload, parseProjectPayload } from "../../domain/projects/project-policy";
+import {
+  normalizeProjectDraftPayload,
+  parseProjectPayload,
+  ProjectValidationError
+} from "../../domain/projects/project-policy";
 
 export class ProjectService {
   constructor(
@@ -23,17 +27,21 @@ export class ProjectService {
     if (expectedDraftVersion !== undefined && (!Number.isInteger(expectedDraftVersion) || expectedDraftVersion < 1)) {
       throw new ApplicationError("INVALID_DRAFT_VERSION", "La versión del borrador no es válida.");
     }
-    const payload = normalizeProjectDraftPayload(value, groupId);
-    return this.repository.saveDraft(payload, actor, expectedDraftVersion);
+    return this.translateValidation(() => {
+      const payload = normalizeProjectDraftPayload(value, groupId);
+      return this.repository.saveDraft(payload, actor, expectedDraftVersion);
+    });
   }
 
   async saveProject(groupId: string, value: unknown, actor: ProjectActor) {
     await this.requireRegistrationPermission(actor);
-    const payload: ProyectoPayload = parseProjectPayload(value);
-    if (payload.idGrupo !== groupId) {
-      throw new ApplicationError("GROUP_MISMATCH", "El grupo del cuerpo no coincide con la ruta.");
-    }
-    return this.repository.saveProject(payload, actor);
+    return this.translateValidation(() => {
+      const payload: ProyectoPayload = parseProjectPayload(value);
+      if (payload.idGrupo !== groupId) {
+        throw new ApplicationError("GROUP_MISMATCH", "El grupo del cuerpo no coincide con la ruta.");
+      }
+      return this.repository.saveProject(payload, actor);
+    });
   }
 
   async draftsForUser(actor: ProjectActor) {
@@ -43,6 +51,17 @@ export class ProjectService {
   private async requireRegistrationPermission(actor: ProjectActor): Promise<void> {
     if (!(await this.permissions.hasPermission(actor.id, "project.register"))) {
       throw new ApplicationError("PERMISSION_REQUIRED", "No tienes permiso para realizar esta acción.");
+    }
+  }
+
+  private async translateValidation<T>(operation: () => Promise<T>): Promise<T> {
+    try {
+      return await operation();
+    } catch (error) {
+      if (error instanceof ProjectValidationError) {
+        throw new ApplicationError(error.code, error.message, error.details, "validation");
+      }
+      throw error;
     }
   }
 }

@@ -1,8 +1,7 @@
 import express from "express";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { ApplicationError } from "@cntxt/backend/application/errors";
-import type { ServerAdministrationService } from "@cntxt/backend/application/server-administration/server-administration-service";
-import type { ServerSettings } from "@cntxt/backend/domain/server-administration/model";
+import { ApplicationError } from "@cntxt/backend/shared";
+import type { ServerAdministrationService, ServerSettings } from "@cntxt/backend/server-administration";
 import { createServerAdministrationRouter } from "../src/http/routes/server-administration";
 
 const servers: Array<ReturnType<ReturnType<typeof express>["listen"]>> = [];
@@ -84,5 +83,21 @@ describe("Server-administration Express routes", () => {
 
     expect(response.status).toBe(403);
     await expect(response.json()).resolves.toMatchObject({ error: { code: "ADMIN_REQUIRED" } });
+  });
+
+  it("maps translated settings validation failures to the existing response", async () => {
+    const updateGeneral = vi.fn(async () => {
+      throw new ApplicationError("INVALID_SERVER_SETTINGS", "La configuración no es válida.", undefined, "validation");
+    });
+    const baseUrl = await startServer({ updateGeneral });
+
+    const response = await fetch(`${baseUrl}/api/admin/server/general`, {
+      method: "PUT",
+      headers: { origin: "https://cntxt.example", "content-type": "application/json" },
+      body: JSON.stringify({})
+    });
+
+    expect(response.status).toBe(422);
+    await expect(response.json()).resolves.toMatchObject({ error: { code: "INVALID_SERVER_SETTINGS" } });
   });
 });

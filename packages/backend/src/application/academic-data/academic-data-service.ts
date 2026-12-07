@@ -6,8 +6,7 @@ import type {
   CurriculumQueryPort,
   IntegrationCourseQueryPort
 } from "../ports/academic-data";
-import type { SiteAuthorizationPort } from "../ports/site-authorization";
-import type { SitePermission } from "../../domain/access-control/policy";
+import type { SiteAuthorizationPort, SitePermission } from "../ports/site-authorization";
 
 export interface AcademicDataActor {
   id: string;

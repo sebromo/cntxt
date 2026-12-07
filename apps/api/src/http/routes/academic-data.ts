@@ -1,9 +1,6 @@
 import { Router, type Request, type RequestHandler, type Response } from "express";
-import { ApplicationError } from "@cntxt/backend/application/errors";
-import type {
-  AcademicDataActor,
-  AcademicDataService
-} from "@cntxt/backend/application/academic-data/academic-data-service";
+import { ApplicationError } from "@cntxt/backend/shared";
+import type { AcademicDataActor, AcademicDataService } from "@cntxt/backend/academic-data";
 
 type ActorResolver = (request: Request, response: Response) => Promise<AcademicDataActor | null>;
 

@@ -8,7 +8,7 @@ vi.mock("../src/auth", () => ({
 import { AuthRuntime } from "../src/auth-runtime";
 import { PostgresOAuthSettingsRepository } from "../src/infrastructure/postgres/oauth-settings-repository";
 import { decryptOAuthSecret } from "../src/oauth-settings";
-import { OAuthSettingsService } from "@cntxt/backend/application/oauth-settings/oauth-settings-service";
+import { OAuthSettingsService } from "@cntxt/backend/oauth-settings";
 import type { AuthConfig } from "../src/auth";
 
 interface StoredRow {

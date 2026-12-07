@@ -1,9 +1,9 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { Pool } from "pg";
-import { AcademicAdminService } from "@cntxt/backend/application/academic-admin/academic-admin-service";
-import { PostgresAcademicAdminRepository } from "@cntxt/backend/infrastructure/postgres/repositories/academic-admin-repository";
+import { AcademicAdminService } from "@cntxt/backend/academic-administration";
+import { PostgresAcademicAdminRepository } from "@cntxt/backend/composition";
 import type { BackendEnv } from "@cntxt/backend";
-import { assertPostgres19 } from "@cntxt/backend/db/postgres";
+import { assertPostgres19 } from "@cntxt/backend/database";
 import { assertDedicatedDatabaseUrl } from "../src/database-safety";
 
 const databaseUrl = process.env.AUTH_TEST_DATABASE_URL;

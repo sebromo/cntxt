@@ -84,6 +84,17 @@ describe("ProjectService", () => {
     expect(repository.saveProject).not.toHaveBeenCalled();
   });
 
+  it("translates project-domain validation into an application error with details", async () => {
+    const { service, repository } = createService();
+
+    await expect(service.saveProject("group-1", {}, actor)).rejects.toMatchObject({
+      code: "VALIDATION_ERROR",
+      details: [],
+      kind: "validation"
+    });
+    expect(repository.saveProject).not.toHaveBeenCalled();
+  });
+
   it("passes a correctly scoped registration and actor to the repository port", async () => {
     const { service, repository } = createService();
     await expect(service.saveProject("group-1", payload, actor)).resolves.toEqual({

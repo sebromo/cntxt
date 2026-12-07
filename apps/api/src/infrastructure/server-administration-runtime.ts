@@ -3,10 +3,7 @@ import { constants as fsConstants } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { BackendEnv } from "@cntxt/backend";
-import type {
-  ServerDiagnosticsPort,
-  TemporaryUploadCleanupPort
-} from "@cntxt/backend/application/ports/server-administration";
+import type { ServerDiagnosticsPort, TemporaryUploadCleanupPort } from "@cntxt/backend/server-administration";
 
 export class TemporaryUploadCleaner implements TemporaryUploadCleanupPort {
   async cleanup(): Promise<number> {

@@ -1,9 +1,12 @@
 import express from "express";
 import pino from "pino";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { AcademicImportService } from "@cntxt/backend/application/academic-imports/academic-import-service";
-import type { AcademicImportApplyResult, AcademicLoadView } from "@cntxt/backend/application/academic-imports/model";
-import { ApplicationError } from "@cntxt/backend/application/errors";
+import type {
+  AcademicImportService,
+  AcademicImportApplyResult,
+  AcademicLoadView
+} from "@cntxt/backend/academic-imports";
+import { ApplicationError } from "@cntxt/backend/shared";
 import { createAcademicImportsRouter, type AcademicCsvReader } from "../src/http/routes/academic-imports";
 
 const servers: Array<ReturnType<ReturnType<typeof express>["listen"]>> = [];

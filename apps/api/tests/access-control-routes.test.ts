@@ -1,15 +1,50 @@
 import express from "express";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { AccessControlService } from "@cntxt/backend/application/access-control/access-control-service";
+import { AccessControlService } from "@cntxt/backend/access-control";
+import type { AccessControlRepository } from "@cntxt/backend/access-control";
 import { createAccessControlRouter } from "../src/http/routes/access-control";
 
 const servers: Array<ReturnType<ReturnType<typeof express>["listen"]>> = [];
 const actor = { id: "admin-1", email: "admin@example.test" };
+const protectedRequests: Array<{ method: "GET" | "POST" | "PUT" | "DELETE"; path: string; body?: unknown }> = [
+  { method: "GET", path: "/api/admin/roles" },
+  { method: "PUT", path: "/api/admin/roles/guest", body: { permissions: ["guest.summary"] } },
+  { method: "GET", path: "/api/admin/access-options" },
+  { method: "PUT", path: "/api/admin/users/user-2/roles/guest" },
+  { method: "DELETE", path: "/api/admin/users/user-2/roles/guest" },
+  { method: "POST", path: "/api/admin/student-links", body: { studentId: "student-1", authUserId: "user-2" } },
+  { method: "DELETE", path: "/api/admin/student-links/student-1" },
+  {
+    method: "PUT",
+    path: "/api/admin/guest-access",
+    body: { authUserId: "user-2", projectId: "project-1", assigned: true }
+  }
+];
 
-const startServer = async (service: Partial<AccessControlService>, isAuthenticated = true) => {
+const createService = (isAdministrator = false) => {
+  const repository = {
+    siteAccessForUser: vi.fn(async () => ({
+      isAdmin: false,
+      roles: ["guest" as const],
+      permissions: ["guest.summary" as const]
+    })),
+    isAdministrator: vi.fn(async () => isAdministrator),
+    configuredRolePermissions: vi.fn(async () => [{ role: "guest" as const, permission: "guest.summary" as const }]),
+    siteAccessOptions: vi.fn(async () => ({ users: [], students: [], projects: [] })),
+    updateRolePermissions: vi.fn(async () => undefined),
+    updateUserRole: vi.fn(async () => undefined),
+    linkStudentIdentity: vi.fn(async () => undefined),
+    unlinkStudentIdentity: vi.fn(async () => undefined),
+    updateGuestProjectAccess: vi.fn(async () => undefined),
+    recordBrandingChange: vi.fn(async () => undefined)
+  } satisfies AccessControlRepository;
+  return { service: new AccessControlService(repository), repository };
+};
+
+const startServer = async (service: AccessControlService, isAuthenticated = true) => {
   const app = express();
   app.use(
-    createAccessControlRouter(service as AccessControlService, async (_request, response) => {
+    createAccessControlRouter(service, async (_request, response) => {
       if (!isAuthenticated) {
         response.status(401).json({ error: { code: "AUTH_REQUIRED" } });
         return null;
@@ -37,13 +72,9 @@ afterEach(async () => {
 });
 
 describe("Access-control Express routes", () => {
-  it("returns the authenticated user's site access through the application service", async () => {
-    const siteAccessForUser = vi.fn(async () => ({
-      isAdmin: false,
-      roles: ["guest" as const],
-      permissions: ["guest.summary" as const]
-    }));
-    const baseUrl = await startServer({ siteAccessForUser });
+  it("returns the authenticated user's site access without administrator authorization", async () => {
+    const { service, repository } = createService();
+    const baseUrl = await startServer(service);
 
     const response = await fetch(`${baseUrl}/api/admin/access`);
 
@@ -53,41 +84,61 @@ describe("Access-control Express routes", () => {
       roles: ["guest"],
       permissions: ["guest.summary"]
     });
-    expect(siteAccessForUser).toHaveBeenCalledWith(actor.id);
+    expect(repository.siteAccessForUser).toHaveBeenCalledWith(actor.id);
+    expect(repository.isAdministrator).not.toHaveBeenCalled();
   });
 
-  it("denies role administration before reading role settings for a non-admin", async () => {
-    const isAdministrator = vi.fn(async () => false);
-    const roleSettings = vi.fn();
-    const baseUrl = await startServer({ isAdministrator, roleSettings });
+  it.each(protectedRequests)(
+    "returns 403 for a non-administrator calling $method $path",
+    async ({ method, path, body }) => {
+      const { service, repository } = createService();
+      const baseUrl = await startServer(service);
 
-    const response = await fetch(`${baseUrl}/api/admin/roles`);
+      const response = await fetch(`${baseUrl}${path}`, {
+        method,
+        ...(body ? { headers: { "content-type": "application/json" }, body: JSON.stringify(body) } : {})
+      });
 
-    expect(response.status).toBe(403);
-    await expect(response.json()).resolves.toMatchObject({ error: { code: "ADMIN_REQUIRED" } });
-    expect(roleSettings).not.toHaveBeenCalled();
-  });
+      expect(response.status).toBe(403);
+      await expect(response.json()).resolves.toMatchObject({ error: { code: "ADMIN_REQUIRED" } });
+      expect(repository.isAdministrator).toHaveBeenCalledWith(actor.id);
+      expect(repository.configuredRolePermissions).not.toHaveBeenCalled();
+      expect(repository.siteAccessOptions).not.toHaveBeenCalled();
+      expect(repository.updateRolePermissions).not.toHaveBeenCalled();
+      expect(repository.updateUserRole).not.toHaveBeenCalled();
+      expect(repository.linkStudentIdentity).not.toHaveBeenCalled();
+      expect(repository.unlinkStudentIdentity).not.toHaveBeenCalled();
+      expect(repository.updateGuestProjectAccess).not.toHaveBeenCalled();
+    }
+  );
 
-  it("validates and delegates explicit student identity linking", async () => {
-    const isAdministrator = vi.fn(async () => true);
-    const linkStudentIdentity = vi.fn(async () => undefined);
-    const baseUrl = await startServer({ isAdministrator, linkStudentIdentity });
+  it("returns existing administrator responses and attributes mutations to the authenticated actor", async () => {
+    const { service, repository } = createService(true);
+    const baseUrl = await startServer(service);
 
-    const response = await fetch(`${baseUrl}/api/admin/student-links`, {
+    const rolesResponse = await fetch(`${baseUrl}/api/admin/roles`);
+    expect(rolesResponse.status).toBe(200);
+    await expect(rolesResponse.json()).resolves.toMatchObject({
+      roles: expect.arrayContaining([expect.objectContaining({ code: "guest", permissions: ["guest.summary"] })])
+    });
+
+    const optionsResponse = await fetch(`${baseUrl}/api/admin/access-options`);
+    expect(optionsResponse.status).toBe(200);
+    await expect(optionsResponse.json()).resolves.toEqual({ users: [], students: [], projects: [] });
+
+    const linkResponse = await fetch(`${baseUrl}/api/admin/student-links`, {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ studentId: "student-1", authUserId: "identity-1" })
     });
-
-    expect(response.status).toBe(200);
-    await expect(response.json()).resolves.toEqual({ linked: true });
-    expect(linkStudentIdentity).toHaveBeenCalledWith(actor.id, "student-1", "identity-1");
+    expect(linkResponse.status).toBe(200);
+    await expect(linkResponse.json()).resolves.toEqual({ linked: true });
+    expect(repository.linkStudentIdentity).toHaveBeenCalledWith(actor.id, "student-1", "identity-1");
   });
 
   it("rejects malformed role permission payloads", async () => {
-    const isAdministrator = vi.fn(async () => true);
-    const updateRolePermissions = vi.fn();
-    const baseUrl = await startServer({ isAdministrator, updateRolePermissions });
+    const { service, repository } = createService(true);
+    const baseUrl = await startServer(service);
 
     const response = await fetch(`${baseUrl}/api/admin/roles/guest`, {
       method: "PUT",
@@ -96,16 +147,16 @@ describe("Access-control Express routes", () => {
     });
 
     expect(response.status).toBe(422);
-    expect(updateRolePermissions).not.toHaveBeenCalled();
+    expect(repository.updateRolePermissions).not.toHaveBeenCalled();
   });
 
   it("requires a trusted actor before running application operations", async () => {
-    const siteAccessForUser = vi.fn();
-    const baseUrl = await startServer({ siteAccessForUser }, false);
+    const { service, repository } = createService();
+    const baseUrl = await startServer(service, false);
 
     const response = await fetch(`${baseUrl}/api/admin/access`);
 
     expect(response.status).toBe(401);
-    expect(siteAccessForUser).not.toHaveBeenCalled();
+    expect(repository.siteAccessForUser).not.toHaveBeenCalled();
   });
 });

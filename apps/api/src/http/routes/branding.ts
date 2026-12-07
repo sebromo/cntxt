@@ -1,8 +1,7 @@
 import { Router, type Request, type RequestHandler, type Response } from "express";
 import multer from "multer";
-import { ApplicationError } from "@cntxt/backend/application/errors";
-import type { BrandingService } from "@cntxt/backend/application/branding/branding-service";
-import { BrandingPolicyError } from "@cntxt/backend/domain/server-administration/branding-policy";
+import { ApplicationError } from "@cntxt/backend/shared";
+import type { BrandingService } from "@cntxt/backend/branding";
 
 interface BrandingActor {
   id: string;
@@ -22,12 +21,8 @@ const reportError = (error: unknown, response: Response, next: (error?: unknown)
     sendJson(
       response,
       { error: { code: error.code, message: error.message } },
-      error.code === "ADMIN_REQUIRED" ? 403 : 500
+      error.code === "ADMIN_REQUIRED" ? 403 : error.kind === "validation" ? 422 : 500
     );
-    return;
-  }
-  if (error instanceof BrandingPolicyError) {
-    sendJson(response, { error: { code: "INVALID_LOGO", message: error.message } }, 422);
     return;
   }
   next(error);

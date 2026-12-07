@@ -4,6 +4,7 @@ import type { AcademicLoadComparison, AcademicLoadSummary } from "../../src/doma
 import { AcademicImportService } from "../../src/application/academic-imports/academic-import-service";
 import { ApplicationError } from "../../src/application/errors";
 import type { AcademicImportRepository } from "../../src/application/ports/academic-import-repository";
+import type { ActiveImportLeasePort } from "../../src/application/ports/active-import-lease";
 import type { SiteAuthorizationPort } from "../../src/application/ports/site-authorization";
 import type { AcademicLoadView } from "../../src/application/academic-imports/model";
 
@@ -99,6 +100,7 @@ const readyImport = (changes: Partial<AcademicLoadView> = {}): AcademicLoadView 
 
 const makeService = (allowed = true, overrides: Partial<AcademicImportRepository> = {}) => {
   const repository: AcademicImportRepository = {
+    recoverInterrupted: vi.fn(async () => 0),
     create: vi.fn(async () => importId),
     updateProgress: vi.fn(async () => undefined),
     stagePlan: vi.fn(async () => undefined),
@@ -132,7 +134,16 @@ const makeService = (allowed = true, overrides: Partial<AcademicImportRepository
     hasPermission: vi.fn(async () => allowed),
     isAdministrator: vi.fn(async () => false)
   };
-  return { service: new AcademicImportService(repository, authorization), repository, authorization };
+  const activeImportLease: ActiveImportLeasePort = {
+    withActiveImportLease: vi.fn(async (operation) => operation()),
+    withExclusiveImportLease: vi.fn(async (operation) => operation())
+  };
+  return {
+    service: new AcademicImportService(repository, authorization, activeImportLease),
+    repository,
+    authorization,
+    activeImportLease
+  };
 };
 
 describe("AcademicImportService", () => {
@@ -154,6 +165,29 @@ describe("AcademicImportService", () => {
       code: "INVALID_FILE_HASH"
     });
     expect(repository.create).not.toHaveBeenCalled();
+  });
+
+  it("releases the active processing lease when normalization fails", async () => {
+    const { service, repository, activeImportLease } = makeService();
+    const brokenRecords = async function* (): AsyncGenerator<InstitutionalCsvRecord> {
+      yield* [];
+      throw new Error("Normalization input failed.");
+    };
+
+    await expect(service.prepare("user-1", brokenRecords(), hash)).resolves.toMatchObject({ status: "failed" });
+
+    expect(activeImportLease.withActiveImportLease).toHaveBeenCalledOnce();
+    expect(repository.markFailed).toHaveBeenCalledWith(importId, "Error interno al procesar la carga.", 0);
+  });
+
+  it("recovers interrupted parsing rows only inside an exclusive processing lease", async () => {
+    const { service, repository, activeImportLease } = makeService();
+    vi.mocked(repository.recoverInterrupted).mockResolvedValue(3);
+
+    await expect(service.recoverInterrupted()).resolves.toBe(3);
+
+    expect(activeImportLease.withExclusiveImportLease).toHaveBeenCalledOnce();
+    expect(repository.recoverInterrupted).toHaveBeenCalledOnce();
   });
 
   it("orchestrates streaming preparation, persistence, conflicts, summary, and progress", async () => {

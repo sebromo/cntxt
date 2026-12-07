@@ -1,5 +1,5 @@
 import { Pool } from "pg";
-import { assertPostgres19 } from "@cntxt/backend/db/postgres";
+import { assertPostgres19 } from "@cntxt/backend/database";
 
 const [action, targetUserId, actorUserId] = process.argv.slice(2);
 const connectionString = process.env.DATABASE_URL;

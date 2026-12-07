@@ -1,14 +1,15 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { AccessControlService } from "../../src/application/access-control/access-control-service";
+import { ApplicationError } from "../../src/application/errors";
 import type { AccessControlRepository } from "../../src/application/ports/access-control-repository";
 import type { SiteAccess } from "../../src/domain/access-control/policy";
 
 const access: SiteAccess = { isAdmin: false, roles: ["guest"], permissions: ["guest.summary"] };
 
-const repositoryMock = () => {
+const repositoryMock = (administrator = false) => {
   const repository = {
     siteAccessForUser: vi.fn(async () => access),
-    isAdministrator: vi.fn(async () => false),
+    isAdministrator: vi.fn(async () => administrator),
     configuredRolePermissions: vi.fn(async () => [{ role: "guest" as const, permission: "guest.summary" as const }]),
     siteAccessOptions: vi.fn(async () => ({ users: [], students: [], projects: [] })),
     updateRolePermissions: vi.fn(async () => undefined),
@@ -20,6 +21,34 @@ const repositoryMock = () => {
   } satisfies AccessControlRepository;
   return repository;
 };
+
+const administratorOperations = (service: AccessControlService) =>
+  [
+    ["roleSettings", () => service.roleSettings("admin-1"), "configuredRolePermissions"],
+    ["siteAccessOptions", () => service.siteAccessOptions("admin-1"), "siteAccessOptions"],
+    [
+      "updateRolePermissions",
+      () => service.updateRolePermissions("admin-1", "guest", ["guest.summary"]),
+      "updateRolePermissions"
+    ],
+    ["updateUserRole", () => service.updateUserRole("admin-1", "user-2", "guest", true), "updateUserRole"],
+    ["linkStudentIdentity", () => service.linkStudentIdentity("admin-1", "student-1", "user-2"), "linkStudentIdentity"],
+    ["unlinkStudentIdentity", () => service.unlinkStudentIdentity("admin-1", "student-1"), "unlinkStudentIdentity"],
+    [
+      "updateGuestProjectAccess",
+      () => service.updateGuestProjectAccess("admin-1", "user-2", "project-1", true),
+      "updateGuestProjectAccess"
+    ]
+  ] as const;
+const administratorOperationNames = [
+  "roleSettings",
+  "siteAccessOptions",
+  "updateRolePermissions",
+  "updateUserRole",
+  "linkStudentIdentity",
+  "unlinkStudentIdentity",
+  "updateGuestProjectAccess"
+] as const;
 
 describe("AccessControlService", () => {
   beforeEach(() => vi.clearAllMocks());
@@ -33,8 +62,71 @@ describe("AccessControlService", () => {
     expect(repository.siteAccessForUser).toHaveBeenCalledTimes(2);
   });
 
-  it("rejects role-permission assignments outside the role's capability", async () => {
+  it("keeps authenticated users' own access lookup independent of administrator authorization", async () => {
     const repository = repositoryMock();
+    const service = new AccessControlService(repository);
+
+    await expect(service.siteAccessForUser("user-1")).resolves.toEqual(access);
+    expect(repository.isAdministrator).not.toHaveBeenCalled();
+    expect(repository.siteAccessForUser).toHaveBeenCalledWith("user-1");
+  });
+
+  it.each(administratorOperationNames)("rejects a non-administrator from %s before repository work", async (name) => {
+    const repository = repositoryMock();
+    const service = new AccessControlService(repository);
+    const operation = administratorOperations(service).find(([operationName]) => operationName === name);
+    if (!operation) throw new Error(`Missing administrator operation: ${name}`);
+    const [, invoke, repositoryMethod] = operation;
+
+    await expect(invoke()).rejects.toMatchObject({ code: "ADMIN_REQUIRED" });
+    expect(repository[repositoryMethod]).not.toHaveBeenCalled();
+  });
+
+  it.each(administratorOperationNames)("allows an administrator to perform %s", async (name) => {
+    const repository = repositoryMock(true);
+    const service = new AccessControlService(repository);
+    const operation = administratorOperations(service).find(([operationName]) => operationName === name);
+    if (!operation) throw new Error(`Missing administrator operation: ${name}`);
+    const [, invoke, repositoryMethod] = operation;
+
+    await invoke();
+    expect(repository.isAdministrator).toHaveBeenCalledWith("admin-1");
+    switch (repositoryMethod) {
+      case "configuredRolePermissions":
+        expect(repository.configuredRolePermissions).toHaveBeenCalledOnce();
+        break;
+      case "siteAccessOptions":
+        expect(repository.siteAccessOptions).toHaveBeenCalledOnce();
+        break;
+      case "updateRolePermissions":
+        expect(repository.updateRolePermissions).toHaveBeenCalledWith("admin-1", "guest", ["guest.summary"]);
+        break;
+      case "updateUserRole":
+        expect(repository.updateUserRole).toHaveBeenCalledWith("admin-1", "user-2", "guest", true);
+        break;
+      case "linkStudentIdentity":
+        expect(repository.linkStudentIdentity).toHaveBeenCalledWith("admin-1", "student-1", "user-2");
+        break;
+      case "unlinkStudentIdentity":
+        expect(repository.unlinkStudentIdentity).toHaveBeenCalledWith("admin-1", "student-1");
+        break;
+      case "updateGuestProjectAccess":
+        expect(repository.updateGuestProjectAccess).toHaveBeenCalledWith("admin-1", "user-2", "project-1", true);
+        break;
+    }
+  });
+
+  it("rejects invalid actor identifiers without querying administrator status", async () => {
+    const repository = repositoryMock(true);
+    const service = new AccessControlService(repository);
+
+    await expect(service.roleSettings(" ")).rejects.toBeInstanceOf(ApplicationError);
+    await expect(service.roleSettings(" ")).rejects.toMatchObject({ code: "ADMIN_REQUIRED" });
+    expect(repository.isAdministrator).not.toHaveBeenCalled();
+  });
+
+  it("rejects role-permission assignments outside the role's capability", async () => {
+    const repository = repositoryMock(true);
     const service = new AccessControlService(repository);
 
     await expect(service.updateRolePermissions("admin-1", "guest", ["academic.import"])).rejects.toMatchObject({
@@ -44,7 +136,7 @@ describe("AccessControlService", () => {
   });
 
   it("permits explicitly assignable roles and rejects roles derived from academic links", async () => {
-    const repository = repositoryMock();
+    const repository = repositoryMock(true);
     const service = new AccessControlService(repository);
 
     await service.updateUserRole("admin-1", "user-2", "guest", true);
@@ -52,5 +144,6 @@ describe("AccessControlService", () => {
       code: "INVALID_ROLE"
     });
     expect(repository.updateUserRole).toHaveBeenCalledOnce();
+    expect(repository.updateUserRole).toHaveBeenCalledWith("admin-1", "user-2", "guest", true);
   });
 });

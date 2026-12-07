@@ -68,38 +68,36 @@ export class PostgresProjectRepository implements ProjectRepository {
       const row = result.rows[0];
       if (!row) return null;
 
-      const [iras, catalogItems, teams, contexts, integrations, members] = await Promise.all([
-        client.query<{ ira_id: string }>(
-          "SELECT ira_id FROM cntxt.project_iras WHERE project_id = $1 ORDER BY ordinal",
-          [row.project_id]
-        ),
-        client.query<{ category: CatalogCategory; item_id: string }>(
-          "SELECT category, item_id FROM cntxt.project_catalog_items WHERE project_id = $1 ORDER BY category, ordinal",
-          [row.project_id]
-        ),
-        client.query<{ team_number: number; team_title: string; project_type: "PA" | "PIA" }>(
-          "SELECT team_number, team_title, project_type FROM cntxt.project_teams WHERE project_id = $1 ORDER BY team_number",
-          [row.project_id]
-        ),
-        client.query<{ team_number: number; context_id: string }>(
-          "SELECT team_number, context_id FROM cntxt.team_contexts WHERE project_id = $1 ORDER BY team_number, ordinal",
-          [row.project_id]
-        ),
-        client.query<{
-          team_number: number;
-          integration_group_id: string;
-          course_name_snapshot: string;
-          teacher_first_name_snapshot: string;
-          teacher_last_name_snapshot: string;
-        }>(
-          "SELECT team_number, integration_group_id, course_name_snapshot, teacher_first_name_snapshot, teacher_last_name_snapshot FROM cntxt.team_integrations WHERE project_id = $1 ORDER BY team_number, ordinal",
-          [row.project_id]
-        ),
-        client.query<{ team_number: number; student_id: string }>(
-          "SELECT team_number, student_id FROM cntxt.team_members WHERE project_id = $1 ORDER BY team_number, ordinal",
-          [row.project_id]
-        )
-      ]);
+      const iras = await client.query<{ ira_id: string }>(
+        "SELECT ira_id FROM cntxt.project_iras WHERE project_id = $1 ORDER BY ordinal",
+        [row.project_id]
+      );
+      const catalogItems = await client.query<{ category: CatalogCategory; item_id: string }>(
+        "SELECT category, item_id FROM cntxt.project_catalog_items WHERE project_id = $1 ORDER BY category, ordinal",
+        [row.project_id]
+      );
+      const teams = await client.query<{ team_number: number; team_title: string; project_type: "PA" | "PIA" }>(
+        "SELECT team_number, team_title, project_type FROM cntxt.project_teams WHERE project_id = $1 ORDER BY team_number",
+        [row.project_id]
+      );
+      const contexts = await client.query<{ team_number: number; context_id: string }>(
+        "SELECT team_number, context_id FROM cntxt.team_contexts WHERE project_id = $1 ORDER BY team_number, ordinal",
+        [row.project_id]
+      );
+      const integrations = await client.query<{
+        team_number: number;
+        integration_group_id: string;
+        course_name_snapshot: string;
+        teacher_first_name_snapshot: string;
+        teacher_last_name_snapshot: string;
+      }>(
+        "SELECT team_number, integration_group_id, course_name_snapshot, teacher_first_name_snapshot, teacher_last_name_snapshot FROM cntxt.team_integrations WHERE project_id = $1 ORDER BY team_number, ordinal",
+        [row.project_id]
+      );
+      const members = await client.query<{ team_number: number; student_id: string }>(
+        "SELECT team_number, student_id FROM cntxt.team_members WHERE project_id = $1 ORDER BY team_number, ordinal",
+        [row.project_id]
+      );
 
       const selected = new Map<keyof Catalogos, string[]>();
       for (const item of catalogItems.rows) {
@@ -353,10 +351,9 @@ export class PostgresProjectRepository implements ProjectRepository {
         const projectId = `${this.env.PERIODO_OPERATIVO}-${group.teacher_id_source}-${group.codigo_curso}-${group.numero_grupo}`;
         await client.query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", [projectId]);
 
-        const [catalogs, students, existing] = await Promise.all([
-          catalogsWithClient(client),
-          client.query<{ student_id: string }>(
-            `
+        const catalogs = await catalogsWithClient(client);
+        const students = await client.query<{ student_id: string }>(
+          `
             SELECT e.student_id FROM cntxt.enrollments e
             LEFT JOIN cntxt.academic_overrides status_override ON status_override.entity_type = 'enrollment'
               AND status_override.period_id = e.period_id AND status_override.entity_id = e.group_id
@@ -365,13 +362,12 @@ export class PostgresProjectRepository implements ProjectRepository {
               AND coalesce(nullif(status_override.override_value, ''), nullif(e.course_status, ''),
                 CASE WHEN e.active THEN 'matriculada' ELSE 'cancelada' END) = 'matriculada'
           `,
-            [this.env.PERIODO_MATRICULAS, payload.idGrupo]
-          ),
-          client.query<{ version: number }>(
-            "SELECT version FROM cntxt.classroom_projects WHERE project_id = $1 FOR UPDATE",
-            [projectId]
-          )
-        ]);
+          [this.env.PERIODO_MATRICULAS, payload.idGrupo]
+        );
+        const existing = await client.query<{ version: number }>(
+          "SELECT version FROM cntxt.classroom_projects WHERE project_id = $1 FOR UPDATE",
+          [projectId]
+        );
         const enrolledIds = new Set(students.rows.map((student) => student.student_id));
         validateProjectPayload(payload, catalogs, enrolledIds);
 

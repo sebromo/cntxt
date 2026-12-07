@@ -1,7 +1,7 @@
 import express from "express";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { ApplicationError } from "@cntxt/backend/application/errors";
-import type { TeamEvaluationService } from "@cntxt/backend/application/team-evaluation/team-evaluation-service";
+import { ApplicationError } from "@cntxt/backend/shared";
+import type { TeamEvaluationService } from "@cntxt/backend/team-evaluation";
 import { createTeamEvaluationRouter } from "../src/http/routes/team-evaluation";
 
 const servers: Array<ReturnType<ReturnType<typeof express>["listen"]>> = [];

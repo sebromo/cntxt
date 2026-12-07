@@ -4,7 +4,7 @@ import { Pool } from "pg";
 import { createAuth, LOCAL_AUTH_DEFAULTS } from "./auth";
 import { loadOrCreateAuthSecret } from "./auth-secret";
 import { resolveBootstrapEmailDomain } from "./bootstrap-admin-settings";
-import { assertPostgres19 } from "@cntxt/backend/db/postgres";
+import { assertPostgres19 } from "@cntxt/backend/database";
 
 const currentDirectory = process.cwd();
 loadDotEnv({

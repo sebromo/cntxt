@@ -7,10 +7,13 @@ import { join } from "node:path";
 import express, { Router, type Request, type RequestHandler, type Response } from "express";
 import multer from "multer";
 import type { Logger } from "pino";
-import { ApplicationError } from "@cntxt/backend/application/errors";
-import type { AcademicDataActor } from "@cntxt/backend/application/academic-data/academic-data-service";
-import type { AcademicImportService } from "@cntxt/backend/application/academic-imports/academic-import-service";
-import type { AcademicImportRecords, AcademicImportRowKind } from "@cntxt/backend/application/academic-imports/model";
+import { ApplicationError } from "@cntxt/backend/shared";
+import type { AcademicDataActor } from "@cntxt/backend/academic-data";
+import type {
+  AcademicImportRecords,
+  AcademicImportRowKind,
+  AcademicImportService
+} from "@cntxt/backend/academic-imports";
 
 export type AcademicCsvReader = (path: string) => AcademicImportRecords;
 
@@ -20,7 +23,7 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
 const statusFor = (code: string): number => {
-  if (code === "DATABASE_UNAVAILABLE") return 503;
+  if (code === "DATABASE_UNAVAILABLE" || code === "IMPORT_SHUTDOWN_IN_PROGRESS") return 503;
   if (code === "PERMISSION_REQUIRED") return 403;
   if (code === "IMPORT_NOT_FOUND") return 404;
   if (["IMPORT_NOT_READY", "IMPORT_IN_PROGRESS", "IMPORT_PREVIEW_EXPIRED", "IMPORT_PREVIEW_STALE"].includes(code)) {

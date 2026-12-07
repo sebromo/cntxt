@@ -1,7 +1,10 @@
 import { ApplicationError } from "../errors";
 import type { OAuthSettingsRepository } from "../ports/oauth-settings-repository";
 import type { SiteAuthorizationPort } from "../ports/site-authorization";
-import { validateOAuthSettingsUpdate } from "../../domain/server-administration/oauth-settings-policy";
+import {
+  OAuthSettingsPolicyError,
+  validateOAuthSettingsUpdate
+} from "../../domain/server-administration/oauth-settings-policy";
 
 export class OAuthSettingsService {
   constructor(
@@ -18,9 +21,16 @@ export class OAuthSettingsService {
   }
 
   update(actorUserId: string, input: unknown) {
-    return this.withAdministrator(actorUserId, () =>
-      this.repository.update(validateOAuthSettingsUpdate(input), actorUserId)
-    );
+    return this.withAdministrator(actorUserId, async () => {
+      try {
+        return await this.repository.update(validateOAuthSettingsUpdate(input), actorUserId);
+      } catch (error) {
+        if (error instanceof OAuthSettingsPolicyError) {
+          throw new ApplicationError("INVALID_AUTH_SETTINGS", error.message, undefined, "validation");
+        }
+        throw error;
+      }
+    });
   }
 
   private async withAdministrator<T>(actorUserId: string, operation: () => Promise<T>): Promise<T> {
