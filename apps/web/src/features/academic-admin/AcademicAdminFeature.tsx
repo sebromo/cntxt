@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import type { SitePermission } from "../../api";
 import { AcademicImportFeature } from "../academic-imports";
 import { AcademicRecordsWorkspace } from "./AcademicRecordsFeature";
@@ -7,16 +7,26 @@ import { getAcademicAdminTabs, getInitialAcademicAdminTab, type AcademicAdminTab
 export function AcademicAdminFeature({
   onClose,
   isSiteAdmin = false,
-  permissions = []
+  permissions = [],
+  onDirtyChange
 }: {
   onClose?: () => void;
   isSiteAdmin?: boolean;
   permissions?: SitePermission[];
+  onDirtyChange: (dirty: boolean) => void;
 }) {
   const tabs = getAcademicAdminTabs(isSiteAdmin, permissions);
   const [tab, setTab] = useState<AcademicAdminTab>(() => getInitialAcademicAdminTab(isSiteAdmin, permissions));
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const [hasUnsavedChanges, setHasUnsavedChanges] = useState(false);
+  const reportDirty = useCallback(
+    (dirty: boolean) => {
+      setHasUnsavedChanges(dirty);
+      onDirtyChange(dirty);
+    },
+    [onDirtyChange]
+  );
 
   useEffect(() => {
     if (!tabs.includes(tab)) setTab(tabs[0] ?? "imports");
@@ -42,6 +52,14 @@ export function AcademicAdminFeature({
               key={item}
               className={tab === item ? "active" : ""}
               onClick={() => {
+                if (item === tab) return;
+                if (
+                  hasUnsavedChanges &&
+                  !window.confirm("Hay cambios académicos sin guardar. ¿Cambiar de sección y descartarlos?")
+                ) {
+                  return;
+                }
+                reportDirty(false);
                 setTab(item);
                 setError("");
                 setNotice("");
@@ -63,10 +81,10 @@ export function AcademicAdminFeature({
         </div>
       )}
       {tab === "imports" && tabs.includes("imports") && (
-        <AcademicImportFeature setError={setError} setNotice={setNotice} />
+        <AcademicImportFeature setError={setError} setNotice={setNotice} onDirtyChange={reportDirty} />
       )}
       {tab === "records" && tabs.includes("records") && (
-        <AcademicRecordsWorkspace setError={setError} setNotice={setNotice} />
+        <AcademicRecordsWorkspace setError={setError} setNotice={setNotice} onDirtyChange={reportDirty} />
       )}
       {tabs.length === 0 && <p className="admin-muted">No tienes permisos para administrar datos académicos.</p>}
     </section>

@@ -3,6 +3,8 @@ import { importStatusLabels } from "./academic-import-model";
 
 export function AcademicImportHistory({
   history,
+  loaded,
+  loadFailed,
   selectedImportId,
   busy,
   onRefresh,
@@ -10,6 +12,8 @@ export function AcademicImportHistory({
   onDelete
 }: {
   history: AdminImport[];
+  loaded: boolean;
+  loadFailed: boolean;
   selectedImportId: string | null;
   busy: boolean;
   onRefresh: () => void;
@@ -20,7 +24,7 @@ export function AcademicImportHistory({
     <section className="admin-section">
       <div className="admin-section-title">
         <h3>Historial de importaciones</h3>
-        <button className="button subtle" onClick={onRefresh}>
+        <button className="button subtle" disabled={busy} onClick={onRefresh}>
           Actualizar
         </button>
       </div>
@@ -29,6 +33,7 @@ export function AcademicImportHistory({
           <div className="admin-import-row" key={batch.importId}>
             <button
               className={`admin-list-row ${selectedImportId === batch.importId ? "selected" : ""}`}
+              disabled={busy}
               onClick={() => onSelect(batch)}
             >
               <strong>
@@ -55,6 +60,15 @@ export function AcademicImportHistory({
             </button>
           </div>
         ))}
+        {history.length === 0 && (
+          <p className="admin-muted" role={loadFailed ? "alert" : "status"}>
+            {loadFailed
+              ? "No fue posible cargar el historial de importaciones."
+              : loaded
+                ? "No hay importaciones registradas."
+                : "Cargando historial de importaciones…"}
+          </p>
+        )}
       </div>
     </section>
   );

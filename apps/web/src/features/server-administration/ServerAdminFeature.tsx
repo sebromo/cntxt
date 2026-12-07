@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { api, type ServerDiagnostics, type ServerSettings } from "../../api";
 import { Loading, messageOf } from "./ServerAdminComponents";
 import { GeneralSettings, SessionSettings } from "./sections/server-settings";
@@ -33,12 +33,26 @@ const sections: Array<{ id: ServerSection; label: string; group: string }> = [
   { id: "file-types", label: "Tipos de archivo", group: "Diagnóstico" }
 ];
 
-export function ServerAdminPanel({ onClose }: { onClose?: () => void }) {
+export function ServerAdminPanel({
+  onClose,
+  onDirtyChange
+}: {
+  onClose?: () => void;
+  onDirtyChange: (dirty: boolean) => void;
+}) {
   const [section, setSection] = useState<ServerSection>("general");
   const [settings, setSettings] = useState<ServerSettings | null>(null);
   const [diagnostics, setDiagnostics] = useState<ServerDiagnostics | null>(null);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const [hasUnsavedChanges, setHasUnsavedChanges] = useState(false);
+  const reportDirty = useCallback(
+    (dirty: boolean) => {
+      setHasUnsavedChanges(dirty);
+      onDirtyChange(dirty);
+    },
+    [onDirtyChange]
+  );
 
   useEffect(() => {
     void api
@@ -52,6 +66,14 @@ export function ServerAdminPanel({ onClose }: { onClose?: () => void }) {
   }, []);
 
   const changeSection = (next: ServerSection) => {
+    if (next === section) return;
+    if (
+      hasUnsavedChanges &&
+      !window.confirm("Hay cambios de configuración sin guardar. ¿Cambiar de sección y descartarlos?")
+    ) {
+      return;
+    }
+    reportDirty(false);
     setSection(next);
     setError("");
     setNotice("");
@@ -110,22 +132,39 @@ export function ServerAdminPanel({ onClose }: { onClose?: () => void }) {
           )}
           {section === "general" &&
             (settings ? (
-              <GeneralSettings settings={settings} onSaved={updateSettings} onError={setError} />
+              <GeneralSettings
+                settings={settings}
+                onSaved={updateSettings}
+                onError={setError}
+                onDirtyChange={reportDirty}
+              />
             ) : (
               <Loading />
             ))}
           {section === "paths" && <SystemPaths diagnostics={diagnostics} />}
           {section === "sessions" &&
             (settings ? (
-              <SessionSettings settings={settings} onSaved={updateSettings} onError={setError} />
+              <SessionSettings
+                settings={settings}
+                onSaved={updateSettings}
+                onError={setError}
+                onDirtyChange={reportDirty}
+              />
             ) : (
               <Loading />
             ))}
-          {section === "http" && <HttpSettings onError={setError} />}
-          {section === "authentication" && <AuthenticationSettings onError={setError} onNotice={setNotice} />}
+          {section === "http" && <HttpSettings onError={setError} onDirtyChange={reportDirty} />}
+          {section === "authentication" && (
+            <AuthenticationSettings onError={setError} onNotice={setNotice} onDirtyChange={reportDirty} />
+          )}
           {section === "maintenance" &&
             (settings ? (
-              <MaintenanceSettings settings={settings} onSaved={updateSettings} onError={setError} />
+              <MaintenanceSettings
+                settings={settings}
+                onSaved={updateSettings}
+                onError={setError}
+                onDirtyChange={reportDirty}
+              />
             ) : (
               <Loading />
             ))}

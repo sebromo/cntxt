@@ -27,6 +27,7 @@ export function App() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [hasUnsavedTeacherEvaluation, setHasUnsavedTeacherEvaluation] = useState(false);
+  const [hasUnsavedAdminChanges, setHasUnsavedAdminChanges] = useState(false);
   const mainContentRef = useRef<HTMLElement>(null);
   const historyIndex = useRef(0);
   const { context, catalogs } = useTeacherWorkspace({ authenticated, siteAccess, setBusy, setError });
@@ -34,12 +35,17 @@ export function App() {
     authenticated && siteAccess?.permissions.includes("team.submit") === true,
     session?.user.id
   );
-  const hasUnsavedChanges = studentSubmissions.hasUnsavedChanges || hasUnsavedTeacherEvaluation;
-  const unsavedChangesMessage = hasUnsavedTeacherEvaluation
-    ? studentSubmissions.hasUnsavedChanges
-      ? "Hay cambios de evaluación y de entrega sin guardar."
-      : "Hay cambios de evaluación sin guardar."
-    : "Hay cambios de entrega sin guardar.";
+  const hasUnsavedChanges =
+    studentSubmissions.hasUnsavedChanges || hasUnsavedTeacherEvaluation || hasUnsavedAdminChanges;
+  const unsavedChangesMessage = hasUnsavedAdminChanges
+    ? studentSubmissions.hasUnsavedChanges || hasUnsavedTeacherEvaluation
+      ? "Hay cambios en formularios académicos y administrativos sin guardar."
+      : "Hay cambios administrativos sin guardar."
+    : hasUnsavedTeacherEvaluation
+      ? studentSubmissions.hasUnsavedChanges
+        ? "Hay cambios de evaluación y de entrega sin guardar."
+        : "Hay cambios de evaluación sin guardar."
+      : "Hay cambios de entrega sin guardar.";
 
   useEffect(() => {
     if (!authPending) {
@@ -265,6 +271,7 @@ export function App() {
             userName={session?.user.name}
             studentSubmissions={studentSubmissions}
             onTeacherEvaluationDirtyChange={setHasUnsavedTeacherEvaluation}
+            onAdminDirtyChange={setHasUnsavedAdminChanges}
             onNavigate={navigate}
             onLogout={handleLogout}
           />

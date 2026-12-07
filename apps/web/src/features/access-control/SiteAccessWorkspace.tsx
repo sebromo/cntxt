@@ -23,9 +23,11 @@ const roleOptions: Array<{ code: "administrator" | "administrative" | "guest"; l
 const errorText = (error: unknown): string =>
   error instanceof Error ? error.message : "No fue posible completar la operación.";
 
-export function RolePermissionsWorkspace() {
+export function RolePermissionsWorkspace({ onDirtyChange }: { onDirtyChange: (dirty: boolean) => void }) {
   const [roles, setRoles] = useState<SiteRoleSettings[]>([]);
+  const [savedRoles, setSavedRoles] = useState<SiteRoleSettings[]>([]);
   const [access, setAccess] = useState<SiteAccessOptions | null>(null);
+  const [accessLoaded, setAccessLoaded] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -38,12 +40,35 @@ export function RolePermissionsWorkspace() {
   const refresh = async () => {
     const [roleSettings, accessOptions] = await Promise.all([api.siteRoleSettings(), api.siteAccessOptions()]);
     setRoles(roleSettings.roles);
+    setSavedRoles(roleSettings.roles);
     setAccess(accessOptions);
+    setAccessLoaded(true);
   };
 
   useEffect(() => {
-    void refresh().catch((reason: unknown) => setError(errorText(reason)));
+    void refresh().catch((reason: unknown) => {
+      setAccessLoaded(true);
+      setError(errorText(reason));
+    });
   }, []);
+
+  const hasUnsavedChanges =
+    Boolean(roleUserId || studentUserId || studentId) ||
+    roles.some((role) => {
+      const saved = savedRoles.find((item) => item.code === role.code);
+      return (
+        !saved ||
+        role.permissions.length !== saved.permissions.length ||
+        role.permissions.some((permission) => !saved.permissions.includes(permission))
+      );
+    });
+
+  useEffect(() => {
+    onDirtyChange(hasUnsavedChanges);
+    return () => onDirtyChange(false);
+  }, [hasUnsavedChanges, onDirtyChange]);
+
+  const refreshAccess = async () => setAccess(await api.siteAccessOptions());
 
   const saveRolePermissions = async (role: SiteRoleSettings) => {
     setBusy(true);
@@ -51,6 +76,7 @@ export function RolePermissionsWorkspace() {
     setNotice("");
     try {
       await api.updateSiteRolePermissions(role.code, role.permissions);
+      setSavedRoles((current) => current.map((item) => (item.code === role.code ? role : item)));
       setNotice(`Permisos actualizados para ${role.label.toLocaleLowerCase()}.`);
     } catch (reason) {
       setError(errorText(reason));
@@ -65,7 +91,8 @@ export function RolePermissionsWorkspace() {
     setNotice("");
     try {
       await api.updateSiteUserRole(userId, role, assign);
-      await refresh();
+      await refreshAccess();
+      if (assign) setRoleUserId("");
       setNotice(assign ? "Rol asignado." : "Rol retirado.");
     } catch (reason) {
       setError(errorText(reason));
@@ -76,6 +103,17 @@ export function RolePermissionsWorkspace() {
 
   const linkStudent = async () => {
     if (!studentUserId || !studentId) return;
+    const user = access?.users.find((item) => item.id === studentUserId);
+    const student = access?.students.find((item) => item.id === studentId);
+    if (
+      user &&
+      student &&
+      !window.confirm(
+        `¿Vincular la cuenta ${user.name} (${user.email}) con el registro estudiantil ${student.lastName}, ${student.firstName} (${student.id})?`
+      )
+    ) {
+      return;
+    }
     setBusy(true);
     setError("");
     setNotice("");
@@ -83,7 +121,7 @@ export function RolePermissionsWorkspace() {
       await api.linkStudent(studentId, studentUserId);
       setStudentUserId("");
       setStudentId("");
-      await refresh();
+      await refreshAccess();
       setNotice("Cuenta vinculada manualmente con el registro estudiantil.");
     } catch (reason) {
       setError(errorText(reason));
@@ -92,13 +130,14 @@ export function RolePermissionsWorkspace() {
     }
   };
 
-  const unlinkStudent = async (id: string) => {
+  const unlinkStudent = async (id: string, name: string) => {
+    if (!window.confirm(`¿Retirar el vínculo de acceso de ${name} (${id})?`)) return;
     setBusy(true);
     setError("");
     setNotice("");
     try {
       await api.unlinkStudent(id);
-      await refresh();
+      await refreshAccess();
       setNotice("Vínculo estudiantil retirado.");
     } catch (reason) {
       setError(errorText(reason));
@@ -113,7 +152,7 @@ export function RolePermissionsWorkspace() {
     setNotice("");
     try {
       await api.updateGuestProjectAccess(userId, projectId, assigned);
-      await refresh();
+      await refreshAccess();
       setNotice("Asignación de proyecto actualizada.");
     } catch (reason) {
       setError(errorText(reason));
@@ -141,6 +180,7 @@ export function RolePermissionsWorkspace() {
     access?.users.filter((user) => !user.roles.includes("student") && !user.roles.includes("administrator")) ?? [];
   const unlinkedStudents = access?.students.filter((student) => student.authUserId === null) ?? [];
   const guests = access?.users.filter((user) => user.roles.includes("guest")) ?? [];
+  const linkedStudents = access?.students.filter((student) => student.authUserId) ?? [];
 
   return (
     <div className="admin-content">
@@ -180,19 +220,26 @@ export function RolePermissionsWorkspace() {
               </button>
             </article>
           ))}
+          {roles.length === 0 && (
+            <p className="admin-muted" role={accessLoaded ? "alert" : "status"}>
+              {accessLoaded ? "No fue posible cargar los permisos por rol." : "Cargando permisos…"}
+            </p>
+          )}
         </div>
       </section>
 
       <section className="admin-section" aria-labelledby="account-roles-heading">
         <div className="admin-section-title">
           <h3 id="account-roles-heading">Roles de cuentas verificadas</h3>
-          <span className="admin-status">{access?.users.length ?? 0} cuentas</span>
+          <span className="admin-status">
+            {access ? `${access.users.length} cuentas` : accessLoaded ? "No disponible" : "Cargando…"}
+          </span>
         </div>
         <p>Docentes se habilitan con su vínculo docente; estudiantes requieren un vínculo académico explícito.</p>
         <div className="record-form-grid">
           <label className="field-label">
             Cuenta verificada
-            <select value={roleUserId} onChange={(event) => setRoleUserId(event.target.value)}>
+            <select value={roleUserId} disabled={busy} onChange={(event) => setRoleUserId(event.target.value)}>
               <option value="">Selecciona una cuenta</option>
               {access?.users.map((user) => (
                 <option key={user.id} value={user.id}>
@@ -203,7 +250,11 @@ export function RolePermissionsWorkspace() {
           </label>
           <label className="field-label">
             Rol asignable
-            <select value={roleCode} onChange={(event) => setRoleCode(event.target.value as typeof roleCode)}>
+            <select
+              value={roleCode}
+              disabled={busy}
+              onChange={(event) => setRoleCode(event.target.value as typeof roleCode)}
+            >
               {roleOptions.map((option) => (
                 <option key={option.code} value={option.code}>
                   {option.label}
@@ -215,14 +266,24 @@ export function RolePermissionsWorkspace() {
             <button
               className="button primary"
               disabled={busy || !roleUserId}
-              onClick={() => void saveUserRole(roleUserId, roleCode, true)}
+              onClick={() => {
+                const user = access?.users.find((item) => item.id === roleUserId);
+                const role = roleOptions.find((item) => item.code === roleCode);
+                if (
+                  user &&
+                  role &&
+                  window.confirm(`¿Asignar el rol ${role.label.toLocaleLowerCase()} a ${user.name} (${user.email})?`)
+                ) {
+                  void saveUserRole(roleUserId, roleCode, true);
+                }
+              }}
             >
               Asignar rol
             </button>
           </div>
         </div>
-        <div className="table-scroll">
-          <table>
+        <div className="admin-table-wrap">
+          <table className="admin-table">
             <thead>
               <tr>
                 <th scope="col">Cuenta</th>
@@ -233,13 +294,13 @@ export function RolePermissionsWorkspace() {
             <tbody>
               {access?.users.map((user) => (
                 <tr key={user.id}>
-                  <td>
+                  <td data-label="Cuenta">
                     {user.name}
                     <br />
                     <small>{user.email}</small>
                   </td>
-                  <td>{user.roles.join(", ") || "Sin rol"}</td>
-                  <td>
+                  <td data-label="Roles">{user.roles.join(", ") || "Sin rol"}</td>
+                  <td data-label="Acciones">
                     <div className="button-row compact">
                       {roleOptions
                         .filter((option) => user.roles.includes(option.code))
@@ -248,7 +309,15 @@ export function RolePermissionsWorkspace() {
                             className="button subtle"
                             disabled={busy}
                             key={option.code}
-                            onClick={() => void saveUserRole(user.id, option.code, false)}
+                            onClick={() => {
+                              if (
+                                window.confirm(
+                                  `¿Retirar el rol ${option.label.toLocaleLowerCase()} de ${user.name} (${user.email})?`
+                                )
+                              ) {
+                                void saveUserRole(user.id, option.code, false);
+                              }
+                            }}
                           >
                             Retirar {option.label.toLocaleLowerCase()}
                           </button>
@@ -257,6 +326,27 @@ export function RolePermissionsWorkspace() {
                   </td>
                 </tr>
               ))}
+              {access && access.users.length === 0 && (
+                <tr>
+                  <td className="admin-table-empty" colSpan={3}>
+                    No hay cuentas verificadas.
+                  </td>
+                </tr>
+              )}
+              {!accessLoaded && (
+                <tr>
+                  <td className="admin-table-empty" colSpan={3} role="status">
+                    Cargando cuentas verificadas…
+                  </td>
+                </tr>
+              )}
+              {accessLoaded && !access && (
+                <tr>
+                  <td className="admin-table-empty" colSpan={3} role="alert">
+                    No se pudieron cargar las cuentas verificadas.
+                  </td>
+                </tr>
+              )}
             </tbody>
           </table>
         </div>
@@ -270,7 +360,7 @@ export function RolePermissionsWorkspace() {
         <div className="record-form-grid">
           <label className="field-label">
             Cuenta institucional verificada
-            <select value={studentUserId} onChange={(event) => setStudentUserId(event.target.value)}>
+            <select value={studentUserId} disabled={busy} onChange={(event) => setStudentUserId(event.target.value)}>
               <option value="">Selecciona una cuenta</option>
               {unlinkedUsers.map((user) => (
                 <option key={user.id} value={user.id}>
@@ -281,7 +371,7 @@ export function RolePermissionsWorkspace() {
           </label>
           <label className="field-label">
             Registro académico
-            <select value={studentId} onChange={(event) => setStudentId(event.target.value)}>
+            <select value={studentId} disabled={busy} onChange={(event) => setStudentId(event.target.value)}>
               <option value="">Selecciona un estudiante</option>
               {unlinkedStudents.map((student) => (
                 <option key={student.id} value={student.id}>
@@ -301,8 +391,8 @@ export function RolePermissionsWorkspace() {
             </button>
           </div>
         </div>
-        <div className="table-scroll">
-          <table>
+        <div className="admin-table-wrap">
+          <table className="admin-table">
             <thead>
               <tr>
                 <th scope="col">Estudiante</th>
@@ -311,27 +401,52 @@ export function RolePermissionsWorkspace() {
               </tr>
             </thead>
             <tbody>
-              {access?.students
-                .filter((student) => student.authUserId)
-                .map((student) => (
-                  <tr key={student.id}>
-                    <td>
-                      {student.lastName}, {student.firstName} — {student.id}
-                      {student.institutionalEmail && (
-                        <>
-                          <br />
-                          <small>{student.institutionalEmail}</small>
-                        </>
-                      )}
-                    </td>
-                    <td>{access.users.find((user) => user.id === student.authUserId)?.email ?? student.authUserId}</td>
-                    <td>
-                      <button className="button subtle" disabled={busy} onClick={() => void unlinkStudent(student.id)}>
-                        Retirar vínculo
-                      </button>
-                    </td>
-                  </tr>
-                ))}
+              {linkedStudents.map((student) => (
+                <tr key={student.id}>
+                  <td data-label="Estudiante">
+                    {student.lastName}, {student.firstName} — {student.id}
+                    {student.institutionalEmail && (
+                      <>
+                        <br />
+                        <small>{student.institutionalEmail}</small>
+                      </>
+                    )}
+                  </td>
+                  <td data-label="Cuenta vinculada">
+                    {access?.users.find((user) => user.id === student.authUserId)?.email ?? student.authUserId}
+                  </td>
+                  <td data-label="Acciones">
+                    <button
+                      className="button subtle"
+                      disabled={busy}
+                      onClick={() => void unlinkStudent(student.id, `${student.lastName}, ${student.firstName}`)}
+                    >
+                      Retirar vínculo
+                    </button>
+                  </td>
+                </tr>
+              ))}
+              {access && linkedStudents.length === 0 && (
+                <tr>
+                  <td className="admin-table-empty" colSpan={3}>
+                    No hay estudiantes vinculados.
+                  </td>
+                </tr>
+              )}
+              {!accessLoaded && (
+                <tr>
+                  <td className="admin-table-empty" colSpan={3} role="status">
+                    Cargando vínculos estudiantiles…
+                  </td>
+                </tr>
+              )}
+              {accessLoaded && !access && (
+                <tr>
+                  <td className="admin-table-empty" colSpan={3} role="alert">
+                    No se pudieron cargar los vínculos estudiantiles.
+                  </td>
+                </tr>
+              )}
             </tbody>
           </table>
         </div>
@@ -343,7 +458,7 @@ export function RolePermissionsWorkspace() {
         </div>
         <label className="field-label">
           Cuenta con rol de invitado
-          <select value={guestUserId} onChange={(event) => setGuestUserId(event.target.value)}>
+          <select value={guestUserId} disabled={busy} onChange={(event) => setGuestUserId(event.target.value)}>
             <option value="">Selecciona una cuenta</option>
             {guests.map((guest) => (
               <option key={guest.id} value={guest.id}>

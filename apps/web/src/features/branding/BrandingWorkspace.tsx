@@ -1,15 +1,21 @@
 import { useEffect, useState, type ChangeEvent } from "react";
 import { api } from "../../api";
+import { BrandImage } from "./BrandImage";
 
 const errorText = (error: unknown): string =>
   error instanceof Error ? error.message : "No fue posible completar la operación.";
 
-export function BrandingWorkspace() {
+export function BrandingWorkspace({ onDirtyChange }: { onDirtyChange: (dirty: boolean) => void }) {
   const [logoUrl, setLogoUrl] = useState<string | null>(null);
   const [file, setFile] = useState<File | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+
+  useEffect(() => {
+    onDirtyChange(file !== null);
+    return () => onDirtyChange(false);
+  }, [file, onDirtyChange]);
 
   useEffect(() => {
     void api
@@ -42,6 +48,7 @@ export function BrandingWorkspace() {
   };
 
   const remove = async () => {
+    if (!window.confirm("¿Retirar el logotipo personalizado del sitio y restaurar el logotipo de CNTXT?")) return;
     setBusy(true);
     setError("");
     setNotice("");
@@ -73,14 +80,20 @@ export function BrandingWorkspace() {
           <h3 id="branding-heading">Identidad visual del sitio</h3>
         </div>
         <p>
-          El archivo se almacena en el volumen persistente del servicio. Se aceptan PNG, JPEG o WebP de hasta 2 MiB.
+          El archivo se almacena en el volumen persistente del servicio. Se aceptan PNG, JPEG o WebP de hasta 2 MiB. Si
+          el logo no está disponible, CNTXT se mostrará como respaldo.
         </p>
         <div className="branding-preview">
-          {logoUrl ? <img src={logoUrl} alt="Logo actual del sitio" /> : <strong>CNTXT</strong>}
+          <BrandImage
+            src={logoUrl}
+            alt="Logo actual del sitio"
+            className="branding-preview-image"
+            fallbackClassName="branding-preview-fallback"
+          />
         </div>
         <label className="field-label">
           Seleccionar nuevo logo
-          <input type="file" accept="image/png,image/jpeg,image/webp" onChange={chooseFile} />
+          <input type="file" accept="image/png,image/jpeg,image/webp" disabled={busy} onChange={chooseFile} />
         </label>
         {file && (
           <p className="muted">
@@ -92,7 +105,7 @@ export function BrandingWorkspace() {
             {busy ? "Guardando..." : "Guardar logo"}
           </button>
           {logoUrl && (
-            <button className="button subtle" disabled={busy} onClick={() => void remove()}>
+            <button className="button subtle" disabled={busy || file !== null} onClick={() => void remove()}>
               Restaurar CNTXT
             </button>
           )}

@@ -1,3 +1,4 @@
+import { useState } from "react";
 import type { PortalView } from "../navigation";
 
 interface PortalHomeProps {
@@ -8,16 +9,29 @@ interface PortalHomeProps {
 }
 
 export function PortalHome({ userName, roles, navItems, onNavigate }: PortalHomeProps) {
+  const [bannerUnavailable, setBannerUnavailable] = useState(false);
+
   return (
     <section className="portal-home" aria-labelledby="portal-home-title">
       <span className="eyebrow">CNTXT · ESPACIO DE TRABAJO</span>
       <h1 id="portal-home-title">Bienvenido{userName ? `, ${userName}` : ""}</h1>
       <p>Accede a las herramientas disponibles para tus roles: {roles.join(", ") || "sin rol asignado"}.</p>
-      <img
-        className="institution-banner"
-        src="https://lh3.googleusercontent.com/d/1hUwddEefG1UiQgir6NPqTWfjC77BH8-H"
-        alt="Banner institucional de la Institución Universitaria Pascual Bravo"
-      />
+      {bannerUnavailable ? (
+        <div
+          className="institution-banner institution-banner-fallback"
+          role="img"
+          aria-label="Identidad institucional de la Institución Universitaria Pascual Bravo"
+        >
+          <strong>Institución Universitaria Pascual Bravo</strong>
+        </div>
+      ) : (
+        <img
+          className="institution-banner"
+          src="https://lh3.googleusercontent.com/d/1hUwddEefG1UiQgir6NPqTWfjC77BH8-H"
+          alt="Banner institucional de la Institución Universitaria Pascual Bravo"
+          onError={() => setBannerUnavailable(true)}
+        />
+      )}
       {navItems.length === 1 ? (
         <div className="alert">
           Tu cuenta aún no tiene permisos de trabajo asignados. Contacta al administrador del sitio.

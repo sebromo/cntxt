@@ -9,16 +9,24 @@ const errorMessage = (error: unknown): string =>
 
 export function IdentityLinksWorkspace({
   setError,
-  setNotice
+  setNotice,
+  onDirtyChange
 }: {
   setError: (value: string) => void;
   setNotice: (value: string) => void;
+  onDirtyChange: (dirty: boolean) => void;
 }) {
   const [teachers, setTeachers] = useState<Row[]>([]);
   const [identities, setIdentities] = useState<Row[]>([]);
   const [teacherId, setTeacherId] = useState("");
   const [authUserId, setAuthUserId] = useState("");
   const [busy, setBusy] = useState(false);
+  const hasUnsavedChanges = Boolean(teacherId || authUserId);
+
+  useEffect(() => {
+    onDirtyChange(hasUnsavedChanges);
+    return () => onDirtyChange(false);
+  }, [hasUnsavedChanges, onDirtyChange]);
   const load = async () => {
     const result = await api.teacherLinks();
     setTeachers(result.teachers);
@@ -46,6 +54,7 @@ export function IdentityLinksWorkspace({
           <h3>Vínculos existentes</h3>
           <button
             className="button subtle"
+            disabled={busy}
             onClick={() => void load().catch((reason: unknown) => setError(errorMessage(reason)))}
           >
             Actualizar
@@ -67,6 +76,9 @@ export function IdentityLinksWorkspace({
                   className="button danger"
                   disabled={busy}
                   onClick={() =>
+                    window.confirm(
+                      `¿Retirar el vínculo de acceso de ${valueOf(teacher, "first_name")} ${valueOf(teacher, "last_name")} (${valueOf(teacher, "id")})?`
+                    ) &&
                     void run(async () => {
                       await api.unlinkTeacher(valueOf(teacher, "id"));
                       await load();
@@ -85,6 +97,19 @@ export function IdentityLinksWorkspace({
         <form
           onSubmit={(event) => {
             event.preventDefault();
+            const teacher = teachers.find((item) => valueOf(item, "id") === teacherId);
+            const identity = identities.find((item) => valueOf(item, "id") === authUserId);
+            if (!teacher || !identity) {
+              setError("Selecciona un docente y una cuenta verificada disponibles.");
+              return;
+            }
+            if (
+              !window.confirm(
+                `¿Vincular la cuenta verificada ${valueOf(identity, "email")} con ${valueOf(teacher, "first_name")} ${valueOf(teacher, "last_name")} (${teacherId})?`
+              )
+            ) {
+              return;
+            }
             void run(async () => {
               await api.linkTeacher(teacherId, authUserId);
               await load();
@@ -96,7 +121,7 @@ export function IdentityLinksWorkspace({
         >
           <label className="field-label">
             Docente
-            <select required value={teacherId} onChange={(event) => setTeacherId(event.target.value)}>
+            <select required value={teacherId} disabled={busy} onChange={(event) => setTeacherId(event.target.value)}>
               <option value="">Seleccionar docente sin vínculo</option>
               {teachers
                 .filter((teacher) => !teacher.auth_user_id)
@@ -109,7 +134,7 @@ export function IdentityLinksWorkspace({
           </label>
           <label className="field-label">
             Cuenta Better Auth verificada
-            <select required value={authUserId} onChange={(event) => setAuthUserId(event.target.value)}>
+            <select required value={authUserId} disabled={busy} onChange={(event) => setAuthUserId(event.target.value)}>
               <option value="">Seleccionar cuenta sin vínculo</option>
               {identities.map((identity) => (
                 <option key={valueOf(identity, "id")} value={valueOf(identity, "id")}>

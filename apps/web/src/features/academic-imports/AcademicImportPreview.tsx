@@ -11,6 +11,7 @@ const legacyNotice = (summary: AdminImport["summary"]): string | undefined => {
 export function AcademicImportPreview({
   selected,
   rows,
+  rowsLoaded,
   rowKind,
   rowOffset,
   rowTotal,
@@ -21,6 +22,7 @@ export function AcademicImportPreview({
 }: {
   selected: AdminImport | null;
   rows: Row[];
+  rowsLoaded: boolean;
   rowKind: RowKind;
   rowOffset: number;
   rowTotal: number;
@@ -93,7 +95,7 @@ export function AcademicImportPreview({
               Ver diferencias locales
             </button>
           </div>
-          {rows.length > 0 && (
+          {rowsLoaded && (
             <>
               <div className="admin-row-heading">
                 <h4>
@@ -118,7 +120,7 @@ export function AcademicImportPreview({
                   <tbody>
                     {rows.map((row, index) => (
                       <tr key={`${String(row.rowNumber)}-${index}`}>
-                        <td>
+                        <td data-label="Fila / alcance">
                           {row.rowNumber === null
                             ? `${String(row.scope)} / ${String(row.entityType)}`
                             : `Fila ${String(row.rowNumber)} / ${String(row.entityType)}`}
@@ -126,7 +128,7 @@ export function AcademicImportPreview({
                             ? ` · ${String(row.affectedRows)} filas`
                             : ""}
                         </td>
-                        <td>
+                        <td data-label="Detalle">
                           {rowKind !== "discrepancies"
                             ? String(
                                 (row.issues as Array<{ message?: string }> | undefined)?.[0]?.message ?? row.code ?? ""
@@ -135,13 +137,20 @@ export function AcademicImportPreview({
                         </td>
                       </tr>
                     ))}
+                    {rows.length === 0 && (
+                      <tr>
+                        <td className="admin-table-empty" colSpan={2}>
+                          No hay incidencias ni diferencias para mostrar en esta categoría.
+                        </td>
+                      </tr>
+                    )}
                   </tbody>
                 </table>
               </div>
               <div className="admin-pagination">
                 <button
                   className="button subtle"
-                  disabled={rowOffset === 0}
+                  disabled={busy || rowOffset === 0}
                   onClick={() => onLoadRows(selected, rowKind, Math.max(0, rowOffset - 50))}
                 >
                   Anterior
@@ -151,7 +160,7 @@ export function AcademicImportPreview({
                 </span>
                 <button
                   className="button subtle"
-                  disabled={rowOffset + 50 >= rowTotal}
+                  disabled={busy || rowOffset + 50 >= rowTotal}
                   onClick={() => onLoadRows(selected, rowKind, rowOffset + 50)}
                 >
                   Siguiente

@@ -45,30 +45,55 @@ const errorMessage = (error: unknown): string =>
 
 export function AcademicRecordsWorkspace({
   setError,
-  setNotice
+  setNotice,
+  onDirtyChange
 }: {
   setError: (value: string) => void;
   setNotice: (value: string) => void;
+  onDirtyChange: (dirty: boolean) => void;
 }) {
   const [entity, setEntity] = useState<AdminEntity>("teacher");
   const [search, setSearch] = useState("");
   const [period, setPeriod] = useState("");
   const [records, setRecords] = useState<Row[]>([]);
+  const [rowsLoaded, setRowsLoaded] = useState(false);
+  const [rowsLoadFailed, setRowsLoadFailed] = useState(false);
   const [total, setTotal] = useState(0);
   const [offset, setOffset] = useState(0);
   const [selected, setSelected] = useState<Row | null>(null);
   const [key, setKey] = useState<Record<string, string>>({});
+  const [newRecordKeyBaseline, setNewRecordKeyBaseline] = useState<Record<string, string>>({});
   const [fields, setFields] = useState<Record<string, string>>({});
   const [creating, setCreating] = useState(false);
   const [busy, setBusy] = useState(false);
   const definition = recordFields[entity];
+  const hasUnsavedChanges = Boolean(
+    selected
+      ? definition.fields.some((field) => fields[field] !== valueOf(selected, field))
+      : creating &&
+          (Object.values(fields).some((value) => value.length > 0) ||
+            definition.keys.some((field) => key[field] !== newRecordKeyBaseline[field]))
+  );
+
+  useEffect(() => {
+    onDirtyChange(hasUnsavedChanges);
+    return () => onDirtyChange(false);
+  }, [hasUnsavedChanges, onDirtyChange]);
 
   const load = async (nextOffset = 0) => {
-    const result = await api.adminRecords(entity, search, period, nextOffset);
-    setRecords(result.records);
-    setTotal(result.total);
-    setOffset(nextOffset);
-    return result;
+    setRowsLoaded(false);
+    setRowsLoadFailed(false);
+    try {
+      const result = await api.adminRecords(entity, search, period, nextOffset);
+      setRecords(result.records);
+      setTotal(result.total);
+      setOffset(nextOffset);
+      setRowsLoaded(true);
+      return result;
+    } catch (reason) {
+      setRowsLoadFailed(true);
+      throw reason;
+    }
   };
   useEffect(() => {
     setSelected(null);
@@ -77,6 +102,10 @@ export function AcademicRecordsWorkspace({
     setFields({});
     void load().catch((reason: unknown) => setError(errorMessage(reason)));
   }, [entity]);
+
+  const confirmDiscard = () =>
+    !hasUnsavedChanges ||
+    window.confirm("Hay cambios en el formulario académico sin guardar. ¿Continuar y descartarlos?");
 
   const run = async (operation: () => Promise<unknown>) => {
     setBusy(true);
@@ -90,7 +119,7 @@ export function AcademicRecordsWorkspace({
       setBusy(false);
     }
   };
-  const selectRecord = (row: Row) => {
+  const showRecord = (row: Row) => {
     setSelected(row);
     setCreating(false);
     const values: Record<string, string> = {};
@@ -109,10 +138,17 @@ export function AcademicRecordsWorkspace({
     setKey(values);
     setFields(Object.fromEntries(definition.fields.map((field) => [field, valueOf(row, field)])));
   };
+  const selectRecord = (row: Row) => {
+    if (!confirmDiscard()) return;
+    showRecord(row);
+  };
   const newRecord = () => {
+    if (!confirmDiscard()) return;
     setSelected(null);
     setCreating(true);
-    setKey(Object.fromEntries(definition.keys.map((field) => [field, field === "period_id" ? period : ""])));
+    const initialKey = Object.fromEntries(definition.keys.map((field) => [field, field === "period_id" ? period : ""]));
+    setNewRecordKeyBaseline(initialKey);
+    setKey(initialKey);
     setFields(Object.fromEntries(definition.fields.map((field) => [field, ""])));
   };
   const save = (event: FormEvent) => {
@@ -125,15 +161,31 @@ export function AcademicRecordsWorkspace({
       setSelected(null);
     });
   };
+  const title = (row: Row) =>
+    `${valueOf(row, "id") || valueOf(row, "group_id")} ${valueOf(row, "first_name")} ${valueOf(row, "last_name")} ${valueOf(row, "course_name")}`.trim();
   const removeOverride = (field: string) =>
     void run(async () => {
+      if (
+        !window.confirm(
+          `¿Retirar la corrección local «${labels[field] ?? field}» de ${selected ? title(selected) : "este registro"}?${hasUnsavedChanges ? " También se descartarán los cambios no guardados del formulario." : ""}`
+        )
+      ) {
+        return;
+      }
       await api.removeAdminOverride(entity, key, field);
       setNotice(`Corrección retirada: ${labels[field] ?? field}.`);
       const refreshed = await load(offset);
-      if (selected) selectRecord(refreshed.records.find((record) => record.id === selected.id) ?? selected);
+      if (selected) showRecord(refreshed.records.find((record) => record.id === selected.id) ?? selected);
     });
-  const title = (row: Row) =>
-    `${valueOf(row, "id") || valueOf(row, "group_id")} ${valueOf(row, "first_name")} ${valueOf(row, "last_name")} ${valueOf(row, "course_name")}`.trim();
+  const changeEntity = (nextEntity: AdminEntity) => {
+    if (nextEntity === entity || !confirmDiscard()) return;
+    setEntity(nextEntity);
+  };
+  const closeForm = () => {
+    if (!confirmDiscard()) return;
+    setSelected(null);
+    setCreating(false);
+  };
 
   return (
     <div className="admin-content">
@@ -141,7 +193,11 @@ export function AcademicRecordsWorkspace({
         <div className="record-toolbar">
           <label className="field-label">
             Entidad
-            <select value={entity} onChange={(event) => setEntity(event.target.value as AdminEntity)}>
+            <select
+              value={entity}
+              disabled={busy}
+              onChange={(event) => changeEntity(event.target.value as AdminEntity)}
+            >
               {Object.entries(entityLabels).map(([value, label]) => (
                 <option key={value} value={value}>
                   {label}
@@ -153,6 +209,7 @@ export function AcademicRecordsWorkspace({
             Buscar
             <input
               value={search}
+              disabled={busy}
               onChange={(event) => setSearch(event.target.value)}
               onKeyDown={(event) => {
                 if (event.key === "Enter") void run(() => load());
@@ -162,13 +219,13 @@ export function AcademicRecordsWorkspace({
           {(entity === "group" || entity === "enrollment") && (
             <label className="field-label">
               Período
-              <input value={period} onChange={(event) => setPeriod(event.target.value)} />
+              <input value={period} disabled={busy} onChange={(event) => setPeriod(event.target.value)} />
             </label>
           )}
           <button className="button subtle" disabled={busy} onClick={() => void run(() => load())}>
             Buscar
           </button>
-          <button className="button primary" onClick={newRecord}>
+          <button className="button primary" disabled={busy} onClick={newRecord}>
             Nuevo registro
           </button>
         </div>
@@ -184,27 +241,43 @@ export function AcademicRecordsWorkspace({
             <tbody>
               {records.map((row, index) => (
                 <tr key={`${valueOf(row, "period")}-${valueOf(row, "id")}-${index}`}>
-                  <td>
-                    <button className="admin-record-link" onClick={() => selectRecord(row)}>
+                  <td data-label="Registro">
+                    <button className="admin-record-link" disabled={busy} onClick={() => selectRecord(row)}>
                       {title(row) || valueOf(row, "student_id")}
                     </button>
                   </td>
-                  <td>
+                  <td data-label="Datos efectivos">
                     {Object.entries(row)
                       .filter(([name]) => !["total", "id", "active"].includes(name))
                       .map(([name, value]) => `${labels[name] ?? name}: ${String(value ?? "")}`)
                       .join(" · ")}
                   </td>
-                  <td>{row.active === undefined ? "" : row.active ? "Activo" : "Inactivo"}</td>
+                  <td data-label="Estado">{row.active === undefined ? "" : row.active ? "Activo" : "Inactivo"}</td>
                 </tr>
               ))}
+              {rowsLoaded && records.length === 0 && (
+                <tr>
+                  <td className="admin-table-empty" colSpan={3}>
+                    No hay registros con estos criterios.
+                  </td>
+                </tr>
+              )}
+              {!rowsLoaded && (
+                <tr>
+                  <td className="admin-table-empty" colSpan={3} role={rowsLoadFailed ? "alert" : "status"}>
+                    {rowsLoadFailed
+                      ? "No se pudieron cargar los registros. Intenta buscar nuevamente."
+                      : "Cargando registros…"}
+                  </td>
+                </tr>
+              )}
             </tbody>
           </table>
         </div>
         <div className="admin-pagination">
           <button
             className="button subtle"
-            disabled={!offset}
+            disabled={busy || !offset}
             onClick={() => void run(() => load(Math.max(0, offset - 50)))}
           >
             Anterior
@@ -214,7 +287,7 @@ export function AcademicRecordsWorkspace({
           </span>
           <button
             className="button subtle"
-            disabled={offset + 50 >= total}
+            disabled={busy || offset + 50 >= total}
             onClick={() => void run(() => load(offset + 50))}
           >
             Siguiente
@@ -227,14 +300,7 @@ export function AcademicRecordsWorkspace({
             <h3>
               {creating ? `Crear ${entityLabels[entity].toLowerCase().slice(0, -1)}` : "Editar correcciones locales"}
             </h3>
-            <button
-              type="button"
-              className="button subtle"
-              onClick={() => {
-                setSelected(null);
-                setCreating(false);
-              }}
-            >
+            <button type="button" className="button subtle" disabled={busy} onClick={closeForm}>
               Cerrar
             </button>
           </div>
@@ -246,6 +312,7 @@ export function AcademicRecordsWorkspace({
                   required
                   value={key[field] ?? ""}
                   readOnly={!creating}
+                  disabled={busy}
                   onChange={(event) => setKey({ ...key, [field]: event.target.value })}
                 />
               </label>
@@ -257,6 +324,7 @@ export function AcademicRecordsWorkspace({
                   <select
                     required
                     value={fields[field] ?? ""}
+                    disabled={busy}
                     onChange={(event) => setFields({ ...fields, [field]: event.target.value })}
                   >
                     <option value="">Seleccionar</option>
@@ -267,6 +335,7 @@ export function AcademicRecordsWorkspace({
                   <input
                     required={creating}
                     value={fields[field] ?? ""}
+                    disabled={busy}
                     onChange={(event) => setFields({ ...fields, [field]: event.target.value })}
                   />
                 )}

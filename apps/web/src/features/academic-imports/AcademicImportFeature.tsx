@@ -11,33 +11,57 @@ const errorMessage = (error: unknown): string =>
 
 export function AcademicImportFeature({
   setError,
-  setNotice
+  setNotice,
+  onDirtyChange
 }: {
   setError: (value: string) => void;
   setNotice: (value: string) => void;
+  onDirtyChange: (dirty: boolean) => void;
 }) {
   const [history, setHistory] = useState<AdminImport[]>([]);
+  const [historyLoaded, setHistoryLoaded] = useState(false);
+  const [historyLoadFailed, setHistoryLoadFailed] = useState(false);
   const [selected, setSelected] = useState<AdminImport | null>(null);
   const [file, setFile] = useState<File | null>(null);
   const [rows, setRows] = useState<Row[]>([]);
+  const [rowsLoaded, setRowsLoaded] = useState(false);
   const [rowKind, setRowKind] = useState<RowKind>("errors");
   const [rowOffset, setRowOffset] = useState(0);
   const [rowTotal, setRowTotal] = useState(0);
   const [busy, setBusy] = useState(false);
 
-  const loadHistory = async () => setHistory(await api.adminImports());
+  useEffect(() => {
+    onDirtyChange(file !== null);
+    return () => onDirtyChange(false);
+  }, [file, onDirtyChange]);
+
+  const loadHistory = async () => {
+    try {
+      setHistory(await api.adminImports());
+      setHistoryLoaded(true);
+      setHistoryLoadFailed(false);
+    } catch (reason) {
+      setHistoryLoaded(true);
+      setHistoryLoadFailed(true);
+      throw reason;
+    }
+  };
   const loadRows = async (batch: AdminImport, kind = rowKind, offset = 0) => {
+    setRowsLoaded(false);
     const result = await api.adminImportRows(batch.importId, kind, offset);
     setRows(result.rows);
     setRowTotal(result.total);
     setRowKind(kind);
     setRowOffset(offset);
+    setRowsLoaded(true);
   };
 
   useEffect(() => {
     void (async () => {
       const batches = await api.adminImports();
       setHistory(batches);
+      setHistoryLoaded(true);
+      setHistoryLoadFailed(false);
       const pending = batches.find((batch) => batch.status === "ready");
       if (!pending) return;
       setSelected(pending);
@@ -47,7 +71,12 @@ export function AcademicImportFeature({
       setRows(result.rows);
       setRowTotal(result.total);
       setRowKind(kind);
-    })().catch((reason: unknown) => setError(errorMessage(reason)));
+      setRowsLoaded(true);
+    })().catch((reason: unknown) => {
+      setHistoryLoaded(true);
+      setHistoryLoadFailed(true);
+      setError(errorMessage(reason));
+    });
   }, []);
 
   useEffect(() => {
@@ -111,6 +140,7 @@ export function AcademicImportFeature({
       if (selected?.importId === batch.importId) {
         setSelected(null);
         setRows([]);
+        setRowsLoaded(false);
         setRowOffset(0);
         setRowTotal(0);
       }
@@ -120,6 +150,7 @@ export function AcademicImportFeature({
   const selectBatch = (batch: AdminImport) => {
     setSelected(batch);
     setRows([]);
+    setRowsLoaded(false);
     setRowOffset(0);
     setRowTotal(0);
     if (batch.errorRows > 0) {
@@ -171,7 +202,12 @@ export function AcademicImportFeature({
         <div className="admin-upload-row">
           <label className="field-label">
             Archivo CSV
-            <input type="file" accept=".csv,text/csv" onChange={(event) => setFile(event.target.files?.[0] ?? null)} />
+            <input
+              type="file"
+              accept=".csv,text/csv"
+              disabled={busy}
+              onChange={(event) => setFile(event.target.files?.[0] ?? null)}
+            />
           </label>
           <button className="button primary" disabled={busy || !file} onClick={() => void upload()}>
             {busy ? "Procesando..." : "Validar archivo"}
@@ -187,6 +223,8 @@ export function AcademicImportFeature({
       <div className="admin-two-column">
         <AcademicImportHistory
           history={history}
+          loaded={historyLoaded}
+          loadFailed={historyLoadFailed}
           selectedImportId={selected?.importId ?? null}
           busy={busy}
           onRefresh={() => void loadHistory().catch((reason: unknown) => setError(errorMessage(reason)))}
@@ -196,6 +234,7 @@ export function AcademicImportFeature({
         <AcademicImportPreview
           selected={selected}
           rows={rows}
+          rowsLoaded={rowsLoaded}
           rowKind={rowKind}
           rowOffset={rowOffset}
           rowTotal={rowTotal}

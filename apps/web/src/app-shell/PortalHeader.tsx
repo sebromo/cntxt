@@ -1,5 +1,6 @@
 import type { MouseEvent } from "react";
 import { getPortalPath, type PortalView } from "../navigation";
+import { BrandImage } from "../features/branding";
 
 interface PortalHeaderProps {
   logoUrl: string | null;
@@ -18,7 +19,7 @@ export function PortalHeader({ logoUrl, accountName, navItems, activeView, onNav
         href={getPortalPath("home")}
         onClick={(event) => handleNavigation(event, "home", onNavigate)}
       >
-        {logoUrl ? <img src={logoUrl} alt="" /> : <strong>CNTXT</strong>}
+        <BrandImage src={logoUrl} alt="" className="portal-brand-logo" />
         <span>Proyectos de aula</span>
       </a>
       <nav className="portal-nav" aria-label="Navegación principal">

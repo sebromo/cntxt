@@ -4,15 +4,25 @@ import { Actions, messageOf, Page } from "../ServerAdminComponents";
 export function GeneralSettings({
   settings,
   onSaved,
-  onError
+  onError,
+  onDirtyChange
 }: {
   settings: ServerSettings;
   onSaved: (settings: ServerSettings) => void;
   onError: (message: string) => void;
+  onDirtyChange: (dirty: boolean) => void;
 }) {
   const [form, setForm] = useState(settings.general);
   const [busy, setBusy] = useState(false);
   useEffect(() => setForm(settings.general), [settings]);
+  const hasUnsavedChanges =
+    form.supportContact !== settings.general.supportContact ||
+    form.supportEmail !== settings.general.supportEmail ||
+    form.institutionalContact !== settings.general.institutionalContact;
+  useEffect(() => {
+    onDirtyChange(hasUnsavedChanges);
+    return () => onDirtyChange(false);
+  }, [hasUnsavedChanges, onDirtyChange]);
   const save = async () => {
     setBusy(true);
     onError("");
@@ -31,6 +41,7 @@ export function GeneralSettings({
           Contacto de soporte
           <input
             value={form.supportContact}
+            disabled={busy}
             maxLength={160}
             onChange={(event) => setForm({ ...form, supportContact: event.target.value })}
           />
@@ -40,6 +51,7 @@ export function GeneralSettings({
           <input
             type="email"
             value={form.supportEmail}
+            disabled={busy}
             maxLength={254}
             onChange={(event) => setForm({ ...form, supportEmail: event.target.value })}
           />
@@ -49,6 +61,7 @@ export function GeneralSettings({
           <textarea
             rows={4}
             value={form.institutionalContact}
+            disabled={busy}
             maxLength={500}
             onChange={(event) => setForm({ ...form, institutionalContact: event.target.value })}
           />
@@ -62,15 +75,24 @@ export function GeneralSettings({
 export function SessionSettings({
   settings,
   onSaved,
-  onError
+  onError,
+  onDirtyChange
 }: {
   settings: ServerSettings;
   onSaved: (settings: ServerSettings) => void;
   onError: (message: string) => void;
+  onDirtyChange: (dirty: boolean) => void;
 }) {
   const [form, setForm] = useState(settings.sessions);
   const [busy, setBusy] = useState(false);
   useEffect(() => setForm(settings.sessions), [settings]);
+  const hasUnsavedChanges =
+    form.lifetimeMinutes !== settings.sessions.lifetimeMinutes ||
+    form.refreshMinutes !== settings.sessions.refreshMinutes;
+  useEffect(() => {
+    onDirtyChange(hasUnsavedChanges);
+    return () => onDirtyChange(false);
+  }, [hasUnsavedChanges, onDirtyChange]);
   const save = async () => {
     setBusy(true);
     onError("");
@@ -95,6 +117,7 @@ export function SessionSettings({
             min={5}
             max={43200}
             value={form.lifetimeMinutes}
+            disabled={busy}
             onChange={(event) => setForm({ ...form, lifetimeMinutes: Number(event.target.value) })}
           />
         </label>
@@ -105,6 +128,7 @@ export function SessionSettings({
             min={1}
             max={43200}
             value={form.refreshMinutes}
+            disabled={busy}
             onChange={(event) => setForm({ ...form, refreshMinutes: Number(event.target.value) })}
           />
         </label>

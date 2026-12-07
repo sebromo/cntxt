@@ -4,15 +4,23 @@ import { Actions, messageOf, Page } from "../ServerAdminComponents";
 export function MaintenanceSettings({
   settings,
   onSaved,
-  onError
+  onError,
+  onDirtyChange
 }: {
   settings: ServerSettings;
   onSaved: (settings: ServerSettings) => void;
   onError: (message: string) => void;
+  onDirtyChange: (dirty: boolean) => void;
 }) {
   const [form, setForm] = useState(settings.maintenance);
   const [busy, setBusy] = useState(false);
   useEffect(() => setForm(settings.maintenance), [settings]);
+  const hasUnsavedChanges =
+    form.enabled !== settings.maintenance.enabled || form.message !== settings.maintenance.message;
+  useEffect(() => {
+    onDirtyChange(hasUnsavedChanges);
+    return () => onDirtyChange(false);
+  }, [hasUnsavedChanges, onDirtyChange]);
   const save = async () => {
     if (
       form.enabled &&
@@ -42,6 +50,7 @@ export function MaintenanceSettings({
           <input
             type="checkbox"
             checked={form.enabled}
+            disabled={busy}
             onChange={(event) => setForm({ ...form, enabled: event.target.checked })}
           />
           Activar modo de mantenimiento
@@ -52,6 +61,7 @@ export function MaintenanceSettings({
             rows={4}
             maxLength={500}
             value={form.message}
+            disabled={busy}
             onChange={(event) => setForm({ ...form, message: event.target.value })}
           />
         </label>

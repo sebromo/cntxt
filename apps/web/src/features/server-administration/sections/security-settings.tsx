@@ -1,7 +1,13 @@
 import { useEffect, useState } from "react";
 import { api, type AdminAuthSettings } from "../../../api";
 import { Loading, messageOf, Page } from "../ServerAdminComponents";
-export function HttpSettings({ onError }: { onError: (message: string) => void }) {
+export function HttpSettings({
+  onError,
+  onDirtyChange
+}: {
+  onError: (message: string) => void;
+  onDirtyChange: (dirty: boolean) => void;
+}) {
   const [settings, setSettings] = useState<AdminAuthSettings | null>(null);
   const [authBaseURL, setAuthBaseURL] = useState("");
   const [allowedOrigins, setAllowedOrigins] = useState("");
@@ -17,6 +23,13 @@ export function HttpSettings({ onError }: { onError: (message: string) => void }
       .then(apply)
       .catch((reason: unknown) => onError(messageOf(reason)));
   }, []);
+  const hasUnsavedChanges = Boolean(
+    settings && (authBaseURL !== settings.authBaseURL || allowedOrigins !== settings.allowedOrigins.join("\n"))
+  );
+  useEffect(() => {
+    onDirtyChange(hasUnsavedChanges);
+    return () => onDirtyChange(false);
+  }, [hasUnsavedChanges, onDirtyChange]);
   const callbackUrl = (() => {
     try {
       return new URL("/api/auth/callback/google", authBaseURL).toString();
@@ -64,7 +77,13 @@ export function HttpSettings({ onError }: { onError: (message: string) => void }
         <div className="server-settings-card">
           <label className="field-label">
             URL pública de autenticación
-            <input type="url" required value={authBaseURL} onChange={(event) => setAuthBaseURL(event.target.value)} />
+            <input
+              type="url"
+              required
+              value={authBaseURL}
+              disabled={busy}
+              onChange={(event) => setAuthBaseURL(event.target.value)}
+            />
           </label>
           <label className="field-label">
             Orígenes web permitidos
@@ -72,6 +91,7 @@ export function HttpSettings({ onError }: { onError: (message: string) => void }
               rows={4}
               required
               value={allowedOrigins}
+              disabled={busy}
               onChange={(event) => setAllowedOrigins(event.target.value)}
             />
             <small>Un origen por línea. Debe incluir el origen exacto del navegador; no se aceptan rutas.</small>
@@ -100,10 +120,12 @@ export function HttpSettings({ onError }: { onError: (message: string) => void }
 
 export function AuthenticationSettings({
   onError,
-  onNotice
+  onNotice,
+  onDirtyChange
 }: {
   onError: (message: string) => void;
   onNotice: (message: string) => void;
+  onDirtyChange: (dirty: boolean) => void;
 }) {
   const [settings, setSettings] = useState<AdminAuthSettings | null>(null);
   const [allowedDomains, setAllowedDomains] = useState("");
@@ -123,6 +145,17 @@ export function AuthenticationSettings({
       .then(apply)
       .catch((reason: unknown) => onError(messageOf(reason)));
   }, []);
+  const hasUnsavedChanges = Boolean(
+    settings &&
+    (allowedDomains !== settings.allowedDomains.join("\n") ||
+      passwordEnabled !== settings.passwordEnabled ||
+      googleClientId !== settings.googleClientId ||
+      googleClientSecret.length > 0)
+  );
+  useEffect(() => {
+    onDirtyChange(hasUnsavedChanges);
+    return () => onDirtyChange(false);
+  }, [hasUnsavedChanges, onDirtyChange]);
   const save = async (clearGoogleClient = false) => {
     if (!settings) return;
     setBusy(true);
@@ -150,6 +183,11 @@ export function AuthenticationSettings({
       setBusy(false);
     }
   };
+  const cancel = () => {
+    if (!settings) return;
+    apply(settings);
+    setGoogleClientSecret("");
+  };
   return (
     <Page
       title="Autenticación"
@@ -171,6 +209,7 @@ export function AuthenticationSettings({
               <input
                 type="checkbox"
                 checked={passwordEnabled}
+                disabled={busy}
                 onChange={(event) => setPasswordEnabled(event.target.checked)}
               />{" "}
               Correo y contraseña
@@ -188,6 +227,7 @@ export function AuthenticationSettings({
               rows={3}
               required
               value={allowedDomains}
+              disabled={busy}
               onChange={(event) => setAllowedDomains(event.target.value)}
             />
             <small>
@@ -199,6 +239,7 @@ export function AuthenticationSettings({
             Google Client ID
             <input
               value={googleClientId}
+              disabled={busy}
               autoComplete="off"
               onChange={(event) => setGoogleClientId(event.target.value)}
             />
@@ -209,6 +250,7 @@ export function AuthenticationSettings({
               type="password"
               autoComplete="new-password"
               value={googleClientSecret}
+              disabled={busy}
               onChange={(event) => setGoogleClientSecret(event.target.value)}
               placeholder={
                 settings.googleConfigured ? "Vacío para conservar el secreto" : "Ingresa el secreto del cliente"
@@ -224,7 +266,7 @@ export function AuthenticationSettings({
             <button className="button primary" disabled={busy} onClick={() => void save()}>
               {busy ? "Guardando…" : "Guardar cambios"}
             </button>
-            <button className="button subtle" disabled={busy} onClick={() => settings && apply(settings)}>
+            <button className="button subtle" disabled={busy} onClick={cancel}>
               Cancelar
             </button>
             {settings.googleConfigured && (

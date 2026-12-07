@@ -43,6 +43,7 @@ interface WorkspaceContentProps {
   userName?: string;
   studentSubmissions: StudentSubmissionsState;
   onTeacherEvaluationDirtyChange: (dirty: boolean) => void;
+  onAdminDirtyChange: (dirty: boolean) => void;
   onNavigate: (view: PortalView) => void;
   onLogout: () => void;
 }
@@ -60,6 +61,7 @@ export function WorkspaceContent({
   userName,
   studentSubmissions,
   onTeacherEvaluationDirtyChange,
+  onAdminDirtyChange,
   onNavigate,
   onLogout
 }: WorkspaceContentProps) {
@@ -69,21 +71,30 @@ export function WorkspaceContent({
   if (activeView === "site-admin" && siteAccess.isAdmin) {
     return (
       <WorkspaceLoad fallback="Cargando administración...">
-        <AdminPanel isSiteAdmin={siteAccess.isAdmin} permissions={permissions} onClose={() => onNavigate("home")} />
+        <AdminPanel
+          isSiteAdmin={siteAccess.isAdmin}
+          permissions={permissions}
+          onClose={() => onNavigate("home")}
+          onDirtyChange={onAdminDirtyChange}
+        />
       </WorkspaceLoad>
     );
   }
   if (activeView === "academic-admin") {
     return (
       <WorkspaceLoad fallback="Cargando administración académica...">
-        <AcademicAdminFeature permissions={permissions} onClose={() => onNavigate("home")} />
+        <AcademicAdminFeature
+          permissions={permissions}
+          onClose={() => onNavigate("home")}
+          onDirtyChange={onAdminDirtyChange}
+        />
       </WorkspaceLoad>
     );
   }
   if (activeView === "server-admin" && siteAccess.isAdmin) {
     return (
       <WorkspaceLoad fallback="Cargando configuración del servidor...">
-        <ServerAdminPanel onClose={() => onNavigate("home")} />
+        <ServerAdminPanel onClose={() => onNavigate("home")} onDirtyChange={onAdminDirtyChange} />
       </WorkspaceLoad>
     );
   }

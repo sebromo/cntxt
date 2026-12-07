@@ -9,9 +9,17 @@ const errorMessage = (error: unknown): string =>
 export function AuditWorkspace({ setError }: { setError: (value: string) => void }) {
   const [result, setResult] = useState<{ total: number; rows: Row[] }>({ total: 0, rows: [] });
   const [offset, setOffset] = useState(0);
+  const [loadStatus, setLoadStatus] = useState<"loading" | "ready" | "error">("loading");
   const load = async (nextOffset = 0) => {
-    setResult(await api.adminAudit(nextOffset));
-    setOffset(nextOffset);
+    setLoadStatus("loading");
+    try {
+      setResult(await api.adminAudit(nextOffset));
+      setOffset(nextOffset);
+      setLoadStatus("ready");
+    } catch (reason) {
+      setLoadStatus("error");
+      throw reason;
+    }
   };
   useEffect(() => {
     void load().catch((reason: unknown) => setError(errorMessage(reason)));
@@ -22,9 +30,10 @@ export function AuditWorkspace({ setError }: { setError: (value: string) => void
         <h3>Historial de cambios</h3>
         <button
           className="button subtle"
+          disabled={loadStatus === "loading"}
           onClick={() => void load().catch((reason: unknown) => setError(errorMessage(reason)))}
         >
-          Actualizar
+          {loadStatus === "loading" ? "Cargando…" : "Actualizar"}
         </button>
       </div>
       <div className="admin-table-wrap">
@@ -40,26 +49,48 @@ export function AuditWorkspace({ setError }: { setError: (value: string) => void
             </tr>
           </thead>
           <tbody>
-            {result.rows.map((row) => (
-              <tr key={valueOf(row, "id")}>
-                <td>{new Date(valueOf(row, "createdAt")).toLocaleString()}</td>
-                <td>{valueOf(row, "actor")}</td>
-                <td>{valueOf(row, "action")}</td>
-                <td>{valueOf(row, "entity")}</td>
-                <td>{JSON.stringify(row.key)}</td>
-                <td>
-                  {valueOf(row, "field") || ""}{" "}
-                  {valueOf(row, "old") && `· ${valueOf(row, "old")} → ${valueOf(row, "new")}`}
+            {loadStatus === "ready" &&
+              result.rows.map((row) => (
+                <tr key={valueOf(row, "id")}>
+                  <td data-label="Fecha">{new Date(valueOf(row, "createdAt")).toLocaleString()}</td>
+                  <td data-label="Actor">{valueOf(row, "actor")}</td>
+                  <td data-label="Acción">{valueOf(row, "action")}</td>
+                  <td data-label="Entidad">{valueOf(row, "entity")}</td>
+                  <td data-label="Clave">{JSON.stringify(row.key)}</td>
+                  <td data-label="Detalle">
+                    {valueOf(row, "field") || ""}{" "}
+                    {valueOf(row, "old") && `· ${valueOf(row, "old")} → ${valueOf(row, "new")}`}
+                  </td>
+                </tr>
+              ))}
+            {loadStatus === "ready" && result.rows.length === 0 && (
+              <tr>
+                <td className="admin-table-empty" colSpan={6}>
+                  No hay cambios registrados.
                 </td>
               </tr>
-            ))}
+            )}
+            {loadStatus === "loading" && (
+              <tr>
+                <td className="admin-table-empty" colSpan={6} role="status">
+                  Cargando historial…
+                </td>
+              </tr>
+            )}
+            {loadStatus === "error" && (
+              <tr>
+                <td className="admin-table-empty" colSpan={6} role="alert">
+                  No se pudo cargar el historial. Selecciona Actualizar para reintentar.
+                </td>
+              </tr>
+            )}
           </tbody>
         </table>
       </div>
       <div className="admin-pagination">
         <button
           className="button subtle"
-          disabled={!offset}
+          disabled={loadStatus !== "ready" || !offset}
           onClick={() => void load(Math.max(0, offset - 50)).catch((reason: unknown) => setError(errorMessage(reason)))}
         >
           Anterior
@@ -67,7 +98,7 @@ export function AuditWorkspace({ setError }: { setError: (value: string) => void
         <span>{result.total} registros</span>
         <button
           className="button subtle"
-          disabled={offset + 50 >= result.total}
+          disabled={loadStatus !== "ready" || offset + 50 >= result.total}
           onClick={() => void load(offset + 50).catch((reason: unknown) => setError(errorMessage(reason)))}
         >
           Siguiente

@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { api, type AuthOptions } from "../../api";
 import { authClient } from "../../auth";
+import { BrandImage } from "../branding";
 
 export function LoginFeature({ error }: { error: string }) {
   const [busy, setBusy] = useState(false);
@@ -53,7 +54,12 @@ export function LoginFeature({ error }: { error: string }) {
     <main className="login">
       <aside className="login-visual" aria-label="CNTXT, proyectos de aula">
         <div className="login-visual-brand">
-          {siteLogoUrl ? <img src={siteLogoUrl} alt="CNTXT" /> : <strong>CNTXT</strong>}
+          <BrandImage
+            src={siteLogoUrl}
+            alt="CNTXT"
+            className="login-visual-logo"
+            fallbackClassName="login-visual-logo-fallback"
+          />
           <span>PROYECTOS DE AULA</span>
         </div>
         <div className="login-visual-copy">
@@ -65,7 +71,7 @@ export function LoginFeature({ error }: { error: string }) {
       </aside>
       <section className="login-panel" aria-labelledby="login-title">
         <div className="login-brand-mark" aria-label="CNTXT">
-          {siteLogoUrl ? <img src={siteLogoUrl} alt="" /> : "CNTXT"}
+          <BrandImage src={siteLogoUrl} alt="" className="login-brand-image" fallbackClassName="login-brand-fallback" />
         </div>
         <span className="login-kicker">ACCESO A CNTXT</span>
         <h1 id="login-title">Le damos la bienvenida!</h1>
