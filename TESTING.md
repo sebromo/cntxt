@@ -95,9 +95,12 @@ npm run test:all
 `npm run test:all` also runs `npm run test:installer`, which exercises
 installation-state detection, internal/external wizard selection, external URL
 validation and PostgreSQL version/object checks, masked credentials, saved
-database mode and connection configuration, generated `.env` permissions,
-refusal to overwrite configuration, and migration/bootstrap failure recovery
-using simulated Docker behavior. Run
+database mode and connection configuration, refusal of incomplete or ambiguous
+saved database settings, management-menu recovery after an action failure,
+generated `.env` permissions, refusal to overwrite configuration, and
+migration/bootstrap failure recovery using simulated Docker behavior. The API
+management tests also verify that expected authorization failures stay concise
+while unexpected database/runtime errors retain diagnostic stacks. Run
 `npm run test:installer:lifecycle` separately for isolated Docker Compose and
 PostgreSQL lifecycle coverage.
 

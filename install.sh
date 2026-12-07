@@ -80,7 +80,7 @@ saved_env_file() {
   if [[ -n "${CNTXT_ENV_FILE:-}" ]]; then
     candidate="$CNTXT_ENV_FILE"
     [[ "$candidate" == /* ]] || candidate="$ROOT_DIR/$candidate"
-    [[ -f "$candidate" ]] || return 1
+    [[ -f "$candidate" ]] || fail "CNTXT_ENV_FILE does not exist; restore the selected installation configuration before continuing."
     printf '%s\n' "$candidate"
     return
   fi
@@ -111,10 +111,12 @@ read_saved_env_value() {
 }
 
 resolve_compose_configuration() {
-  local env_file="" candidate saved_compose="" saved_database_url="" has_internal_password=0 has_database_url=0
+  local env_file="" candidate saved_compose="" saved_database_url="" saved_postgres_password=""
+  local has_internal_password=0 has_database_url=0
   local candidates=()
   if [[ -n "${CNTXT_ENV_FILE:-}" || -f "$ROOT_DIR/.env" ]]; then
-    env_file="$(saved_env_file)"
+    env_file="$(saved_env_file)" ||
+      fail "Could not select the saved installation environment file; restore the original configuration before continuing."
   else
     for candidate in "$ROOT_DIR"/.env.*; do
       [[ -f "$candidate" && "$candidate" != "$ROOT_DIR/.env.example" ]] || continue
@@ -137,30 +139,35 @@ resolve_compose_configuration() {
         saved_compose=docker-compose.external.yml
       fi
     fi
-    if [[ -n "$saved_compose" ]]; then
-      [[ "$saved_compose" == docker-compose.yml || "$saved_compose" == docker-compose.external.yml ]] ||
-        fail "The saved installation mode is invalid; refusing to select a different database."
-      if [[ -n "${CNTXT_COMPOSE_FILE:-}" && "$CNTXT_COMPOSE_FILE" != "$saved_compose" ]]; then
-        fail "CNTXT_COMPOSE_FILE conflicts with the saved installation mode; refusing to switch databases."
-      fi
-      COMPOSE_FILE="$saved_compose"
+    [[ -n "$saved_compose" ]] ||
+      fail "The saved installation mode is missing or cannot be identified; restore the original configuration before continuing."
+    [[ "$saved_compose" == docker-compose.yml || "$saved_compose" == docker-compose.external.yml ]] ||
+      fail "The saved installation mode is invalid; refusing to select a different database."
+    if [[ -n "${CNTXT_COMPOSE_FILE:-}" && "$CNTXT_COMPOSE_FILE" != "$saved_compose" ]]; then
+      fail "CNTXT_COMPOSE_FILE conflicts with the saved installation mode; refusing to switch databases."
     fi
+    COMPOSE_FILE="$saved_compose"
     saved_database_url="$(read_saved_env_value DATABASE_URL "$env_file")" ||
       fail "The saved database configuration is ambiguous; no database changes were made."
     if [[ "$saved_database_url" == \'*\' ]]; then
       saved_database_url="${saved_database_url:1:${#saved_database_url}-2}"
     fi
-    if [[ -n "$saved_database_url" ]]; then
-      if [[ "$COMPOSE_FILE" == docker-compose.external.yml ]]; then
-        if [[ -n "${CNTXT_DATABASE_URL:-}" && "$CNTXT_DATABASE_URL" != "$saved_database_url" ]]; then
-          fail "CNTXT_DATABASE_URL conflicts with the saved external database; refusing to switch databases."
-        fi
-        export CNTXT_DATABASE_URL="$saved_database_url"
-      fi
-      export DATABASE_URL="$saved_database_url"
-    elif [[ "$COMPOSE_FILE" == docker-compose.external.yml ]]; then
-      fail "The saved external database URL is missing; restore the original configuration before continuing."
+    [[ -n "$saved_database_url" ]] ||
+      fail "The saved database URL is missing; restore the original configuration before continuing."
+    if [[ -n "${CNTXT_DATABASE_URL:-}" && "$CNTXT_DATABASE_URL" != "$saved_database_url" ]]; then
+      fail "CNTXT_DATABASE_URL conflicts with the saved database; refusing to switch databases."
     fi
+    if [[ "$COMPOSE_FILE" == docker-compose.external.yml ]]; then
+      validate_external_database_url "$saved_database_url" ||
+        fail "The saved external database URL is invalid; restore the original configuration before continuing."
+      export CNTXT_DATABASE_URL="$saved_database_url"
+    else
+      saved_postgres_password="$(read_saved_env_value POSTGRES_PASSWORD "$env_file")" ||
+        fail "The saved internal database credentials are ambiguous; no database changes were made."
+      [[ -n "$saved_postgres_password" ]] ||
+        fail "The saved internal database password is missing; restore the original configuration before continuing."
+    fi
+    export DATABASE_URL="$saved_database_url"
   fi
   [[ "$COMPOSE_FILE" == docker-compose.yml || "$COMPOSE_FILE" == docker-compose.external.yml ]] ||
     fail "CNTXT_COMPOSE_FILE must select docker-compose.yml or docker-compose.external.yml."
@@ -681,39 +688,76 @@ management_menu() {
     printf '\n  1. Update application\n  2. Manage administrator accounts\n  3. Change installation configuration\n  4. Start application\n  5. Stop application\n  6. Restart application\n  7. View application status\n  8. View application logs\n  9. Retry initial administrator setup\n  10. Exit\n\n'
     read -r -p "Select an option: " choice
     case "$choice" in
-      1) update_installation ;;
-      2)
-        require_existing_installation
-        compose run --rm --no-deps -e CNTXT_OPERATOR_EMAIL -e CNTXT_ADMIN_ACTION -e CNTXT_ADMIN_EMAIL \
-          -e CNTXT_ADMIN_NAME -e CNTXT_NEW_ADMIN_PASSWORD -e CNTXT_TARGET_EMAIL -e CNTXT_CONFIRM \
-          --entrypoint node api apps/api/dist/installation-management.js admins
-        ;;
-      3)
-        require_existing_installation
-        compose run --rm --no-deps -e CNTXT_OPERATOR_EMAIL -e CNTXT_PUBLIC_URL -e CNTXT_CONFIRM \
-          --entrypoint node api apps/api/dist/installation-management.js configuration
-        restart_api
-        ;;
-      4) require_existing_installation; start_application ;;
-      5)
-        require_existing_installation
-        if [[ "$COMPOSE_FILE" == "docker-compose.external.yml" ]]; then compose stop api web; else compose stop db api web; fi
-        ;;
-      6) require_existing_installation; restart_application ;;
-      7) require_existing_installation; compose ps --all ;;
-      8)
-        require_existing_installation
-        if [[ "$COMPOSE_FILE" == "docker-compose.external.yml" ]]; then
-          compose logs --tail=100 migrate api web
-        else
-          compose logs --tail=100 db migrate api web
-        fi
-        ;;
-      9) bootstrap_administrator ;;
+      1) run_management_action "Update application" update_installation ;;
+      2) run_management_action "Administrator management" manage_administrator_accounts ;;
+      3) run_management_action "Installation configuration" manage_installation_configuration ;;
+      4) run_management_action "Start application" manage_start_application ;;
+      5) run_management_action "Stop application" manage_stop_application ;;
+      6) run_management_action "Restart application" manage_restart_application ;;
+      7) run_management_action "Application status" manage_application_status ;;
+      8) run_management_action "Application logs" manage_application_logs ;;
+      9) run_management_action "Initial administrator setup" bootstrap_administrator ;;
       10) return ;;
       *) printf 'Choose an option from 1 to 10.\n' ;;
     esac
   done
+}
+
+run_management_action() {
+  local description="$1"
+  shift
+  if ( set -e; "$@" ); then
+    return 0
+  fi
+  printf '%s failed; returning to the management menu. Review the error above and retry or choose another action.\n' \
+    "$description" >&2
+}
+
+manage_administrator_accounts() {
+  require_existing_installation
+  compose run --rm --no-deps -e CNTXT_OPERATOR_EMAIL -e CNTXT_ADMIN_ACTION -e CNTXT_ADMIN_EMAIL \
+    -e CNTXT_ADMIN_NAME -e CNTXT_NEW_ADMIN_PASSWORD -e CNTXT_TARGET_EMAIL -e CNTXT_CONFIRM \
+    --entrypoint node api apps/api/dist/installation-management.js admins
+}
+
+manage_installation_configuration() {
+  require_existing_installation
+  compose run --rm --no-deps -e CNTXT_OPERATOR_EMAIL -e CNTXT_PUBLIC_URL -e CNTXT_CONFIRM \
+    --entrypoint node api apps/api/dist/installation-management.js configuration
+  restart_api
+}
+
+manage_start_application() {
+  require_existing_installation
+  start_application
+}
+
+manage_stop_application() {
+  require_existing_installation
+  if [[ "$COMPOSE_FILE" == "docker-compose.external.yml" ]]; then
+    compose stop api web
+  else
+    compose stop db api web
+  fi
+}
+
+manage_restart_application() {
+  require_existing_installation
+  restart_application
+}
+
+manage_application_status() {
+  require_existing_installation
+  compose ps --all
+}
+
+manage_application_logs() {
+  require_existing_installation
+  if [[ "$COMPOSE_FILE" == "docker-compose.external.yml" ]]; then
+    compose logs --tail=100 migrate api web
+  else
+    compose logs --tail=100 db migrate api web
+  fi
 }
 
 main() {

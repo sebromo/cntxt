@@ -84,6 +84,21 @@ describe("installation management configuration", () => {
     ).resolves.toBe(1);
   });
 
+  it("preserves diagnostics for unexpected database and runtime failures", async () => {
+    let message = "";
+    const exitCode = await runManagementCommand(
+      async () => {
+        throw new Error("Database connection refused");
+      },
+      true,
+      (value) => (message = value)
+    );
+    expect(exitCode).toBe(1);
+    expect(message).toContain("Error: Database connection refused");
+    expect(message).toContain("at ");
+    expect(message).not.toContain("Administrator authorization failed.");
+  });
+
   it("validates administrator email against exact configured domains", () => {
     expect(validateAdministratorEmail("Admin@institution.example", ["institution.example"])).toBe(
       "admin@institution.example"

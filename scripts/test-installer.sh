@@ -76,6 +76,7 @@ setup_root() {
   : >"$ROOT_DIR/docker-compose.yml"
   FAKE_DOCKER_LOG="$ROOT_DIR/docker.log"
   : >"$FAKE_DOCKER_LOG"
+  unset CNTXT_ENV_FILE CNTXT_COMPOSE_FILE CNTXT_DATABASE_URL DATABASE_URL
   unset COMPOSE_PROJECT_NAME CNTXT_PREVIEW_ID
   unset FAKE_DOCKER_VOLUME FAKE_DOCKER_CONTAINER FAKE_DOCKER_CONTAINER_WORKING_DIR
   unset FAKE_PREVIEW_PROJECT FAKE_PREVIEW_VOLUME FAKE_PREVIEW_CONTAINER
@@ -213,6 +214,24 @@ if grep -Fq 'secret-value' "$ROOT_DIR/interactive-output.log"; then
   printf 'The external database credential was displayed by the wizard.\n' >&2
   exit 1
 fi
+
+setup_root cancelled-wizard
+export TEST_ROOT_DIR="$ROOT_DIR" TEST_COMPOSE_FILE=docker-compose.yml
+answers=$'https://cntxt.example.test\nadmin@institution.example\nCNTXT Administrator\nnot-a-real-test-password\nnot-a-real-test-password\n1\nno\n'
+if while IFS= read -r answer; do
+  printf '%s\n' "$answer"
+  sleep 0.1
+done < <(printf '%s' "$answers") |
+  script -qefc "bash -c 'source \"$SCRIPT_DIR/install.sh\"; ROOT_DIR=\"\$TEST_ROOT_DIR\"; INSTALL_MARKER=\"\$ROOT_DIR/.cntxt-installation\"; COMPOSE_FILE=\"\$TEST_COMPOSE_FILE\"; require_install_prerequisites() { :; }; resume_interrupted_install() { write_installation_state complete; }; fresh_wizard'" \
+    /dev/null >"$ROOT_DIR/cancelled-output.log" 2>&1; then
+  printf 'Cancelling the installation review must stop before creating configuration.\n' >&2
+  exit 1
+fi
+[[ ! -e "$ROOT_DIR/.env" && ! -e "$INSTALL_MARKER" ]] ||
+  { printf 'Cancelling the installation wrote configuration or state.\n' >&2; exit 1; }
+ROOT_DIR="$external_wizard_root"
+INSTALL_MARKER="$ROOT_DIR/.cntxt-installation"
+
 (
   export TEST_ROOT_DIR="$external_wizard_root" TEST_COMPOSE_FILE=docker-compose.yml
   export FAKE_DOCKER_LOG="$external_wizard_root/docker.log"
@@ -273,6 +292,41 @@ assert_equal "$COMPOSE_FILE" docker-compose.external.yml
 assert_equal "$(detect_installation_state)" complete
 if ( CNTXT_COMPOSE_FILE=docker-compose.yml resolve_compose_configuration >/dev/null 2>&1 ); then
   printf 'An explicit compose mode must not silently switch a saved external installation.\n' >&2
+  exit 1
+fi
+
+setup_root incomplete-configuration
+printf 'PUBLIC_URL=https://cntxt.example.test\n' >"$ROOT_DIR/.env"
+if ( resolve_compose_configuration >/dev/null 2>&1 ); then
+  printf 'An unidentifiable saved installation must not default to internal PostgreSQL.\n' >&2
+  exit 1
+fi
+if ( CNTXT_COMPOSE_FILE=docker-compose.external.yml resolve_compose_configuration >/dev/null 2>&1 ); then
+  printf 'An explicit Compose override must not make an incomplete saved configuration valid.\n' >&2
+  exit 1
+fi
+if ( CNTXT_ENV_FILE=missing.env resolve_compose_configuration >/dev/null 2>&1 ); then
+  printf 'A missing explicitly selected environment file must be rejected.\n' >&2
+  exit 1
+fi
+
+setup_root missing-internal-database-url
+printf 'CNTXT_COMPOSE_FILE=docker-compose.yml\nPOSTGRES_PASSWORD=saved-secret\n' >"$ROOT_DIR/.env"
+if ( DATABASE_URL=postgresql://ambient:ambient@other.example.test/cntxt resolve_compose_configuration >/dev/null 2>&1 ); then
+  printf 'An ambient database URL must not complete an incomplete saved internal configuration.\n' >&2
+  exit 1
+fi
+setup_root duplicate-compose-mode
+printf 'CNTXT_COMPOSE_FILE=docker-compose.yml\nCNTXT_COMPOSE_FILE=docker-compose.external.yml\nPOSTGRES_PASSWORD=saved-secret\nDATABASE_URL=postgresql://cntxt:saved@db:5432/cntxt\n' \
+  >"$ROOT_DIR/.env"
+if ( resolve_compose_configuration >/dev/null 2>&1 ); then
+  printf 'Duplicate saved Compose settings must be rejected.\n' >&2
+  exit 1
+fi
+setup_root missing-external-database-url
+printf 'CNTXT_COMPOSE_FILE=docker-compose.external.yml\n' >"$ROOT_DIR/.env"
+if ( resolve_compose_configuration >/dev/null 2>&1 ); then
+  printf 'A saved external installation without its database URL must be rejected.\n' >&2
   exit 1
 fi
 
@@ -349,5 +403,20 @@ if grep -q 'admin-bootstrap' "$FAKE_DOCKER_LOG"; then
   printf 'An upgrade must not rerun administrator bootstrap.\n' >&2
   exit 1
 fi
+
+setup_root management-menu-recovery
+if printf '1\n10\n' |
+  script -qefc "bash -c 'source \"$SCRIPT_DIR/install.sh\"; update_installation() { printf \"simulated update failure\\n\" >&2; return 42; }; management_menu'" \
+    /dev/null >"$ROOT_DIR/management-menu.log" 2>&1; then
+  :
+else
+  sed -n '1,100p' "$ROOT_DIR/management-menu.log" >&2
+  printf 'The management menu exited after a recoverable failed action.\n' >&2
+  exit 1
+fi
+[[ "$(grep -c '10. Exit' "$ROOT_DIR/management-menu.log")" -ge 2 ]] ||
+  { printf 'The management menu did not return after a failed action.\n' >&2; exit 1; }
+grep -q 'simulated update failure' "$ROOT_DIR/management-menu.log"
+grep -q 'returning to the management menu' "$ROOT_DIR/management-menu.log"
 
 printf 'Installer detection, validation, secret-file permissions, no-overwrite, and retry-safety tests passed.\n'

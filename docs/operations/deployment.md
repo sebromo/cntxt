@@ -47,8 +47,11 @@ that mode, including `update`, `status`, and `restart`; no Compose environment
 variable needs to be remembered. Legacy `.env` files are identified from their
 internal PostgreSQL credentials or external `DATABASE_URL`. An explicit
 `CNTXT_COMPOSE_FILE` that conflicts with the saved installation is rejected.
-The external database check runs in a temporary Compose container and does not
-modify the external server.
+Incomplete, ambiguous, or invalid saved database settings fail closed rather
+than falling back to an internal default or an ambient database URL. When
+selecting a nonstandard environment filename, set `CNTXT_ENV_FILE`; do not
+copy credentials into command-line arguments. The external database check runs
+in a temporary Compose container and does not modify the external server.
 
 The Dockerfiles pin Node.js and Nginx base images by digest. The API runtime
 upgrades six explicitly pinned Debian security packages instead of running an
@@ -313,6 +316,9 @@ save them in `.env`; read them into environment variables without terminal
 echo and unset them after use. An operator who is not a verified, active CNTXT
 administrator receives a concise authorization error; interactive management
 returns to the menu, while non-interactive commands fail with a nonzero status.
+Other safely recoverable management-action failures also return to the
+interactive menu with the original error visible; actions are not automatically
+retried.
 
 For automation, explicitly confirm a fresh install and provide the required
 answers as environment variables:
