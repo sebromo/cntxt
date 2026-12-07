@@ -1,5 +1,6 @@
-import { useState, type Dispatch, type SetStateAction } from "react";
+import { useId, useState, type Dispatch, type SetStateAction } from "react";
 import type { Catalogos, Curriculo, Estudiante, Grupo, ProyectoEquipo, ProyectoPayload } from "@cntxt/shared";
+import { AccessibleDialog } from "../../components/AccessibleDialog";
 import {
   CatalogChecks,
   CatalogSelect,
@@ -57,6 +58,7 @@ function ProjectEditorV2({
     }))
     .filter((student) => student.id);
   const [policyOpen, setPolicyOpen] = useState(false);
+  const policyTitleId = useId();
   return (
     <div className="form-panel">
       <div className="editor-heading">
@@ -282,36 +284,33 @@ function ProjectEditorV2({
         </div>
       </div>
       {policyOpen && (
-        <div className="help-backdrop" role="presentation" onClick={() => setPolicyOpen(false)}>
-          <div
-            className="help-modal policy-modal"
-            role="dialog"
-            aria-modal="true"
-            onClick={(event) => event.stopPropagation()}
-          >
-            <div className="help-modal-header">
-              <strong>Tratamiento de datos personales</strong>
-              <button type="button" onClick={() => setPolicyOpen(false)} aria-label="Cerrar">
-                ×
-              </button>
-            </div>
-            <p>
-              La Institución Universitaria Pascual Bravo tratará los datos personales suministrados en este formulario
-              para registrar, organizar, gestionar y divulgar la información de los Proyectos de Aula, así como para
-              elaborar las constancias relacionadas con estas actividades.
-            </p>
-            <p>
-              El tratamiento se realizará conforme a la normativa colombiana sobre protección de datos personales y a la
-              política institucional vigente. El titular podrá ejercer sus derechos de conocer, actualizar, rectificar,
-              solicitar la supresión de sus datos o retirar la autorización, cuando sea procedente, a través de los
-              canales institucionales definidos.
-            </p>
-            <p className="legacy-muted">
-              La información detallada, los canales de atención y los demás derechos aplicables se encuentran en la
-              política institucional de tratamiento de datos personales.
-            </p>
+        <AccessibleDialog
+          labelledBy={policyTitleId}
+          className="help-modal policy-modal"
+          onClose={() => setPolicyOpen(false)}
+        >
+          <div className="help-modal-header">
+            <strong id={policyTitleId}>Tratamiento de datos personales</strong>
+            <button type="button" onClick={() => setPolicyOpen(false)} aria-label="× Cerrar">
+              ×
+            </button>
           </div>
-        </div>
+          <p>
+            La Institución Universitaria Pascual Bravo tratará los datos personales suministrados en este formulario
+            para registrar, organizar, gestionar y divulgar la información de los Proyectos de Aula, así como para
+            elaborar las constancias relacionadas con estas actividades.
+          </p>
+          <p>
+            El tratamiento se realizará conforme a la normativa colombiana sobre protección de datos personales y a la
+            política institucional vigente. El titular podrá ejercer sus derechos de conocer, actualizar, rectificar,
+            solicitar la supresión de sus datos o retirar la autorización, cuando sea procedente, a través de los
+            canales institucionales definidos.
+          </p>
+          <p className="legacy-muted">
+            La información detallada, los canales de atención y los demás derechos aplicables se encuentran en la
+            política institucional de tratamiento de datos personales.
+          </p>
+        </AccessibleDialog>
       )}
     </div>
   );

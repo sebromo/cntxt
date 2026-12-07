@@ -176,9 +176,9 @@ export function AcademicRecordsWorkspace({
           <table className="admin-table">
             <thead>
               <tr>
-                <th>Registro</th>
-                <th>Datos efectivos</th>
-                <th>Estado</th>
+                <th scope="col">Registro</th>
+                <th scope="col">Datos efectivos</th>
+                <th scope="col">Estado</th>
               </tr>
             </thead>
             <tbody>

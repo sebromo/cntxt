@@ -1,17 +1,19 @@
 import {
   createContext,
   useContext,
+  cloneElement,
   useEffect,
   useId,
   useRef,
   useState,
   type Dispatch,
-  type ReactNode,
+  type ReactElement,
   type SetStateAction
 } from "react";
 import type { CatalogItem, CursoIntegracion, Curriculo, Ira, ProyectoEquipo } from "@cntxt/shared";
 import { api } from "../../api";
 import { FORM_HELP } from "../../formHelp";
+import { AccessibleDialog } from "../../components/AccessibleDialog";
 
 export const ProjectDropdownContext = createContext<{
   openId: string | null;
@@ -242,6 +244,7 @@ export function MultiSelectDropdown({
 
 export function HelpButton({ text, helpId }: { text: string; helpId?: string }) {
   const [open, setOpen] = useState(false);
+  const titleId = useId();
   const help = helpId ? FORM_HELP[helpId] : undefined;
   return (
     <>
@@ -249,43 +252,48 @@ export function HelpButton({ text, helpId }: { text: string; helpId?: string }) 
         type="button"
         className="help-button"
         onClick={() => setOpen(true)}
-        aria-label={`Abrir ayuda${help?.titulo ? `: ${help.titulo}` : ""}`}
+        aria-haspopup="dialog"
+        aria-expanded={open}
+        aria-label={`i, abrir ayuda${help?.titulo ? `: ${help.titulo}` : ""}`}
       >
         i
       </button>
       {open && (
-        <div className="help-backdrop" role="presentation" onClick={() => setOpen(false)}>
-          <div className="help-modal" role="dialog" aria-modal="true" onClick={(event) => event.stopPropagation()}>
-            <div className="help-modal-header">
-              <strong>{help?.titulo ?? "Ayuda del formulario"}</strong>
-              <button type="button" onClick={() => setOpen(false)} aria-label="Cerrar ayuda">
-                ×
-              </button>
-            </div>
-            {help ? (
-              <div className="help-content" dangerouslySetInnerHTML={{ __html: help.contenido }} />
-            ) : (
-              <p>{text}</p>
-            )}
+        <AccessibleDialog labelledBy={titleId} className="help-modal" onClose={() => setOpen(false)}>
+          <div className="help-modal-header">
+            <strong id={titleId}>{help?.titulo ?? "Ayuda del formulario"}</strong>
+            <button type="button" onClick={() => setOpen(false)} aria-label="× Cerrar ayuda">
+              ×
+            </button>
           </div>
-        </div>
+          {help ? <div className="help-content" dangerouslySetInnerHTML={{ __html: help.contenido }} /> : <p>{text}</p>}
+        </AccessibleDialog>
       )}
     </>
   );
 }
 
-export function Field({ label, children, helpId }: { label: string; children: ReactNode; helpId?: string }) {
+export function Field({
+  label,
+  children,
+  helpId
+}: {
+  label: string;
+  children: ReactElement<{ id?: string }>;
+  helpId?: string;
+}) {
+  const controlId = useId();
   return (
-    <label className="field-label">
-      <span>
-        {label}{" "}
+    <div className="field-label">
+      <div className="field-label-heading">
+        <label htmlFor={children.props.id ?? controlId}>{label}</label>
         <HelpButton
           helpId={helpId}
           text={`Complete el campo ${label.toLowerCase()} con la información correspondiente al proyecto.`}
         />
-      </span>
-      {children}
-    </label>
+      </div>
+      {cloneElement(children, { id: children.props.id ?? controlId })}
+    </div>
   );
 }
 export function CatalogSelect({

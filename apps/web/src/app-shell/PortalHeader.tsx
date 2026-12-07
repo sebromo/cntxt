@@ -1,10 +1,11 @@
-import type { PortalView } from "../navigation";
+import type { MouseEvent } from "react";
+import { getPortalPath, type PortalView } from "../navigation";
 
 interface PortalHeaderProps {
   logoUrl: string | null;
   accountName: string;
   navItems: Array<{ view: PortalView; label: string }>;
-  activeView: PortalView;
+  activeView: PortalView | null;
   onNavigate: (view: PortalView) => void;
   onLogout: () => void;
 }
@@ -12,28 +13,43 @@ interface PortalHeaderProps {
 export function PortalHeader({ logoUrl, accountName, navItems, activeView, onNavigate, onLogout }: PortalHeaderProps) {
   return (
     <header className="portal-header">
-      <button className="portal-brand" onClick={() => onNavigate("home")} aria-label="CNTXT, ir al inicio">
+      <a
+        className="portal-brand"
+        href={getPortalPath("home")}
+        onClick={(event) => handleNavigation(event, "home", onNavigate)}
+      >
         {logoUrl ? <img src={logoUrl} alt="" /> : <strong>CNTXT</strong>}
         <span>Proyectos de aula</span>
-      </button>
+      </a>
       <nav className="portal-nav" aria-label="Navegación principal">
         {navItems.map((item) => (
-          <button
+          <a
             key={item.view}
+            href={getPortalPath(item.view)}
             className={activeView === item.view ? "active" : ""}
             aria-current={activeView === item.view ? "page" : undefined}
-            onClick={() => onNavigate(item.view)}
+            onClick={(event) => handleNavigation(event, item.view, onNavigate)}
           >
             {item.label}
-          </button>
+          </a>
         ))}
       </nav>
       <div className="portal-account">
         <span>{accountName}</span>
-        <button className="button subtle" onClick={onLogout}>
+        <button className="button subtle" type="button" onClick={onLogout}>
           Cerrar sesión
         </button>
       </div>
     </header>
   );
+}
+
+function handleNavigation(
+  event: MouseEvent<HTMLAnchorElement>,
+  view: PortalView,
+  onNavigate: (view: PortalView) => void
+) {
+  if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+  event.preventDefault();
+  onNavigate(view);
 }

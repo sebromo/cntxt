@@ -1,0 +1,65 @@
+.team-choice {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  min-width: 0;
+  margin: var(--space-5) 0;
+  padding: var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+.team-choice legend {
+  padding: 0 5px;
+  color: var(--primary-dark);
+  font-weight: 700;
+}
+.team-choice-option {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: var(--space-2);
+  min-width: min(250px, 100%);
+  padding: 10px;
+  border-radius: 6px;
+  background: var(--surface-soft);
+  cursor: pointer;
+}
+.team-choice-option small {
+  grid-column: 2;
+  color: var(--muted);
+}
+.team-submission {
+  display: grid;
+  gap: var(--space-3);
+  max-width: 900px;
+}
+.team-submission h4 {
+  margin: 6px 0 0;
+}
+.team-submission .field-label small {
+  color: var(--muted);
+  text-align: right;
+}
+.pending-drafts {
+  border-left: 4px solid var(--primary);
+  background: var(--primary-soft);
+  color: var(--primary-dark);
+}
+.pending-draft-note {
+  margin: 0;
+  color: var(--primary-dark);
+  font-size: var(--font-size-small);
+  font-weight: 700;
+}
+
+@media (max-width: 600px) {
+  .team-choice {
+    display: grid;
+  }
+  .team-choice-option {
+    min-width: 0;
+  }
+  .team-submission .button {
+    width: 100%;
+  }
+}

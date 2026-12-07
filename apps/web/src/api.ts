@@ -83,23 +83,46 @@ export type {
 } from "@cntxt/shared";
 
 export class ApiClientError extends Error {
+  readonly category: "authentication" | "authorization" | "validation" | "server" | "network" | "request";
+
   constructor(
     readonly status: number,
     readonly code: string,
-    message: string
+    message: string,
+    category: ApiClientError["category"] = categoryForStatus(status)
   ) {
     super(message);
     this.name = "ApiClientError";
+    this.category = category;
   }
 }
 
+const categoryForStatus = (status: number): ApiClientError["category"] => {
+  if (status === 401) return "authentication";
+  if (status === 403) return "authorization";
+  if ([400, 409, 422].includes(status)) return "validation";
+  if (status >= 500) return "server";
+  return "request";
+};
+
 const request = async <T>(path: string, init?: RequestInit): Promise<T> => {
   const isMultipart = typeof FormData !== "undefined" && init?.body instanceof FormData;
-  const response = await fetch(`${baseUrl}${path}`, {
-    ...init,
-    credentials: "include",
-    headers: { ...(isMultipart ? {} : { "content-type": "application/json" }), ...(init?.headers ?? {}) }
-  });
+  let response: Response;
+  try {
+    response = await fetch(`${baseUrl}${path}`, {
+      ...init,
+      credentials: "include",
+      headers: { ...(isMultipart ? {} : { "content-type": "application/json" }), ...(init?.headers ?? {}) }
+    });
+  } catch (reason) {
+    if (reason instanceof Error && reason.name === "AbortError") throw reason;
+    throw new ApiClientError(
+      0,
+      "NETWORK_ERROR",
+      "No fue posible conectar con el servidor. Verifica tu conexión e inténtalo de nuevo.",
+      "network"
+    );
+  }
   const body: unknown = await response.json().catch(() => {
     if (response.ok) {
       throw new ApiClientError(response.status, "INVALID_RESPONSE", "El servidor devolvió una respuesta no válida.");
@@ -135,9 +158,9 @@ const readApiError = (body: unknown): ApiErrorBody["error"] | null => {
 
 export const api = {
   authOptions: () => request<AuthOptions>("/api/auth/options"),
-  siteBranding: () => request<SiteBrandingResponse>("/api/site/branding"),
-  context: () => request<ContextoResponse>("/api/contexto"),
-  catalogs: () => request<Catalogos>("/api/catalogos"),
+  siteBranding: (signal?: AbortSignal) => request<SiteBrandingResponse>("/api/site/branding", { signal }),
+  context: (signal?: AbortSignal) => request<ContextoResponse>("/api/contexto", { signal }),
+  catalogs: (signal?: AbortSignal) => request<Catalogos>("/api/catalogos", { signal }),
   drafts: () => request<ProyectoBorradorResumen[]>("/api/proyectos/borradores"),
   students: (groupId: string) => request<StudentListResponse>(`/api/grupos/${encodeURIComponent(groupId)}/estudiantes`),
   curriculum: (code: string) => request<Curriculo>(`/api/curriculos/${encodeURIComponent(code)}`),
@@ -154,7 +177,7 @@ export const api = {
       method: "PUT",
       body: JSON.stringify({ payload, expectedDraftVersion } satisfies SaveDraftRequest)
     }),
-  adminAccess: () => request<SiteAccess>("/api/admin/access"),
+  adminAccess: (signal?: AbortSignal) => request<SiteAccess>("/api/admin/access", { signal }),
   siteRoleSettings: () => request<SiteRoleSettingsResponse>("/api/admin/roles"),
   updateSiteRolePermissions: (role: ConfigurableSiteRole, permissions: SitePermission[]) =>
     request<SaveResponse>(`/api/admin/roles/${role}`, {
@@ -203,7 +226,8 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ confirm: true })
     }),
-  maintenanceStatus: () => request<ServerSettings["maintenance"]>("/api/site/maintenance"),
+  maintenanceStatus: (signal?: AbortSignal) =>
+    request<ServerSettings["maintenance"]>("/api/site/maintenance", { signal }),
   adminImports: () => request<AdminImport[]>("/api/admin/imports"),
   adminImport: (id: string) => request<AdminImport>(`/api/admin/imports/${encodeURIComponent(id)}`),
   deleteAcademicImport: (id: string) =>
@@ -250,13 +274,14 @@ export const api = {
   unlinkTeacher: (teacherId: string) =>
     request<UnlinkResponse>(`/api/admin/teacher-links/${encodeURIComponent(teacherId)}`, { method: "DELETE" }),
   adminAudit: (offset = 0) => request<AdminAuditResponse>(`/api/admin/audit?offset=${offset}`),
-  studentTeams: () => request<StudentTeamOption[]>("/api/student/teams"),
+  studentTeams: (signal?: AbortSignal) => request<StudentTeamOption[]>("/api/student/teams", { signal }),
   selectStudentTeam: (projectId: string, teamNumber: number) =>
     request<SelectResponse>("/api/student/teams", {
       method: "PUT",
       body: JSON.stringify({ projectId, teamNumber } satisfies SelectStudentTeamRequest)
     }),
-  studentSubmissions: () => request<StudentTeamSubmission[]>("/api/student/submissions"),
+  studentSubmissions: (signal?: AbortSignal) =>
+    request<StudentTeamSubmission[]>("/api/student/submissions", { signal }),
   saveStudentSubmission: (projectId: string, submission: TeamSubmission) =>
     request<SaveStudentSubmissionResponse>(`/api/student/submissions/${encodeURIComponent(projectId)}`, {
       method: "PUT",

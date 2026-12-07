@@ -98,7 +98,7 @@ According to the current root scripts, this aggregates:
 - ESLint checks for those workspaces.
 - Prettier checks for the configured source, configuration, and documentation
   files.
-- Unit tests in `packages/shared`, `packages/backend`, and `apps/api`.
+- Unit tests in `packages/shared`, `packages/backend`, `apps/api`, and `apps/web`.
 - Production builds for the API and web application.
 
 `npm run test:all` does not create or start PostgreSQL, run the opt-in
@@ -233,8 +233,10 @@ The current browser suite contains three workflows:
   initial draft-list response arriving after a successful save.
 - `import-preview.spec.ts` checks academic CSV preview and does not apply the
   import.
-- `team-evaluation.spec.ts` checks student team/submission, teacher evaluation,
-  and results workflows.
+- `team-evaluation.spec.ts` checks student team/submission, retention of
+  unsaved drafts across project refreshes, failed-save recovery, route/history
+  behavior, protected and unknown routes, teacher evaluation, results,
+  responsive layout, and WCAG 2.1 A/AA accessibility rules with axe-core.
 
 These browser tests require PostgreSQL, an API process, Vite, Better Auth's
 test configuration, and synthetic accounts/academic fixtures. CI and the
@@ -465,6 +467,21 @@ Use synthetic student records for tests involving missing or withheld authorizat
 Verify that draft answers can be preserved without persisting student identifications or team assignments when the applicable authorization has not been provided.
 
 No real personal student data should be used in test fixtures, logs, or snapshots.
+
+### 8.2 Student team submissions
+
+Use the isolated E2E student account and synthetic projects to verify:
+
+1. Open **Equipos y entrega**, edit the title and conclusions for project A,
+   and leave them unsaved.
+2. Select a team for project B, then return to project A and verify both fields
+   are unchanged.
+3. Confirm the pending-changes message is visible. Attempt to change sections
+   and verify the confirmation can be cancelled without losing the draft.
+4. Simulate or perform a failed save and verify the title and conclusions
+   remain available for correction or retry.
+5. At desktop and mobile widths, verify the team controls and submission form
+   fit the viewport and remain keyboard-operable.
 
 ## 9. Test Data and Privacy
 

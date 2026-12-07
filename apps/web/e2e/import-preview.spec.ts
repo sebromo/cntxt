@@ -1,3 +1,4 @@
+import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
 import { fileURLToPath } from "node:url";
 
@@ -10,11 +11,17 @@ test("validates the downloadable example and alternate CSV fixture without apply
   }
 
   await page.goto("/");
+  const loginAccessibility = await new AxeBuilder({ page })
+    .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])
+    .analyze();
+  expect(loginAccessibility.violations).toEqual([]);
   await page.getByLabel("Correo institucional").fill(adminEmail);
   await page.getByLabel("Contraseña", { exact: true }).fill(adminPassword);
   await page.getByRole("button", { name: "Ingresar con correo y contraseña" }).click();
-  await page.getByRole("button", { name: "Administración del sitio", exact: true }).click();
+  await page.getByRole("link", { name: "Administración del sitio", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Datos académicos" })).toBeVisible();
+  const accessibility = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze();
+  expect(accessibility.violations).toEqual([]);
 
   for (const [fileName, relativePath] of [
     ["academic-import-example.csv", "../public/academic-import-example.csv"],

@@ -1,27 +1,62 @@
-import { useEffect, useMemo, useState } from "react";
-import { api, type StudentTeamOption } from "../../api";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { ApiClientError, api, type StudentTeamOption } from "../../api";
 import { PublishedEvaluationCard } from "../results";
-import { TeamSubmissionEditor, useStudentSubmissions } from "../student-submissions";
+import { TeamSubmissionEditor } from "../student-submissions";
+import type { StudentSubmissionsState } from "../student-submissions";
+
+const categoryLabels: Record<ApiClientError["category"], string> = {
+  authentication: "Tu sesión requiere atención",
+  authorization: "No tienes permiso para esta operación",
+  validation: "Revisa los datos de la solicitud",
+  server: "El servidor no pudo completar la operación",
+  network: "No se pudo conectar",
+  request: "No fue posible completar la solicitud"
+};
 
 const errorText = (error: unknown): string =>
-  error instanceof Error ? error.message : "No fue posible completar la operación.";
+  error instanceof ApiClientError
+    ? `${categoryLabels[error.category]}. ${error.message}`
+    : error instanceof Error
+      ? error.message
+      : "No fue posible completar la operación.";
 
-export function StudentTeamWorkspace({ canChoose, canSubmit }: { canChoose: boolean; canSubmit: boolean }) {
+export function StudentTeamWorkspace({
+  canChoose,
+  canSubmit,
+  submissions
+}: {
+  canChoose: boolean;
+  canSubmit: boolean;
+  submissions: StudentSubmissionsState;
+}) {
   const [teams, setTeams] = useState<StudentTeamOption[]>([]);
   const [busy, setBusy] = useState(false);
+  const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
-  const submissions = useStudentSubmissions(canSubmit);
+  const busyRef = useRef(false);
 
-  const refresh = async () => {
-    const availableTeams = await api.studentTeams();
-    await submissions.refresh();
-    setTeams(availableTeams);
-  };
+  const refresh = useCallback(
+    async (signal?: AbortSignal) => {
+      const [availableTeams] = await Promise.all([api.studentTeams(signal), submissions.refresh(signal)]);
+      if (signal?.aborted) return;
+      setTeams(availableTeams);
+    },
+    [submissions.refresh]
+  );
 
   useEffect(() => {
-    void refresh().catch((reason: unknown) => setError(errorText(reason)));
-  }, [canSubmit]);
+    const controller = new AbortController();
+    setLoading(true);
+    void refresh(controller.signal)
+      .catch((reason: unknown) => {
+        if (!controller.signal.aborted) setError(errorText(reason));
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setLoading(false);
+      });
+    return () => controller.abort();
+  }, [canSubmit, refresh]);
 
   const projects = useMemo(() => {
     const grouped = new Map<string, StudentTeamOption[]>();
@@ -34,6 +69,8 @@ export function StudentTeamWorkspace({ canChoose, canSubmit }: { canChoose: bool
   }, [teams]);
 
   const changeTeam = async (projectId: string, teamNumber: number) => {
+    if (busyRef.current) return;
+    busyRef.current = true;
     setBusy(true);
     setError("");
     setNotice("");
@@ -44,11 +81,14 @@ export function StudentTeamWorkspace({ canChoose, canSubmit }: { canChoose: bool
     } catch (reason) {
       setError(errorText(reason));
     } finally {
+      busyRef.current = false;
       setBusy(false);
     }
   };
 
   const saveSubmission = async (projectId: string) => {
+    if (busyRef.current) return;
+    busyRef.current = true;
     setBusy(true);
     setError("");
     setNotice("");
@@ -58,9 +98,19 @@ export function StudentTeamWorkspace({ canChoose, canSubmit }: { canChoose: bool
     } catch (reason) {
       setError(errorText(reason));
     } finally {
+      busyRef.current = false;
       setBusy(false);
     }
   };
+
+  if (loading && !teams.length) {
+    return (
+      <section className="portal-view" aria-labelledby="student-work-title" aria-busy="true">
+        <h2 id="student-work-title">Equipos y entrega final</h2>
+        <p role="status">Cargando equipos y entregas...</p>
+      </section>
+    );
+  }
 
   if (!teams.length && !error) {
     return (
@@ -72,7 +122,7 @@ export function StudentTeamWorkspace({ canChoose, canSubmit }: { canChoose: bool
   }
 
   return (
-    <section className="portal-view" aria-labelledby="student-work-title">
+    <section className="portal-view" aria-labelledby="student-work-title" aria-busy={busy || loading}>
       <div className="portal-view-heading">
         <span className="eyebrow">ESPACIO ESTUDIANTIL</span>
         <h2 id="student-work-title">Equipos y entrega final</h2>
@@ -89,6 +139,13 @@ export function StudentTeamWorkspace({ canChoose, canSubmit }: { canChoose: bool
       {error && (
         <div className="alert error" role="alert">
           {error}
+        </div>
+      )}
+      {submissions.hasUnsavedChanges && (
+        <div className="alert pending-drafts" role="status" aria-live="polite">
+          Hay cambios sin guardar en {submissions.pendingCount}{" "}
+          {submissions.pendingCount === 1 ? "proyecto" : "proyectos"}. Se mantienen al cambiar de equipo o sección;
+          guárdalos antes de recargar o cerrar sesión.
         </div>
       )}
       {projects.map((options) => {
@@ -143,6 +200,7 @@ export function StudentTeamWorkspace({ canChoose, canSubmit }: { canChoose: bool
                   busy={busy}
                   published={published}
                   canSubmit={canSubmit}
+                  dirty={submissions.isDirty(first.projectId)}
                   onChange={(nextDraft) => submissions.updateDraft(first.projectId, nextDraft)}
                   onSave={() => void saveSubmission(first.projectId)}
                 />

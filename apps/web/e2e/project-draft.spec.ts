@@ -1,3 +1,4 @@
+import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
 
 const teacherEmail = process.env.CNTXT_TEST_TEACHER_EMAIL;
@@ -48,12 +49,24 @@ test("saves a project draft and restores it when reopened", async ({ page }) => 
     page.getByRole("heading", { name: /^Bienvenido/ }),
     failedApiRequests.join("; ") || "Authentication and authorization bootstrap did not complete."
   ).toBeVisible();
-  await page.getByRole("button", { name: "Registrar proyecto", exact: true }).click();
+  await page.getByRole("link", { name: "Registrar proyecto", exact: true }).click();
   await initialDraftRequest;
   const group = page.getByRole("button", { name: /Curso sintético Alfa.*Grupo 01/ });
   await expect(group).toBeVisible();
   await group.click();
   await expect(page.getByRole("button", { name: "Guardar borrador" })).toBeEnabled();
+
+  const helpButton = page.getByRole("button", { name: /^i, abrir ayuda/ }).first();
+  await helpButton.click();
+  const helpDialog = page.getByRole("dialog");
+  await expect(helpDialog).toBeVisible();
+  const closeHelp = helpDialog.getByRole("button", { name: /Cerrar ayuda/ });
+  await expect(closeHelp).toBeFocused();
+  const accessibility = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze();
+  expect(accessibility.violations).toEqual([]);
+  await page.keyboard.press("Escape");
+  await expect(helpDialog).not.toBeVisible();
+  await expect(helpButton).toBeFocused();
 
   const title = "Borrador e2e recuperable";
   await page.getByPlaceholder("Ejemplo: Diseño de una máquina sostenible").fill(title);

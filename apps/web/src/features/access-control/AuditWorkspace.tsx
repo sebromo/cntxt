@@ -31,12 +31,12 @@ export function AuditWorkspace({ setError }: { setError: (value: string) => void
         <table className="admin-table">
           <thead>
             <tr>
-              <th>Fecha</th>
-              <th>Actor</th>
-              <th>Acción</th>
-              <th>Entidad</th>
-              <th>Clave</th>
-              <th>Detalle</th>
+              <th scope="col">Fecha</th>
+              <th scope="col">Actor</th>
+              <th scope="col">Acción</th>
+              <th scope="col">Entidad</th>
+              <th scope="col">Clave</th>
+              <th scope="col">Detalle</th>
             </tr>
           </thead>
           <tbody>

@@ -2,6 +2,7 @@ import { lazy, Suspense } from "react";
 import type { Catalogos, ContextoResponse } from "@cntxt/shared";
 import type { SiteAccess, SitePermission } from "../api";
 import type { PortalView } from "../navigation";
+import type { StudentSubmissionsState } from "../features/student-submissions";
 import { PortalHome } from "./PortalHome";
 
 const AdminPanel = lazy(() =>
@@ -40,6 +41,7 @@ interface WorkspaceContentProps {
   contextError: string;
   navItems: Array<{ view: PortalView; label: string }>;
   userName?: string;
+  studentSubmissions: StudentSubmissionsState;
   onNavigate: (view: PortalView) => void;
   onLogout: () => void;
 }
@@ -55,6 +57,7 @@ export function WorkspaceContent({
   contextError,
   navItems,
   userName,
+  studentSubmissions,
   onNavigate,
   onLogout
 }: WorkspaceContentProps) {
@@ -112,6 +115,7 @@ export function WorkspaceContent({
         <StudentWorkspace
           canChoose={permissions.includes("team.choose")}
           canSubmit={permissions.includes("team.submit")}
+          submissions={studentSubmissions}
         />
       </WorkspaceLoad>
     );

@@ -29,10 +29,11 @@ export const useTeacherWorkspace = ({ authenticated, siteAccess, setBusy, setErr
     }
 
     let active = true;
+    const controller = new AbortController();
     setBusy(true);
     Promise.all([
-      api.context(),
-      siteAccess.permissions.includes("project.register") ? api.catalogs() : Promise.resolve(null)
+      api.context(controller.signal),
+      siteAccess.permissions.includes("project.register") ? api.catalogs(controller.signal) : Promise.resolve(null)
     ])
       .then(([loadedContext, loadedCatalogs]) => {
         if (!active) return;
@@ -50,6 +51,7 @@ export const useTeacherWorkspace = ({ authenticated, siteAccess, setBusy, setErr
 
     return () => {
       active = false;
+      controller.abort();
     };
   }, [authenticated, siteAccess, setBusy, setError]);
 

@@ -14,7 +14,7 @@
   "scripts": {
     "build": "npm run build -w @cntxt/api && npm run build -w @cntxt/web",
     "dev": "concurrently \"npm run dev -w @cntxt/api\" \"npm run dev -w @cntxt/web\"",
-    "test": "npm run test -w @cntxt/shared && npm run test -w @cntxt/backend && npm run test -w @cntxt/api",
+    "test": "npm run test -w @cntxt/shared && npm run test -w @cntxt/web && npm run test -w @cntxt/backend && npm run test -w @cntxt/api",
     "test:integration": "bash scripts/test-integration.sh",
     "test:e2e": "bash scripts/test-e2e.sh",
     "deps:licenses": "node scripts/report-dependency-licenses.mjs",

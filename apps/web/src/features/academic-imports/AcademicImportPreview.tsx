@@ -111,8 +111,8 @@ export function AcademicImportPreview({
                 <table className="admin-table">
                   <thead>
                     <tr>
-                      <th>Fila / alcance</th>
-                      <th>Detalle</th>
+                      <th scope="col">Fila / alcance</th>
+                      <th scope="col">Detalle</th>
                     </tr>
                   </thead>
                   <tbody>

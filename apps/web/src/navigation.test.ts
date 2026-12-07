@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { getMainNavigation } from "./navigation";
+import { getMainNavigation, getPortalPath, getPortalViewFromPath, resolvePortalRoute } from "./navigation";
 
 describe("main navigation authorization", () => {
   it("shows Server only to a site administrator", () => {
@@ -22,5 +22,20 @@ describe("main navigation authorization", () => {
     expect(ordinaryUser.map((item) => item.label)).toContain("Administración académica");
     expect(administrator.map((item) => item.view)).toContain("server-admin");
     expect(administrator.map((item) => item.view)).toContain("site-admin");
+  });
+
+  it("maps portal views to stable, directly addressable paths", () => {
+    expect(getPortalPath("student-work")).toBe("/student/work");
+    expect(getPortalViewFromPath("/projects/evaluate")).toBe("evaluate");
+    expect(getPortalViewFromPath("/not-a-section")).toBeNull();
+  });
+
+  it("distinguishes unknown and unauthorized routes", () => {
+    expect(resolvePortalRoute("/admin/server", ["home"])).toEqual({ kind: "forbidden", view: "server-admin" });
+    expect(resolvePortalRoute("/missing", ["home"])).toEqual({ kind: "not-found" });
+    expect(resolvePortalRoute("/student/work", ["home", "student-work"])).toEqual({
+      kind: "view",
+      view: "student-work"
+    });
   });
 });

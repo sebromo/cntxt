@@ -1,8 +1,21 @@
 :root {
-  font-family: "Trebuchet MS", "Segoe UI", sans-serif;
+  font-family: var(--font-body);
   color: #2b2b2b;
-  background: #f1eff5;
+  background: var(--page-background);
   font-synthesis: none;
+  --font-body: "Trebuchet MS", "Segoe UI", sans-serif;
+  --font-size-small: 0.8125rem;
+  --font-size-control: 0.875rem;
+  --page-background: #f1eff5;
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 24px;
+  --space-6: 32px;
+  --content-width: 1120px;
+  --control-min-height: 44px;
+  --focus-ring: 0 0 0 3px rgba(102, 75, 161, 0.28);
   --primary: #664ba1;
   --primary-dark: #533a8d;
   --primary-soft: #eee8f7;
@@ -12,7 +25,7 @@
   --muted: #6e6878;
   --text: #2b2b2b;
   --radius: 8px;
-  --control-font-size: 14px;
+  --control-font-size: var(--font-size-control);
   --control-line-height: 1.45;
   --control-font-weight: 400;
   --label-font-weight: 600;
@@ -24,13 +37,17 @@ body {
   margin: 0;
   min-width: 320px;
 }
+:where(a, button, input, textarea, select, summary, [tabindex]):focus-visible {
+  outline: 3px solid var(--primary);
+  outline-offset: 2px;
+}
 .app-shell {
   min-height: 100vh;
-  background: #f1eff5;
+  background: var(--page-background, #f1eff5);
   padding: 24px 0 60px;
 }
 .page-frame {
-  width: min(1120px, calc(100% - 32px));
+  width: min(var(--content-width), calc(100% - 32px));
   margin: auto;
 }
 .institution-banner {
@@ -68,6 +85,7 @@ body {
   color: var(--primary-dark);
 }
 .button {
+  min-height: var(--control-min-height);
   border: 0;
   border-radius: 5px;
   padding: 11px 16px;
@@ -280,6 +298,14 @@ body {
   display: flex;
   align-items: center;
   gap: 6px;
+}
+.field-label-heading {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.field-label-heading > label {
+  cursor: pointer;
 }
 .field-label input,
 .field-label textarea,
@@ -589,22 +615,22 @@ body {
   font-weight: 700;
   cursor: pointer;
 }
-.help-backdrop {
+.help-modal {
   position: fixed;
   inset: 0;
-  z-index: 1200;
-  display: grid;
-  place-items: center;
-  background: rgba(43, 35, 61, 0.35);
-  padding: 20px;
-}
-.help-modal {
+  margin: auto;
   width: min(440px, 100%);
+  max-width: calc(100vw - 40px);
+  max-height: calc(100vh - 40px);
+  overflow: auto;
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: var(--radius);
   box-shadow: 0 12px 40px rgba(53, 23, 95, 0.22);
   padding: 20px;
+}
+.help-modal::backdrop {
+  background: rgba(43, 35, 61, 0.45);
 }
 .help-modal-header {
   display: flex;
@@ -1230,6 +1256,7 @@ button.admin-list-row:hover {
   background: transparent;
   color: var(--primary-dark);
   font: inherit;
+  text-decoration: none;
   cursor: pointer;
 }
 .portal-brand strong {
@@ -1254,8 +1281,9 @@ button.admin-list-row:hover {
   min-width: 0;
   overflow-x: auto;
 }
-.portal-nav button {
+.portal-nav a {
   flex: 0 0 auto;
+  display: block;
   border: 0;
   border-bottom: 3px solid transparent;
   background: transparent;
@@ -1264,10 +1292,11 @@ button.admin-list-row:hover {
   font: inherit;
   font-size: 13px;
   font-weight: 700;
+  text-decoration: none;
   cursor: pointer;
 }
-.portal-nav button:hover,
-.portal-nav button.active {
+.portal-nav a:hover,
+.portal-nav a.active {
   color: var(--primary-dark);
   border-bottom-color: var(--primary);
 }
@@ -1486,48 +1515,6 @@ button.admin-list-row:hover {
   color: var(--muted);
   line-height: 1.5;
 }
-.team-choice {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  min-width: 0;
-  margin: 18px 0;
-  padding: 12px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-}
-.team-choice legend {
-  padding: 0 5px;
-  color: var(--primary-dark);
-  font-weight: 700;
-}
-.team-choice-option {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
-  align-items: center;
-  gap: 8px;
-  min-width: min(250px, 100%);
-  padding: 10px;
-  border-radius: 6px;
-  background: var(--surface-soft);
-  cursor: pointer;
-}
-.team-choice-option small {
-  grid-column: 2;
-  color: var(--muted);
-}
-.team-submission {
-  display: grid;
-  gap: 14px;
-  max-width: 900px;
-}
-.team-submission h4 {
-  margin: 6px 0 0;
-}
-.team-submission .field-label small {
-  color: var(--muted);
-  text-align: right;
-}
 .evaluation-group-select {
   max-width: 500px;
 }
@@ -1689,12 +1676,41 @@ button.admin-list-row:hover {
     margin: 0 -12px;
     padding: 0 12px;
   }
-  .portal-nav button {
+  .portal-nav a {
     padding-inline: 9px;
   }
   .portal-home,
   .portal-view {
     padding: 22px 0 48px;
+  }
+
+  .skip-link {
+    position: absolute;
+    top: 8px;
+    left: 8px;
+    z-index: 2000;
+    padding: 10px 14px;
+    transform: translateY(-160%);
+    border-radius: var(--radius);
+    background: var(--surface);
+    color: var(--primary-dark);
+  }
+  .skip-link:focus {
+    transform: translateY(0);
+  }
+  .route-message {
+    padding-top: var(--space-6);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      scroll-behavior: auto !important;
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+    }
   }
   .portal-card {
     padding: 15px;

@@ -225,9 +225,9 @@ export function RolePermissionsWorkspace() {
           <table>
             <thead>
               <tr>
-                <th>Cuenta</th>
-                <th>Roles</th>
-                <th>Acciones</th>
+                <th scope="col">Cuenta</th>
+                <th scope="col">Roles</th>
+                <th scope="col">Acciones</th>
               </tr>
             </thead>
             <tbody>
@@ -305,9 +305,9 @@ export function RolePermissionsWorkspace() {
           <table>
             <thead>
               <tr>
-                <th>Estudiante</th>
-                <th>Cuenta vinculada</th>
-                <th></th>
+                <th scope="col">Estudiante</th>
+                <th scope="col">Cuenta vinculada</th>
+                <th scope="col">Acciones</th>
               </tr>
             </thead>
             <tbody>

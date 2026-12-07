@@ -11,6 +11,43 @@ export type PortalView =
   | "results"
   | "guest";
 
+const portalPaths: Record<PortalView, string> = {
+  home: "/",
+  "site-admin": "/admin/site",
+  "academic-admin": "/admin/academic",
+  "server-admin": "/admin/server",
+  register: "/projects/register",
+  evaluate: "/projects/evaluate",
+  "student-work": "/student/work",
+  results: "/results",
+  guest: "/guest"
+};
+
+const viewsByPath = new Map<string, PortalView>([
+  [portalPaths.home, "home"],
+  [portalPaths["site-admin"], "site-admin"],
+  [portalPaths["academic-admin"], "academic-admin"],
+  [portalPaths["server-admin"], "server-admin"],
+  [portalPaths.register, "register"],
+  [portalPaths.evaluate, "evaluate"],
+  [portalPaths["student-work"], "student-work"],
+  [portalPaths.results, "results"],
+  [portalPaths.guest, "guest"]
+]);
+
+export const getPortalPath = (view: PortalView): string => portalPaths[view];
+
+export const getPortalViewFromPath = (pathname: string): PortalView | null => viewsByPath.get(pathname) ?? null;
+
+export const resolvePortalRoute = (
+  pathname: string,
+  authorizedViews: PortalView[]
+): { kind: "view"; view: PortalView } | { kind: "forbidden"; view: PortalView } | { kind: "not-found" } => {
+  const view = getPortalViewFromPath(pathname);
+  if (!view) return { kind: "not-found" };
+  return authorizedViews.includes(view) ? { kind: "view", view } : { kind: "forbidden", view };
+};
+
 export interface MainNavigationOptions {
   isSiteAdmin: boolean;
   permissions: SitePermission[];
