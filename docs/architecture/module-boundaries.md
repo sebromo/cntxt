@@ -1,17 +1,61 @@
 # Module Boundaries
 
-| Module                                         | Responsibility                                                                                                     | Must not depend on                                                         |
-| ---------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------- |
-| `packages/shared`                              | Browser-safe transport contracts, shared types, and validation utilities                                           | Express, React implementation details, PostgreSQL, backend implementations |
-| `packages/backend/src/domain`                  | Pure academic, project, import planning/conflict policies/summary calculations, evaluation, and settings rules     | Application, infrastructure, HTTP, React, PostgreSQL                       |
-| `packages/backend/src/application`             | Use-case sequencing, authorization decisions, import orchestration, and application-owned ports                    | Concrete infrastructure, Express, React, PostgreSQL clients                |
-| `packages/backend/src/infrastructure/postgres` | SQL, typed persistence operations, COPY staging, comparison facts, fingerprints, transactions, locks, and adapters | HTTP controllers, frontend                                                 |
-| `apps/api/src/http/routes`                     | Express request parsing, trusted actor integration, service invocation, and HTTP response/error mapping            | SQL, PostgreSQL clients, concrete repositories                             |
-| `apps/api/src/infrastructure`                  | CSV reading, filesystem branding, OAuth settings persistence, runtime diagnostics, and temporary-file cleanup      | Frontend                                                                   |
-| `apps/api/src/server.ts`                       | Production composition root: creates pools, adapters, services, and injects them                                   | Feature business logic in route handlers                                   |
-| `apps/api/src/app.ts`                          | Express middleware, Better Auth integration, trusted actor resolution, route registration, error conversion        | Repository construction, SQL                                               |
-| `apps/web/src/features/*`                      | Frontend workflow state, feature UI, and API orchestration                                                         | Backend implementations, PostgreSQL                                        |
-| `apps/web/src/App.tsx`                         | Authentication bootstrap, navigation, layout, and feature composition                                              | Backend implementations, PostgreSQL                                        |
+This is a guide to module ownership, not a proposed directory reorganization.
+Backend application modules are independently testable with injected ports;
+their unit tests do not start Express or PostgreSQL.
+
+## Backend module responsibilities
+
+| Module                                                  | Responsibility and main use cases                                                                                      | Main entities / persistence                                                                         | Public contract and dependencies                                                                                                | Authorization                                                                                                                                |
+| ------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| Projects (`application/projects`, `domain/projects`)    | Read projects, save submissions and versioned drafts; validate project and draft rules                                 | Projects, drafts; `ProjectRepository`                                                               | `@cntxt/backend/projects`; depends on project policy and the injected permission/repository ports, not access-control internals | `ProjectService` checks project permissions; repositories enforce ownership and group scope at persistence boundaries                        |
+| Academic imports (`academic-imports`)                   | Prepare, inspect, refresh, delete, and explicitly apply academic import previews                                       | Import status, staged rows, conflicts, summary; `AcademicImportRepository`, `ActiveImportLeasePort` | `@cntxt/backend/academic-imports`; coordinates import domain policies through ports and injected repository/lease interfaces    | `academic.import` is checked by the service; applying requires confirmation and a ready, current preview                                     |
+| Academic administration (`academic-admin`)              | Read and edit institutional records, apply/remove local overrides, audit changes, and link/unlink teacher identities   | Academic records, overrides, audit history, teacher identity links; `AcademicAdminRepository`       | `@cntxt/backend/academic-administration`; policy and repository interfaces are feature-owned                                    | Academic-management permission is required for records; identity-link operations additionally require administrator authorization            |
+| Academic data (`academic-data`)                         | Read catalogs, curricula, assigned groups, students, and integration-course matches                                    | Catalog, curriculum, group, student, integration-course read models; focused query ports            | `@cntxt/backend/academic-data`; depends on its query ports and injected access-control capability                               | Service and persistence queries constrain group/student results to the authenticated teacher and active period                               |
+| Access control (`access-control`)                       | Resolve site access, roles and permissions; administer roles, student links, and guest project access                  | Site roles, permissions, student links, guest access; `AccessControlRepository`                     | `@cntxt/backend/access-control`; exports the service, repository/authorization ports, and role policy types                     | Administrator-only mutations are checked by the service; project and site authorization are injected through explicit ports                  |
+| Teams, submissions, and evaluations (`team-evaluation`) | Select student teams, read/write submissions, evaluate assigned teams, publish/read results, and serve guest summaries | Teams, submissions, evaluations, published results; `TeamEvaluationRepository`                      | `@cntxt/backend/team-evaluation`; uses academic group queries and authorization through injected ports                          | Service checks student, teacher, evaluator, and guest capabilities; persistence enforces enrollment, assignment, and publication constraints |
+| Server administration (`server-administration`)         | Manage general/session/maintenance settings, cleanup, diagnostics, and database health                                 | Server settings and runtime diagnostics; settings and health ports                                  | `@cntxt/backend/server-administration`; injected settings, runtime, cleanup, and diagnostics ports                              | Administrator authorization is checked by the service                                                                                        |
+| OAuth settings (`oauth-settings`)                       | Initialize, read, and update the installation's authentication provider settings                                       | OAuth settings; `OAuthSettingsRepository`                                                           | `@cntxt/backend/oauth-settings`; depends on its repository port and access-control capability                                   | Updates require administrator authorization                                                                                                  |
+| Branding (`branding`)                                   | Read, validate, replace, and remove the site logo                                                                      | Branding image and MIME type; `BrandingStoragePort`, audit port                                     | `@cntxt/backend/branding`; storage and audit are injected ports                                                                 | Administrator authorization is checked before writes                                                                                         |
+
+Identity management is deliberately not a single persistence module: Better
+Auth in the API authenticates users and manages sessions; teacher-to-account
+links belong to academic administration, student-to-account links belong to
+access control, and team/evaluation workflows consume those established
+identities. Email equality alone is not an identity link.
+
+For each application module, the feature service owns use-case sequencing and
+business authorization; domain policies own pure rules; application ports
+describe required capabilities; PostgreSQL adapters own SQL and transaction
+implementation. Controllers only parse/validate HTTP input, resolve the
+trusted actor, invoke a service, and map results/errors to HTTP responses.
+They do not query repositories or decide business rules.
+
+`domain/server-administration/` is the shared domain home for installation
+settings, OAuth-settings validation, and branding-image rules. The OAuth and
+branding application services consume those pure policies; this is a shared
+domain dependency, not a dependency on another service or its persistence.
+
+## Public backend exports
+
+`packages/backend/package.json` has no wildcard export. Its root entry exposes
+only `BackendEnv` and `applyMigrations`; feature subpaths expose the relevant
+service and its consumer-facing types/ports:
+
+| Export                                                                                                                                                                                | Intended consumer                                                                                                 |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| `@cntxt/backend/projects`, `academic-imports`, `academic-administration`, `academic-data`, `access-control`, `team-evaluation`, `server-administration`, `oauth-settings`, `branding` | API composition, HTTP route typing, and API infrastructure that consumes those feature contracts                  |
+| `@cntxt/backend/composition`                                                                                                                                                          | Production composition in `apps/api/src/server.ts`; explicit PostgreSQL adapter constructors and the import lease |
+| `@cntxt/backend/database`                                                                                                                                                             | API startup/provisioning checks that assert PostgreSQL 19                                                         |
+| `@cntxt/backend/shared`                                                                                                                                                               | Shared application error and database-health port                                                                 |
+
+The public entry files under `packages/backend/src/public/` are the only
+supported route to feature contracts from outside the backend package. Do not
+add adapter details to a feature entry point; the composition export is the
+intentional exception needed by the API composition root. The architecture
+test checks the manifest, rejects unlisted subpaths and private implementation
+imports, and restricts composition access to the production API composition
+root. Tests may construct adapters explicitly when testing their integration.
 
 ## Dependency direction
 

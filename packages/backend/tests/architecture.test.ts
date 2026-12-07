@@ -156,6 +156,21 @@ const infrastructureFeature = (path: string): string | null => {
   return fileName ? (features[fileName] ?? null) : null;
 };
 
+const backendFeature = (path: string): string | null => {
+  const normalizeFeature = (feature: string): string =>
+    feature === "academic-admin" ? "academic-administration" : feature;
+  const domainFeature = path.match(/^packages\/backend\/src\/domain\/([^/]+)\//)?.[1];
+  if (domainFeature) return normalizeFeature(domainFeature);
+  const applicationFeature = path.match(/^packages\/backend\/src\/application\/([^/]+)\//)?.[1];
+  if (applicationFeature) {
+    return ["ports", "errors"].includes(applicationFeature) ? "shared" : normalizeFeature(applicationFeature);
+  }
+  const infrastructureOwner = path.startsWith("packages/backend/src/infrastructure/")
+    ? infrastructureFeature(path)
+    : null;
+  return infrastructureOwner ? normalizeFeature(infrastructureOwner) : null;
+};
+
 const sourceBoundaryViolations = (
   sources: ParsedSource[],
   packageExports: Record<string, { import: string }>
@@ -254,20 +269,33 @@ const sourceBoundaryViolations = (
       }
 
       const sourceApplicationFeature = source.path.match(/^packages\/backend\/src\/application\/([^/]+)\//)?.[1];
-      const targetApplicationFeature = targetPath.match(/^packages\/backend\/src\/application\/([^/]+)\//)?.[1];
-      if (
-        sourceApplicationFeature &&
-        sourceApplicationFeature !== "ports" &&
-        targetApplicationFeature &&
-        sourceApplicationFeature !== targetApplicationFeature &&
-        targetApplicationFeature !== "ports"
-      ) {
-        violations.push(`${source.path}: bypasses feature entry point to ${specifier}`);
-      }
-      const sourceDomainFeature = source.path.match(/^packages\/backend\/src\/domain\/([^/]+)\//)?.[1];
       const targetDomainFeature = targetPath.match(/^packages\/backend\/src\/domain\/([^/]+)\//)?.[1];
-      if (sourceDomainFeature && targetDomainFeature && sourceDomainFeature !== targetDomainFeature) {
-        violations.push(`${source.path}: domain bypasses shared contracts to ${specifier}`);
+      const sharesServerAdministrationDomain =
+        targetDomainFeature === "server-administration" &&
+        (sourceApplicationFeature === "branding" || sourceApplicationFeature === "oauth-settings");
+      const sourceBackendFeature = backendFeature(source.path);
+      const targetBackendFeature = backendFeature(targetPath);
+      if (
+        sourceBackendFeature &&
+        targetBackendFeature &&
+        sourceBackendFeature !== "shared" &&
+        targetBackendFeature !== "shared" &&
+        sourceBackendFeature !== targetBackendFeature &&
+        !sharesServerAdministrationDomain &&
+        targetPath.startsWith("packages/backend/src/") &&
+        !targetPath.startsWith("packages/backend/src/public/")
+      ) {
+        violations.push(
+          `${source.path}: ${sourceBackendFeature} module imports private ${targetBackendFeature} implementation ${specifier}`
+        );
+      }
+      if (
+        isApiSource &&
+        targetPath.startsWith("packages/backend/src/") &&
+        !targetPath.startsWith("packages/backend/src/public/") &&
+        targetPath !== "packages/backend/src/index.ts"
+      ) {
+        violations.push(`${source.path}: API imports a private backend implementation ${specifier}`);
       }
       if (
         isApiSource &&
@@ -302,6 +330,42 @@ const sourceBoundaryViolations = (
     }
   }
   return violations;
+};
+
+const sourceImportCycles = (sources: ParsedSource[], packageExports: Record<string, { import: string }>): string[] => {
+  const paths = new Set(sources.map(({ path }) => path));
+  const dependencies = new Map(
+    sources.map((source) => [
+      source.path,
+      syntaxDependencies(source)
+        .map(({ specifier }) => resolvedDependencyTarget(source.path, specifier, packageExports))
+        .filter((target): target is string => target !== null && paths.has(target))
+    ])
+  );
+  const visited = new Set<string>();
+  const active = new Map<string, number>();
+  const stack: string[] = [];
+  const cycles = new Set<string>();
+
+  const visit = (path: string): void => {
+    visited.add(path);
+    active.set(path, stack.length);
+    stack.push(path);
+    for (const target of dependencies.get(path) ?? []) {
+      if (active.has(target)) {
+        cycles.add([...stack.slice(active.get(target)), target].join(" -> "));
+      } else if (!visited.has(target)) {
+        visit(target);
+      }
+    }
+    stack.pop();
+    active.delete(path);
+  };
+
+  for (const path of paths) {
+    if (!visited.has(path)) visit(path);
+  }
+  return [...cycles].sort();
 };
 
 describe("architecture boundaries", () => {
@@ -498,6 +562,33 @@ describe("architecture boundaries", () => {
     expect(sourceBoundaryViolations(sources, manifest.exports)).toEqual([]);
   });
 
+  it("keeps backend and API source imports acyclic", async () => {
+    const sources = [
+      ...(await sourceText(join(repositoryRoot, "packages/backend/src"))),
+      ...(await sourceText(join(repositoryRoot, "apps/api/src")))
+    ];
+    const manifest = JSON.parse(await readFile(join(repositoryRoot, "packages/backend/package.json"), "utf8")) as {
+      exports: Record<string, { import: string }>;
+    };
+    expect(sourceImportCycles(sources, manifest.exports)).toEqual([]);
+  });
+
+  it("detects source import cycles in checker fixtures", () => {
+    const sources: ParsedSource[] = [
+      {
+        path: "packages/backend/src/application/sample/first.ts",
+        content: 'import { second } from "./second";'
+      },
+      {
+        path: "packages/backend/src/application/sample/second.ts",
+        content: 'import { first } from "./first";'
+      }
+    ];
+    expect(sourceImportCycles(sources, {})).toEqual([
+      "packages/backend/src/application/sample/first.ts -> packages/backend/src/application/sample/second.ts -> packages/backend/src/application/sample/first.ts"
+    ]);
+  });
+
   it("rejects each required dependency-boundary violation in checker fixtures", () => {
     const manifestExports = {
       ".": { import: "./src/index.ts" },
@@ -541,8 +632,17 @@ describe("architecture boundaries", () => {
         content: 'import { PostgresProjectRepository } from "@cntxt/backend/composition";'
       },
       {
+        path: "packages/backend/src/application/projects/project-service.ts",
+        content: 'import { policy } from "../../domain/access-control/policy";'
+      },
+      {
         path: "packages/backend/src/infrastructure/postgres/repositories/project-repository.ts",
         content: 'import { PostgresAcademicImportRepository } from "./academic-import-repository";'
+      },
+      {
+        path: "apps/api/src/http/routes/sample.ts",
+        content:
+          'import { ProjectService } from "../../../../packages/backend/src/application/projects/project-service";'
       },
       {
         path: "packages/backend/src/public/oauth-settings.ts",
@@ -562,16 +662,17 @@ describe("architecture boundaries", () => {
       }
     ];
     const violations = sourceBoundaryViolations(fixtures, manifestExports);
-    expect(violations).toHaveLength(12);
+    expect(violations).toHaveLength(15);
     expect(violations.join("\n")).toContain("domain depends");
     expect(violations.join("\n")).toContain("application depends");
     expect(violations.join("\n")).toContain("application imports Express");
     expect(violations.join("\n")).toContain("route imports the composition entry point");
     expect(violations.join("\n")).toContain("route depends on domain implementation");
-    expect(violations.join("\n")).toContain("bypasses feature entry point");
+    expect(violations.join("\n")).toContain("module imports private");
     expect(violations.join("\n")).toContain("domain depends on backend public implementation");
     expect(violations.join("\n")).toContain("application imports infrastructure or migration capabilities");
     expect(violations.join("\n")).toContain("infrastructure bypasses feature boundary");
+    expect(violations.join("\n")).toContain("API imports a private backend implementation");
     expect(violations.join("\n")).toContain("route imports domain policy through");
     expect(violations.join("\n")).toContain("unapproved backend subpath");
     expect(violations.join("\n")).toContain("constructs a PostgreSQL adapter outside server.ts");
