@@ -103,8 +103,6 @@ ESLint and `packages/backend/tests/architecture.test.ts` enforce or check:
 - No backend implementation imports from the web application.
 - Cross-feature imports use the owning feature's `index.ts` public entry point.
 - Infrastructure adapters cannot directly import another feature's adapters.
-- No `fetchApi`, Express-to-Fetch bridge, `CntxtRepository`, or removed
-  mixed-responsibility modules.
 - PostgreSQL adapter construction is limited to `apps/api/src/server.ts`.
 
 The architecture tests inspect source imports and responsibilities; directory

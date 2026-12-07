@@ -12,10 +12,12 @@ the embedded Go-based `gosu` binary with Alpine's `su-exec` compatibility
 command. A clean final stage copies the updated base filesystem so the
 replaced Go binary is absent from the image layers scanned by Trivy.
 PostgreSQL itself, its entrypoint, and its data format are unchanged.
+Run the shell commands in this guide from the repository root unless a
+command says otherwise.
 
 The supported Node.js, PostgreSQL, Docker/Compose, and browser versions, plus
 the controlled dependency-update procedure, are documented in
-[Runtime and Dependency Management](docs/development/dependency-management.md).
+[Runtime and Dependency Management](../development/dependency-management.md).
 
 ## Standard Docker installation
 
@@ -28,14 +30,13 @@ cp .env.example .env
 docker compose up --build -d
 ```
 
-The Dockerfiles pin maintained Node.js and Nginx base images by digest. The API
-runtime upgrades only the six explicitly pinned Debian security packages listed
-in its Dockerfile; it does not run an OS-wide upgrade. This keeps the API image
-patched while the official Node 26 Bookworm slim image has not yet incorporated
-those Debian security updates. To apply a newer base-image security release,
-review the official image and update its digest in the Dockerfiles, then rebuild
-with `docker compose build --pull` before starting the stack. BuildKit caches npm
-downloads and reuses dependency layers when only source files change.
+The Dockerfiles pin Node.js and Nginx base images by digest. The API runtime
+upgrades six explicitly pinned Debian security packages instead of running an
+OS-wide upgrade; the Dockerfile is the source of truth for their versions. For
+a base-image security update, review the upstream release, update the digest
+and package pins, then rebuild with `docker compose build --pull` before
+starting the stack. BuildKit caches npm downloads and reuses dependency layers
+when only source files change.
 
 Both Compose deployments build the shared `cntxt-app:local` image only from
 the API service. The one-shot migration and administrator-bootstrap services
@@ -47,15 +48,16 @@ remaining in the final image history.
 
 Set these values in `.env`:
 
-| Variable                                                                     | Meaning                                                                                                      |
-| ---------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
-| `POSTGRES_DB`                                                                | Database initialized by the official PostgreSQL image. Use `cntxt`.                                          |
-| `POSTGRES_USER`                                                              | Initial database owner and the sole CNTXT account. Use `cntxt`.                                              |
-| `POSTGRES_PASSWORD`                                                          | Password for that account. Choose a strong random value.                                                     |
-| `DATABASE_URL`                                                               | PostgreSQL URL used by both migrations and the API. Inside Compose, the host is `db` and the port is `5432`. |
-| Use the same database name, user, and password in `DATABASE_URL`. URL-encode |
-| reserved characters in its username or password. The example uses a          |
-| URL-safe password placeholder; replace it in both settings.                  |
+| Variable            | Meaning                                                                                                      |
+| ------------------- | ------------------------------------------------------------------------------------------------------------ |
+| `POSTGRES_DB`       | Database initialized by the official PostgreSQL image. Use `cntxt`.                                          |
+| `POSTGRES_USER`     | Initial database owner and the sole CNTXT account. Use `cntxt`.                                              |
+| `POSTGRES_PASSWORD` | Password for that account. Choose a strong random value.                                                     |
+| `DATABASE_URL`      | PostgreSQL URL used by both migrations and the API. Inside Compose, the host is `db` and the port is `5432`. |
+
+Use the same database name, user, and password in `DATABASE_URL`. URL-encode
+reserved characters in its username or password; the example uses a URL-safe
+placeholder that must be replaced in both settings.
 
 The official PostgreSQL image creates the `cntxt` database and account on
 first initialization, with UTF-8 encoding; the account owns the database and
@@ -198,26 +200,13 @@ database. Ensure `DATABASE_URL` targets a database dedicated to CNTXT.
 
 ## Source development
 
-Install Node.js 26.x and its bundled npm, set `DATABASE_URL` to a reachable PostgreSQL 19
-database (use `localhost` when Node runs on the host), and provide
-`BETTER_AUTH_SECRET` or configure `CNTXT_AUTH_SECRET_FILE` to persist one
-outside the database. Development uses a fixed local-only secret when neither
-is supplied. Then run:
-
-```bash
-npm ci
-npm run db:migrate -w @cntxt/api
-npm run db:migrate-auth -w @cntxt/api
-npm run dev
-```
-
-Both migration commands use the same `DATABASE_URL` as the API. Run them
-explicitly in source development; production Compose runs them as a deployment
-job.
+For source-development setup and explicit migration commands, see the root
+[Development from Source](../../README.md#development-from-source) guide and
+[Environment Configuration](../development/environment.md).
 
 ## Backups and restore
 
-Follow [Database Backup and Restore Verification](docs/operations/backup-restore.md)
+Follow [Database Backup and Restore Verification](backup-restore.md)
 for logical backup and isolated restore checks. Never use production or
 institutional data in automated tests. The repository does not choose a
 backup destination, encryption system, retention period, or recovery

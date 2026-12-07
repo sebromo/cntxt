@@ -34,7 +34,7 @@ packages/
   backend/             Domain policies/models, application services and ports,
                        PostgreSQL adapters, migrations, and backend tests
   shared/              Browser-safe shared types, contracts, and validation
-docs/architecture/     Architecture overview, module boundaries, and implementation review
+docs/architecture/     Architecture overview, module boundaries, and decision records
 ```
 
 In particular, HTTP route registration belongs to `apps/api/src/http/routes/`;
@@ -76,7 +76,7 @@ Open <http://localhost:8080>. PostgreSQL initializes database `cntxt` owned by a
 
 This starts an empty database schema; it does not load institutional records or create an administrator. Academic use requires approved CNTXT data, an active teacher identity, and an explicitly authorized administrator. Coordinate initial data and account provisioning with the CNTXT database operator before treating a fresh installation as ready for users.
 
-The Compose ports bind to the local machine. For remote access, point the Cloudflare Tunnel public hostname at `http://localhost:8080`; do not expose the VM ports publicly. To use an externally managed PostgreSQL database, follow the `docker-compose.external.yml` instructions in [DEPLOYMENT.md](DEPLOYMENT.md).
+The Compose ports bind to the local machine. For remote access, point the Cloudflare Tunnel public hostname at `http://localhost:8080`; do not expose the VM ports publicly. To use an externally managed PostgreSQL database, follow the `docker-compose.external.yml` instructions in [Deployment](docs/operations/deployment.md).
 
 ### Development from Source
 
@@ -129,7 +129,7 @@ DATABASE_URL="$DATABASE_URL" npm run admin:access -w @cntxt/api -- grant <target
 DATABASE_URL="$DATABASE_URL" npm run admin:access -w @cntxt/api -- revoke <target-user-id> <operator-user-id>
 ```
 
-For first installation, see [DEPLOYMENT.md](DEPLOYMENT.md) for Docker Compose with local PostgreSQL or the external-PostgreSQL Compose variant. The one-shot migration service gates API startup. PostgreSQL is not published on the host by default, and the named volume persists across normal restarts and updates.
+For first installation, see [Deployment](docs/operations/deployment.md) for Docker Compose with local PostgreSQL or the external-PostgreSQL Compose variant. The one-shot migration service gates API startup. PostgreSQL is not published on the host by default, and the named volume persists across normal restarts and updates.
 
 For password-only local use, Google credentials are not required. To test real Google OAuth, configure the Client ID and Secret in the admin panel and register the redirect URI shown there in Google Cloud Console.
 
@@ -156,4 +156,4 @@ For password-only local use, Google credentials are not required. To test real G
 
 ## Further documentation
 
-See [`docs/architecture/overview.md`](docs/architecture/overview.md) and [`docs/architecture/module-boundaries.md`](docs/architecture/module-boundaries.md) for the architecture; [`DEPLOYMENT.md`](DEPLOYMENT.md) and [`docs/operations/backup-restore.md`](docs/operations/backup-restore.md) for deployment and database operations; and [`TESTING.md`](TESTING.md) for validation procedures. The frontend uses same-origin API paths by default. Historical data provisioning remains operator-managed; legacy administrative exports are retired.
+See [`docs/architecture/overview.md`](docs/architecture/overview.md) and [`docs/architecture/module-boundaries.md`](docs/architecture/module-boundaries.md) for the architecture; [`docs/operations/deployment.md`](docs/operations/deployment.md) and [`docs/operations/backup-restore.md`](docs/operations/backup-restore.md) for deployment and database operations; and [`TESTING.md`](TESTING.md) for validation procedures. See [`docs/security/authentication.md`](docs/security/authentication.md) and [`docs/domain/business-rules.md`](docs/domain/business-rules.md) for authentication and domain rules. The frontend uses same-origin API paths by default. Historical data provisioning remains operator-managed; legacy administrative exports are retired.

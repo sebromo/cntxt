@@ -128,8 +128,8 @@ rules.
 
 ESLint and backend architecture tests enforce dependency direction, keep SQL
 and PostgreSQL out of domain/application and HTTP controllers, prevent web
-imports of backend code, and guard against reintroducing the Fetch router,
-bridge, broad `CntxtRepository`, and retired mixed modules.
+imports of backend code, and check approved backend exports and feature
+boundaries.
 
 `npm run test:all` runs typechecks, lint, formatting, unit tests, and production
 API/web builds. It does not itself provision PostgreSQL or run browser

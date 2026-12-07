@@ -432,7 +432,7 @@ Never point either test URL at production or the imported development database.
 
 Test fixtures use `AUTH_TEST_PERIOD_ID` and `AUTH_TEST_OPERATIONAL_PERIOD_ID` when set; otherwise both default to `CNTXT-TEST-2026`, independent of institutional period variables in `.env`.
 
-For an empty test installation, use the one-time `admin:bootstrap` CLI with a temporary password and an email in the initial `GOOGLE_ALLOWED_DOMAINS`.
+For an empty test installation, use the one-time `admin:bootstrap` CLI with a temporary password. It derives the initial allowed email domain from the bootstrap administrator's email; no `GOOGLE_ALLOWED_DOMAINS` setting is required.
 
 Then configure OAuth from the admin panel; domain and secret changes are adopted by new API requests without restart.
 
@@ -512,4 +512,4 @@ A passing local test suite alone does not establish that a deployed environment 
 
 Deployment verification must also confirm database schema compatibility, required academic imports or migration-only seed data, correct institutional email data, and the expected authentication and authorization behavior.
 
-See [DEPLOYMENT.md](DEPLOYMENT.md) for target-environment setup and operational validation procedures.
+See [Deployment](docs/operations/deployment.md) for target-environment setup and operational validation procedures.

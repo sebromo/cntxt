@@ -1,6 +1,6 @@
 # CNTXT — Business Rules
 
-This document describes business rules implemented by the backend and intended behavior of the application. Deployed behavior must still be verified before treating these rules as confirmed production behavior.
+This document records CNTXT's domain rules and product behavior. Runtime enforcement is defined by the application code; test coverage and verification procedures are documented in [TESTING.md](../../TESTING.md).
 
 ## 1. Identity and Group Access
 
@@ -45,19 +45,13 @@ This document describes business rules implemented by the backend and intended b
 
 - PostgreSQL is the operational source used by teacher workflows. Administrators stage institutional CSV data and explicitly confirm a reviewed preview before it is applied.
 - The parser requires the exact 27-column institutional header contract and supports UTF-8, BOM, quoted fields, and comma or semicolon delimiters. Uploads are disk-backed and bounded by file, record, and row limits.
-- `Identificacion` and `IdentificacionDocente` remain text identifiers. The functional course code comes from the portion of `AsignaturaSinonimo` before ` - `; if that separator is absent, `CodigoInterno` is used.
+- `Identificacion` and `IdentificacionDocente` remain text identifiers. `CodigoInterno` is the canonical course key. `AsignaturaSinonimo` and its program/department labels are stored separately and do not change course identity.
 - `Identificacion` remains the student primary key because existing enrollments and project relationships reference it; `CodigoEstudiante` is retained only as an institutional input column and is not used as the key.
 - `EmailInstitucional` is the only student email imported. `EmailInstitucionalDocente` is the only teacher email imported and, after trim/lowercase normalization, is the source for verified Google teacher authorization. A missing or non-unique teacher institutional email prevents authorization and is reported during preview.
 - `Email`, `EmailDocente`, `TelefonoEstudiante`, `CelularEstudiante`, and `DireccionEstudiante` are excluded from staging, persistence, audit, summaries, and logs.
 - `Asignatura` is the source course name. `AsignaturaSinonimo` is stored separately and takes precedence only as the display label. Curriculum data is not imported by this CSV flow.
 - Only `matriculada` and `cancelada` are accepted enrollment states. An explicitly cancelled row becomes inactive. An enrollment absent from the uploaded file is reported but is not cancelled or deleted.
 - Staging, validation, preview, and discrepancy inspection do not modify academic entities. Confirmation uses a transaction and rejects a stale preview fingerprint.
-
-### Course and group identification
-
-- The functional course code is derived from the portion of `AsignaturaSinonimo` before ` - `, when that separator is present. Otherwise, `CodigoInterno` is used.
-- A group is identified using the functional course code and group number.
-- Group numbers remain text to preserve leading zeros.
 
 ### Synchronization and conflict handling
 
@@ -73,18 +67,4 @@ This document describes business rules implemented by the backend and intended b
 - Historical data provisioning is managed separately from this application's runtime and source-data flow.
 - The pre-import inspection reports counts and conflicts only. It must not expose personal data or write database records.
 
-## 5. Verification Notes
-
-These rules describe the intended application behavior; this document alone does not prove that every rule is enforced by a deployed Node API.
-
-In particular, verify the following before relying on these guarantees:
-
-- **Authorization:** every relevant endpoint checks the authenticated teacher's assignment to the requested group.
-- **Project validation:** required fields, catalog membership, curriculum hierarchy, student enrollment, team assignment, project numbering, and PIA integrations are validated server-side.
-- **Transactions and concurrency:** related project records are saved atomically, and stale updates return HTTP `409`.
-- **CSV import:** headers, row validation, preview, transactional apply, idempotence, stale-preview rejection, overrides, and absent-enrollment retention are covered by the isolated PostgreSQL integration suite.
-- **CSV import:** source headers, row validation, preview, transactional apply, idempotence, stale-preview rejection, overrides, and absent-enrollment retention are covered by the isolated PostgreSQL integration suite.
-- **Teacher assignment recovery:** synchronization correctly resolves institutional teacher identities and repopulates the corresponding teacher and group records.
-- **Student access and evaluation:** verify manual account linking, active enrollment, team selection, shared submission limits, assigned-teacher evaluation, publication visibility, immutability, and guest-summary privacy against the isolated PostgreSQL integration environment before deployment.
-
-See [DEPLOYMENT.md](DEPLOYMENT.md) for deployment and database operations, and [TESTING.md](TESTING.md) for automated, integration, and manual tests.
+For automated and manual test procedures, see [TESTING.md](../../TESTING.md).

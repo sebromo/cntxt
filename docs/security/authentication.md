@@ -47,45 +47,19 @@ The permissions below are the repository's default role capabilities. Administra
 
 `teacher` and `student` roles are inferred from explicit identity-link rows rather than manually assigned. Administrators are recognized by `admin_users` and receive all site capabilities through the authorization policy; this does not create an academic identity link or bypass resource checks unless a route defines an administrator exception.
 
-## 3. Validation Status
+## 3. Administrator Access Management
 
-Automated tests cover exact multi-domain matching, settings validation/encryption, versioned auth replacement, runtime login-option discovery, migration schema, and draft authorization against explicit teacher links. Opt-in PostgreSQL integration tests exercise Better Auth sign-in, session persistence/expiry/revocation, cross-teacher resource access, draft permission and assignment scoping, academic-administration persistence, and server/OAuth settings on `AUTH_TEST_DATABASE_URL`. A real Google redirect/callback remains a manual local integration check requiring a test OAuth client and registered callback.
-
-Local session checks do not establish that production database permissions, OAuth settings, resource authorization, or application workflows are correctly configured.
-
-**Do not deploy to production until authentication, database permissions, and resource-level authorization have been validated.**
-
-The following remain important verification points:
-
-- Node Google sign-in succeeds with an account in one configured domain and returns to the registered callback URL.
-- Better Auth sessions are persisted, expire, and are revoked on sign-out.
-- Invalid, expired, incorrectly targeted, or unverified tokens are rejected.
-- Accounts outside all configured domains, including lookalikes and subdomains, are rejected.
-- Teachers cannot read or modify groups or projects assigned to another teacher, and a verified email match alone does not establish teacher access.
-- The single database account can perform application and migration operations; keep its PostgreSQL service private and its password protected.
-
-## 4. Secure Configuration and Operations
-
-- For an empty installation, temporarily set `AUTH_BOOTSTRAP_PASSWORD` in the private `.env`; run `npm run admin:bootstrap -w @cntxt/api -- <email> <name>`. The one-time CLI derives the initial exact allowlisted domain from the administrator's bootstrap email and has no public HTTP equivalent.
-- Configure Google Client ID/Secret and allowed domains in **Servidor → Autenticación**; configure the public URL and exact origins in **Servidor → HTTP**. Register the calculated callback URI in Google Cloud Console; changes apply to new requests without an API restart. Google OAuth cannot be enabled without credentials and at least one exact allowed domain.
-- Keep `DATABASE_URL` pointed at the intended application database. Docker Compose uses that same URL for its one-shot application and Better Auth migrations and the API; source deployments use it for the explicit schema commands as well. Integration setup uses one isolated `AUTH_TEST_DATABASE_URL` for migrations and API tests.
-- Grant or revoke academic-admin access only with verified Better Auth user IDs. The explicit CLI requires `DATABASE_URL` and does not load `.env` or infer authority from email:
+Grant or revoke additional site administrators only with verified Better Auth user IDs. The CLI requires an explicit `DATABASE_URL`, does not load `.env`, and does not infer authority from email:
 
 ```bash
 DATABASE_URL="$DATABASE_URL" npm run admin:access -w @cntxt/api -- grant <target-user-id> <operator-user-id>
 DATABASE_URL="$DATABASE_URL" npm run admin:access -w @cntxt/api -- revoke <target-user-id> <operator-user-id>
 ```
 
-- Link a teacher to an already verified Better Auth account in the admin workspace. Review the teacher and account IDs before confirming; links are unique and audited.
-- Never commit private keys, service-account credentials, or access tokens to the repository.
-- Never include server-side secrets in the frontend bundle.
-- Docker generates the Better Auth secret once in the persistent `cntxt-auth-secret` volume, outside PostgreSQL. The API and first-admin bootstrap share it. Back up and restore the secret volume with the database; losing it invalidates sessions and prevents decryption of stored OAuth credentials. Source deployments must supply `BETTER_AUTH_SECRET` or protect a persisted `CNTXT_AUTH_SECRET_FILE`.
-- Database migrations use a PostgreSQL advisory lock and run once in the deployment migration service, not on HTTP requests or API startup.
+- Teacher and student identity links remain separate, explicit administrative actions. Never infer them from email equality; review the identity IDs before confirming a link.
 
-Environment-specific settings must be configured and verified independently. A successful staging login does not, by itself, establish that production authentication or authorization is correctly configured.
+## 4. Related Documentation
 
-## 5. Related Documentation
-
-- `DEPLOYMENT.md` — deployment configuration, database permissions, migrations, and known operational issues.
-- [TESTING.md](TESTING.md) — required authentication, authorization, integration, and manual tests.
-- [BUSINESS_RULES.md](BUSINESS_RULES.md) — domain rules governing groups, enrollments, and classroom projects.
+- [Deployment](../operations/deployment.md) — deployment configuration, database permissions, migrations, and known operational issues.
+- [TESTING.md](../../TESTING.md) — required authentication, authorization, integration, and manual tests.
+- [Business Rules](../domain/business-rules.md) — domain rules governing groups, enrollments, and classroom projects.

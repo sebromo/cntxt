@@ -70,12 +70,4 @@ lockfile changes. For base images, review the upstream release and security
 updates, update the pinned digest without changing unrelated image families,
 and rebuild and test the affected image before merging.
 
-## Reproducible local installation
-
-Use Node.js 26.x (`nvm use` reads `.nvmrc`) and install the exact dependency
-tree recorded by the committed lockfile:
-
-```bash
-npm ci
-npm run test:all
-```
+For initial setup, see the root [Development from Source](../../README.md#development-from-source) guide. Environment variables are listed in [Environment Configuration](environment.md).

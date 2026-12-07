@@ -10,7 +10,7 @@ if [ -d "$data_root" ]; then
     legacy_version="$(cat "$legacy_version_file")"
     printf '%s\n' \
       "CNTXT refuses to initialize PostgreSQL ${PG_MAJOR:-19} because an existing PostgreSQL ${legacy_version} data directory was found at ${legacy_version_file}." \
-      "Preserve the existing volume and follow DEPLOYMENT.md to back up and restore or perform a separately planned major-version migration. CNTXT never migrates or overwrites PostgreSQL data automatically." >&2
+      "Preserve the existing volume and follow docs/operations/deployment.md to back up and restore or perform a separately planned major-version migration. CNTXT never migrates or overwrites PostgreSQL data automatically." >&2
     exit 1
   fi
 fi
