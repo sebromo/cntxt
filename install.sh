@@ -43,12 +43,28 @@ restart_application() {
 
 compose() {
   local env_file
+  local project_args=()
+  if [[ -n "${CNTXT_PREVIEW_ID:-}" ]]; then
+    project_args=(--project-name "$(compose_project_name)")
+  fi
   env_file="$(saved_env_file 2>/dev/null || true)"
   if [[ -n "$env_file" ]]; then
-    docker compose --project-directory "$ROOT_DIR" --env-file "$env_file" --file "$ROOT_DIR/$COMPOSE_FILE" "$@"
+    docker compose "${project_args[@]}" --project-directory "$ROOT_DIR" --env-file "$env_file" --file "$ROOT_DIR/$COMPOSE_FILE" "$@"
   else
-    docker compose --project-directory "$ROOT_DIR" --file "$ROOT_DIR/$COMPOSE_FILE" "$@"
+    docker compose "${project_args[@]}" --project-directory "$ROOT_DIR" --file "$ROOT_DIR/$COMPOSE_FILE" "$@"
   fi
+}
+
+compose_project_name() {
+  local project_name="${COMPOSE_PROJECT_NAME:-${ROOT_DIR##*/}}"
+  if [[ -n "${CNTXT_PREVIEW_ID:-}" ]]; then
+    local preview_id
+    preview_id="$(printf '%s' "$CNTXT_PREVIEW_ID" | tr '[:upper:]' '[:lower:]')"
+    [[ "$preview_id" =~ ^[a-z0-9][a-z0-9_-]{0,47}$ ]] ||
+      fail "CNTXT_PREVIEW_ID must contain 1-48 letters, digits, hyphens, or underscores and start with a letter or digit."
+    project_name="cntxt-preview-$preview_id"
+  fi
+  printf '%s' "$project_name" | tr '[:upper:]' '[:lower:]'
 }
 
 saved_env_file() {
@@ -103,8 +119,8 @@ detect_installation_state() {
   command -v docker >/dev/null 2>&1 || fail "Docker is required to safely detect installation state."
   docker info >/dev/null 2>&1 || fail "Docker is unavailable; refusing to assume this is a fresh installation."
 
-  local artifacts project_name="${COMPOSE_PROJECT_NAME:-${ROOT_DIR##*/}}"
-  project_name="$(printf '%s' "$project_name" | tr '[:upper:]' '[:lower:]')"
+  local artifacts project_name
+  project_name="$(compose_project_name)"
   artifacts="$(
     {
       docker volume ls --quiet --filter "label=com.docker.compose.project=$project_name" \

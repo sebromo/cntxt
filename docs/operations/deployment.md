@@ -83,6 +83,30 @@ atomically with mode `0600`. Existing `.env` files are never overwritten.
 loopback development. The generated Compose database password is URL-safe and
 is used consistently in `POSTGRES_PASSWORD` and `DATABASE_URL`.
 
+### Isolated preview deployments
+
+Run installer-managed previews with a unique `CNTXT_PREVIEW_ID`:
+
+```bash
+CNTXT_PREVIEW_ID=ed1000afb2a2 ./install.sh install
+```
+
+The installer uses the Compose project name `cntxt-preview-ed1000afb2a2` for
+that preview's detection and Compose operations. Docker Compose consequently
+names its containers, named volumes, and networks in that project namespace.
+Use the same identifier for every later installer command for that preview;
+changing it makes Compose address a different set of resources. For direct
+Compose operations, pass the corresponding project name on every command:
+
+```bash
+docker compose --project-name "cntxt-preview-${CNTXT_PREVIEW_ID}" up -d
+```
+
+Choose a unique, stable identifier for each preview. Normal installations keep
+their existing project naming behavior, and installer detection checks only
+the selected project's Compose label. Preview resources are not removed or
+changed by normal-install detection.
+
 The official PostgreSQL image creates the `cntxt` database and account on
 first initialization, with UTF-8 encoding; the account owns the database and
 can create or change CNTXT's schema objects and migration metadata. No extra

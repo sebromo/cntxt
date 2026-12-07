@@ -9,9 +9,24 @@ trap 'rm -rf -- "$TMP_DIR"' EXIT
 
 docker() {
   printf '%s\n' "$*" >>"$FAKE_DOCKER_LOG"
+  local requested_project=""
+  local argument
+  for argument in "$@"; do
+    if [[ "$argument" == label=com.docker.compose.project=* ]]; then
+      requested_project="${argument#label=com.docker.compose.project=}"
+    fi
+  done
   if [[ "$1" == info || "$2" == version ]]; then return 0; fi
   if [[ "$1" == volume && -n "${FAKE_DOCKER_VOLUME:-}" ]]; then printf '%s\n' "$FAKE_DOCKER_VOLUME"; return 0; fi
   if [[ "$1" == ps && -n "${FAKE_DOCKER_CONTAINER:-}" ]]; then printf '%s\n' "$FAKE_DOCKER_CONTAINER"; return 0; fi
+  if [[ "$1" == volume && -n "${FAKE_PREVIEW_VOLUME:-}" && "$requested_project" == "$FAKE_PREVIEW_PROJECT" ]]; then
+    printf '%s\n' "$FAKE_PREVIEW_VOLUME"
+    return 0
+  fi
+  if [[ "$1" == ps && -n "${FAKE_PREVIEW_CONTAINER:-}" && "$requested_project" == "$FAKE_PREVIEW_PROJECT" ]]; then
+    printf '%s\n' "$FAKE_PREVIEW_CONTAINER"
+    return 0
+  fi
   if [[ "$1" == compose && "$*" == *"database-inspection"* ]]; then
     printf '%s\n' "${FAKE_EXTERNAL_INITIALIZED:-f}"
     return 0
@@ -48,7 +63,9 @@ setup_root() {
   : >"$ROOT_DIR/docker-compose.yml"
   FAKE_DOCKER_LOG="$ROOT_DIR/docker.log"
   : >"$FAKE_DOCKER_LOG"
-  unset FAKE_DOCKER_VOLUME FAKE_DOCKER_CONTAINER FAKE_FAIL_MIGRATE FAKE_FAIL_BOOTSTRAP FAKE_DATABASE_STATE
+  unset COMPOSE_PROJECT_NAME CNTXT_PREVIEW_ID
+  unset FAKE_DOCKER_VOLUME FAKE_DOCKER_CONTAINER FAKE_PREVIEW_PROJECT FAKE_PREVIEW_VOLUME FAKE_PREVIEW_CONTAINER
+  unset FAKE_FAIL_MIGRATE FAKE_FAIL_BOOTSTRAP FAKE_DATABASE_STATE
 }
 
 setup_root state
@@ -70,6 +87,24 @@ unset FAKE_DOCKER_CONTAINER
 touch "$ROOT_DIR/.env.local-preview"
 assert_equal "$(detect_installation_state)" interrupted
 rm "$ROOT_DIR/.env.local-preview"
+
+setup_root cntxt
+FAKE_PREVIEW_PROJECT=cntxt-preview-ed1000afb2a2
+FAKE_PREVIEW_VOLUME=cntxt-preview-ed1000afb2a2_cntxt-postgres
+FAKE_PREVIEW_CONTAINER=cntxt-preview-ed1000afb2a2-db-1
+assert_equal "$(detect_installation_state)" fresh
+grep -q 'label=com.docker.compose.project=cntxt' "$FAKE_DOCKER_LOG"
+
+export CNTXT_PREVIEW_ID=ed1000afb2a2
+assert_equal "$(compose_project_name)" cntxt-preview-ed1000afb2a2
+assert_equal "$(detect_installation_state)" interrupted
+compose ps --all
+grep -q -- '--project-name cntxt-preview-ed1000afb2a2' "$FAKE_DOCKER_LOG"
+unset CNTXT_PREVIEW_ID FAKE_PREVIEW_PROJECT FAKE_PREVIEW_VOLUME FAKE_PREVIEW_CONTAINER
+if ( CNTXT_PREVIEW_ID='bad/id' compose_project_name >/dev/null 2>&1 ); then
+  printf 'Invalid preview identifiers must be rejected.\n' >&2
+  exit 1
+fi
 
 setup_root external
 COMPOSE_FILE=docker-compose.external.yml
