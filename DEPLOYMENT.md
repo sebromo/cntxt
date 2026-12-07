@@ -22,13 +22,14 @@ cp .env.example .env
 docker compose up --build -d
 ```
 
-The Dockerfiles pin maintained Node.js and Nginx base images by digest. Ordinary
-application builds reuse those approved operating-system layers instead of
-upgrading the entire OS on each build. To apply a newer base-image security
-release, review the official image and update its digest in the Dockerfiles,
-then rebuild with `docker compose build --pull` before starting the stack.
-BuildKit caches npm downloads and reuses dependency layers when only source
-files change.
+The Dockerfiles pin maintained Node.js and Nginx base images by digest. The API
+runtime upgrades only the six explicitly pinned Debian security packages listed
+in its Dockerfile; it does not run an OS-wide upgrade. This keeps the API image
+patched while the official Node 26 Bookworm slim image has not yet incorporated
+those Debian security updates. To apply a newer base-image security release,
+review the official image and update its digest in the Dockerfiles, then rebuild
+with `docker compose build --pull` before starting the stack. BuildKit caches npm
+downloads and reuses dependency layers when only source files change.
 
 Both Compose deployments build the shared `cntxt-app:local` image only from
 the API service. The one-shot migration and administrator-bootstrap services
