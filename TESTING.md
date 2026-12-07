@@ -228,7 +228,8 @@ npm run test:e2e -- --grep "project draft"
 
 The current browser suite contains three workflows:
 
-- `project-draft.spec.ts` checks project draft recovery.
+- `project-draft.spec.ts` checks project draft recovery, including a delayed
+  initial draft-list response arriving after a successful save.
 - `import-preview.spec.ts` checks academic CSV preview and does not apply the
   import.
 - `team-evaluation.spec.ts` checks student team/submission, teacher evaluation,
@@ -301,6 +302,18 @@ eligibility, explicit confirmation, expiry, and propagation of stale-preview
 errors. The PostgreSQL integration suite exercises the same service against
 the focused adapter, including COPY staging, database-discovered conflicts,
 fingerprints, refresh, audit attribution, and transactional application.
+
+The integration runner sets `DATABASE_POOL_MAX=1` to verify import preparation,
+concurrent imports, and interrupted-import recovery without relying on an
+application-pool connection for advisory leases. PostgreSQL integration
+processes run with `NODE_OPTIONS=--throw-deprecation`, including API integration
+tests in the local browser runner and CI.
+
+The integration runner sets `DATABASE_POOL_MAX=1` to verify import preparation,
+concurrent imports, and interrupted-import recovery without relying on an
+application-pool connection for advisory leases. PostgreSQL integration
+processes run with `NODE_OPTIONS=--throw-deprecation`, including API integration
+tests in the local browser runner and CI.
 
 CI checks the server major version before running the migration and
 authentication/integration checks. Its isolated databases are initialized

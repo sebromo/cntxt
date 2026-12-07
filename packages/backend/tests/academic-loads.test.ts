@@ -1,5 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
+import { spawn } from "node:child_process";
 import { readFile } from "node:fs/promises";
+import { fileURLToPath } from "node:url";
 import { performance } from "node:perf_hooks";
 import { Client, Pool } from "pg";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
@@ -12,10 +14,105 @@ import {
 import { buildAcademicLoadSummary } from "../src/domain/academic-imports/summary";
 import { AcademicImportService } from "../src/application/academic-imports/academic-import-service";
 import { PostgresAcademicImportRepository } from "../src/infrastructure/postgres/repositories/academic-import-repository";
-import { PostgresActiveImportLease } from "../src/infrastructure/postgres/active-import-lease";
+import {
+  ACTIVE_IMPORT_LEASE_NAME,
+  PostgresActiveImportLease
+} from "../src/infrastructure/postgres/active-import-lease";
 import type { SiteAuthorizationPort } from "../src/application/ports/site-authorization";
 import { ApplicationError } from "../src/application/errors";
 import { assertDedicatedDatabaseUrl } from "../../../apps/api/src/database-safety";
+
+const shutdownLockScript = fileURLToPath(new URL("../../../scripts/hold-import-shutdown-lock.mjs", import.meta.url));
+
+const startShutdownLockProcess = (databaseUrl: string) => {
+  const child = spawn(process.execPath, [shutdownLockScript, databaseUrl], {
+    stdio: ["ignore", "pipe", "pipe"]
+  });
+  let stdout = "";
+  let stderr = "";
+  child.stdout.setEncoding("utf8");
+  child.stdout.on("data", (chunk: string) => {
+    stdout += chunk;
+  });
+  child.stderr.setEncoding("utf8");
+  child.stderr.on("data", (chunk: string) => {
+    stderr += chunk;
+  });
+  const exit = new Promise<{ code: number | null; signal: NodeJS.Signals | null }>((resolve) => {
+    child.once("exit", (code, signal) => resolve({ code, signal }));
+  });
+
+  const waitForLine = (expected: string): Promise<void> =>
+    new Promise((resolve, reject) => {
+      const hasLine = () => stdout.split(/\r?\n/).includes(expected);
+      if (hasLine()) {
+        resolve();
+        return;
+      }
+      if (child.exitCode !== null || child.signalCode !== null) {
+        reject(new Error(`Lock helper exited before ${expected}. stdout=${stdout} stderr=${stderr}`));
+        return;
+      }
+
+      const cleanup = () => {
+        clearTimeout(timeout);
+        child.stdout.off("data", onData);
+        child.off("exit", onExit);
+      };
+      const onData = () => {
+        if (!hasLine()) return;
+        cleanup();
+        resolve();
+      };
+      const onExit = () => {
+        cleanup();
+        reject(new Error(`Lock helper exited before ${expected}. stdout=${stdout} stderr=${stderr}`));
+      };
+      const timeout = setTimeout(() => {
+        cleanup();
+        reject(new Error(`Timed out waiting for ${expected}. stdout=${stdout} stderr=${stderr}`));
+      }, 10_000);
+      child.stdout.on("data", onData);
+      child.once("exit", onExit);
+    });
+
+  const waitForExit = async (): Promise<{ code: number | null; signal: NodeJS.Signals | null }> => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      return await Promise.race([
+        exit,
+        new Promise<never>((_, reject) => {
+          timer = setTimeout(
+            () => reject(new Error(`Lock helper did not exit. stdout=${stdout} stderr=${stderr}`)),
+            10_000
+          );
+        })
+      ]);
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+  };
+
+  const stop = async (): Promise<void> => {
+    if (child.exitCode === null && child.signalCode === null) {
+      child.kill("SIGTERM");
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const exited = await Promise.race([
+        exit.then(() => true),
+        new Promise<boolean>((resolve) => {
+          timer = setTimeout(() => resolve(false), 5_000);
+        })
+      ]);
+      if (timer) clearTimeout(timer);
+      if (!exited) {
+        child.kill("SIGKILL");
+        await exit;
+      }
+    }
+  };
+
+  return { child, waitForLine, waitForExit, stop };
+};
 
 const record = (changes: Partial<InstitutionalCsvRecord> = {}): InstitutionalCsvRecord => ({
   Periodo: "20262",
@@ -329,7 +426,7 @@ const describeWithDatabase = databaseUrl ? describe : describe.skip;
 
 describeWithDatabase("academic load PostgreSQL integration", () => {
   if (!databaseUrl) return;
-  const pool = new Pool({ connectionString: databaseUrl });
+  const pool = new Pool({ connectionString: databaseUrl, max: Number(process.env.DATABASE_POOL_MAX ?? "10") });
   const migrationPool = new Pool({ connectionString: databaseUrl });
   const runId = randomUUID().replaceAll("-", "");
   const env = {
@@ -343,7 +440,7 @@ describeWithDatabase("academic load PostgreSQL integration", () => {
     isAdministrator: async () => true
   };
   const importRepository = new PostgresAcademicImportRepository(env);
-  const activeImportLease = new PostgresActiveImportLease(pool);
+  const activeImportLease = new PostgresActiveImportLease(databaseUrl);
   const importService = new AcademicImportService(importRepository, authorization, activeImportLease);
   const actorId = `load-test-${runId}`;
   const periodId = `CNTXT-LOAD-TEST-${runId}`;
@@ -468,6 +565,17 @@ describeWithDatabase("academic load PostgreSQL integration", () => {
     return load;
   };
 
+  it("prepares separate imports concurrently with a single-connection application pool", async () => {
+    const [first, second] = await Promise.all([
+      prepare([fixture(`${studentIds[0]}-PARALLEL-A`)]),
+      prepare([fixture(`${studentIds[1]}-PARALLEL-B`)])
+    ]);
+
+    expect(first.status).toBe("ready");
+    expect(second.status).toBe("ready");
+    expect(first.importId).not.toBe(second.importId);
+  });
+
   it("holds shared leases concurrently until each import ends and rejects work during exclusive shutdown", async () => {
     const makeGate = () => {
       let release: (() => void) | undefined;
@@ -497,7 +605,7 @@ describeWithDatabase("academic load PostgreSQL integration", () => {
 
       const activeLock = await probe.query<{ acquired: boolean }>(
         "SELECT pg_try_advisory_lock(hashtextextended($1, 0)) AS acquired",
-        ["cntxt-academic-import-processing"]
+        [ACTIVE_IMPORT_LEASE_NAME]
       );
       expect(activeLock.rows[0]?.acquired).toBe(false);
 
@@ -516,7 +624,7 @@ describeWithDatabase("academic load PostgreSQL integration", () => {
         ["cntxt-academic-import-processing"]
       );
       expect(availableLock.rows[0]?.acquired).toBe(true);
-      await probe.query("SELECT pg_advisory_unlock(hashtextextended($1, 0))", ["cntxt-academic-import-processing"]);
+      await probe.query("SELECT pg_advisory_unlock(hashtextextended($1, 0))", [ACTIVE_IMPORT_LEASE_NAME]);
 
       await activeImportLease.withExclusiveImportLease(async () => {
         await expect(activeImportLease.withActiveImportLease(async () => undefined)).rejects.toMatchObject({
@@ -557,6 +665,86 @@ describeWithDatabase("academic load PostgreSQL integration", () => {
     await expect(activeImportLease.withExclusiveImportLease(async () => "quiescent")).resolves.toBe("quiescent");
   });
 
+  it("releases active import leases after both successful and failed operations", async () => {
+    const probe = new Client({ connectionString: databaseUrl });
+    await probe.connect();
+    const confirmAvailableAndRelease = async () => {
+      const result = await probe.query<{ acquired: boolean }>(
+        "SELECT pg_try_advisory_lock(hashtextextended($1, 0)) AS acquired",
+        ["cntxt-academic-import-processing"]
+      );
+      expect(result.rows[0]?.acquired).toBe(true);
+      await probe.query("SELECT pg_advisory_unlock(hashtextextended($1, 0))", ["cntxt-academic-import-processing"]);
+    };
+
+    try {
+      await expect(activeImportLease.withActiveImportLease(async () => "complete")).resolves.toBe("complete");
+      await confirmAvailableAndRelease();
+
+      const failure = new Error("synthetic import failure");
+      await expect(activeImportLease.withActiveImportLease(async () => Promise.reject(failure))).rejects.toBe(failure);
+      await confirmAvailableAndRelease();
+    } finally {
+      await probe.end();
+    }
+  });
+
+  it("acquires the PostgreSQL shutdown lock and holds it until signalled", async () => {
+    const probe = new Client({ connectionString: databaseUrl });
+    await probe.connect();
+    const helper = startShutdownLockProcess(databaseUrl);
+    try {
+      await helper.waitForLine("LOCKED");
+      const unavailable = await probe.query<{ acquired: boolean }>(
+        "SELECT pg_try_advisory_lock(hashtextextended($1, 0)) AS acquired",
+        [ACTIVE_IMPORT_LEASE_NAME]
+      );
+      expect(unavailable.rows[0]?.acquired).toBe(false);
+
+      helper.child.kill("SIGTERM");
+      await expect(helper.waitForExit()).resolves.toMatchObject({ code: 0 });
+    } finally {
+      await helper.stop();
+      await probe.end();
+    }
+  });
+
+  it("reports BUSY when another PostgreSQL session holds the shutdown lock", async () => {
+    const probe = new Client({ connectionString: databaseUrl });
+    await probe.connect();
+    await probe.query("SELECT pg_advisory_lock(hashtextextended($1, 0))", [ACTIVE_IMPORT_LEASE_NAME]);
+
+    const helper = startShutdownLockProcess(databaseUrl);
+    try {
+      await helper.waitForLine("BUSY");
+      await expect(helper.waitForExit()).resolves.toMatchObject({ code: 1 });
+    } finally {
+      await helper.stop();
+      await probe.query("SELECT pg_advisory_unlock(hashtextextended($1, 0))", [ACTIVE_IMPORT_LEASE_NAME]);
+      await probe.end();
+    }
+  });
+
+  it("releases the PostgreSQL shutdown lock on SIGTERM", async () => {
+    const probe = new Client({ connectionString: databaseUrl });
+    await probe.connect();
+    const helper = startShutdownLockProcess(databaseUrl);
+    try {
+      await helper.waitForLine("LOCKED");
+      helper.child.kill("SIGTERM");
+      await expect(helper.waitForExit()).resolves.toMatchObject({ code: 0 });
+
+      const available = await probe.query<{ acquired: boolean }>(
+        "SELECT pg_try_advisory_lock(hashtextextended($1, 0)) AS acquired",
+        [ACTIVE_IMPORT_LEASE_NAME]
+      );
+      expect(available.rows[0]?.acquired).toBe(true);
+      await probe.query("SELECT pg_advisory_unlock(hashtextextended($1, 0))", [ACTIVE_IMPORT_LEASE_NAME]);
+    } finally {
+      await helper.stop();
+      await probe.end();
+    }
+  });
   it("does not serialize separate imports behind a global or another import's advisory lock", async () => {
     const repository = new PostgresAcademicImportRepository(env);
     const importId = await repository.create(createHash("sha256").update("lock-scope").digest("hex"), actorId);

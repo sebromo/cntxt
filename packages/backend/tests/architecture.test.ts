@@ -136,6 +136,26 @@ const resolvedDependencyTarget = (
   return relative(repositoryRoot, target);
 };
 
+const infrastructureFeature = (path: string): string | null => {
+  const fileName = path.split("/").pop();
+  const features: Record<string, string> = {
+    "project-repository-helpers.ts": "shared",
+    "active-import-lease.ts": "academic-imports",
+    "academic-admin-repository.ts": "academic-administration",
+    "academic-catalog-repository.ts": "academic-data",
+    "academic-group-repository.ts": "academic-data",
+    "academic-import-repository.ts": "academic-imports",
+    "access-control-repository.ts": "access-control",
+    "curriculum-repository.ts": "academic-data",
+    "database-health-repository.ts": "server-administration",
+    "integration-course-repository.ts": "academic-data",
+    "project-repository.ts": "projects",
+    "server-settings-repository.ts": "server-administration",
+    "team-evaluation-repository.ts": "team-evaluation"
+  };
+  return fileName ? (features[fileName] ?? null) : null;
+};
+
 const sourceBoundaryViolations = (
   sources: ParsedSource[],
   packageExports: Record<string, { import: string }>
@@ -162,6 +182,10 @@ const sourceBoundaryViolations = (
     const isInfrastructure = source.path.startsWith("packages/backend/src/infrastructure/");
     const isRoute = source.path.startsWith("apps/api/src/http/routes/");
     const isApiSource = source.path.startsWith("apps/api/src/");
+    const sourceInfrastructureFeature = isInfrastructure ? infrastructureFeature(source.path) : null;
+    if (isInfrastructure && !sourceInfrastructureFeature) {
+      violations.push(`${source.path}: infrastructure feature ownership is not declared`);
+    }
 
     for (const { specifier, importedNames, kind } of syntaxDependencies(source)) {
       const target = resolvedDependencyTarget(source.path, specifier, packageExports);
@@ -173,6 +197,7 @@ const sourceBoundaryViolations = (
       const targetIsInfrastructure = targetPath.startsWith("packages/backend/src/infrastructure/");
       const targetIsDomain = targetPath.startsWith("packages/backend/src/domain/");
       const targetIsApi = targetPath.startsWith("apps/api/src/");
+      const targetInfrastructureFeature = targetIsInfrastructure ? infrastructureFeature(targetPath) : null;
 
       if (isDomain && /\/(?:application|infrastructure)\//.test(targetPath)) {
         violations.push(`${source.path}: domain depends on ${specifier}`);
@@ -199,6 +224,15 @@ const sourceBoundaryViolations = (
       }
       if (isInfrastructure && targetIsApi)
         violations.push(`${source.path}: infrastructure depends on API ${specifier}`);
+      if (
+        sourceInfrastructureFeature &&
+        targetInfrastructureFeature &&
+        sourceInfrastructureFeature !== "shared" &&
+        targetInfrastructureFeature !== "shared" &&
+        sourceInfrastructureFeature !== targetInfrastructureFeature
+      ) {
+        violations.push(`${source.path}: infrastructure bypasses feature boundary to ${specifier}`);
+      }
       if (isRoute && (specifier === "pg" || specifier === "pg-copy-streams" || targetIsInfrastructure)) {
         violations.push(`${source.path}: route depends on PostgreSQL infrastructure ${specifier}`);
       }
@@ -507,6 +541,10 @@ describe("architecture boundaries", () => {
         content: 'import { PostgresProjectRepository } from "@cntxt/backend/composition";'
       },
       {
+        path: "packages/backend/src/infrastructure/postgres/repositories/project-repository.ts",
+        content: 'import { PostgresAcademicImportRepository } from "./academic-import-repository";'
+      },
+      {
         path: "packages/backend/src/public/oauth-settings.ts",
         content: 'export { normalizeOAuthSettings } from "../domain/server-administration/oauth-settings-policy";'
       },
@@ -524,7 +562,7 @@ describe("architecture boundaries", () => {
       }
     ];
     const violations = sourceBoundaryViolations(fixtures, manifestExports);
-    expect(violations).toHaveLength(11);
+    expect(violations).toHaveLength(12);
     expect(violations.join("\n")).toContain("domain depends");
     expect(violations.join("\n")).toContain("application depends");
     expect(violations.join("\n")).toContain("application imports Express");
@@ -533,6 +571,7 @@ describe("architecture boundaries", () => {
     expect(violations.join("\n")).toContain("bypasses feature entry point");
     expect(violations.join("\n")).toContain("domain depends on backend public implementation");
     expect(violations.join("\n")).toContain("application imports infrastructure or migration capabilities");
+    expect(violations.join("\n")).toContain("infrastructure bypasses feature boundary");
     expect(violations.join("\n")).toContain("route imports domain policy through");
     expect(violations.join("\n")).toContain("unapproved backend subpath");
     expect(violations.join("\n")).toContain("constructs a PostgreSQL adapter outside server.ts");

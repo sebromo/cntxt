@@ -7,6 +7,30 @@ test("saves a project draft and restores it when reopened", async ({ page }) => 
   if (!teacherEmail || !teacherPassword) {
     throw new Error("The isolated E2E environment must provide synthetic teacher credentials.");
   }
+  let releaseInitialDraftResponse!: () => void;
+  let notifyInitialDraftRequest!: () => void;
+  let notifyInitialDraftResponseHandled!: () => void;
+  const initialDraftRequest = new Promise<void>((resolve) => {
+    notifyInitialDraftRequest = resolve;
+  });
+  const initialDraftResponseGate = new Promise<void>((resolve) => {
+    releaseInitialDraftResponse = resolve;
+  });
+  const initialDraftResponseHandled = new Promise<void>((resolve) => {
+    notifyInitialDraftResponseHandled = resolve;
+  });
+  let interceptedInitialDraftRequest = false;
+  await page.route("**/api/proyectos/borradores", async (route) => {
+    if (interceptedInitialDraftRequest || route.request().method() !== "GET") {
+      await route.continue();
+      return;
+    }
+    interceptedInitialDraftRequest = true;
+    notifyInitialDraftRequest();
+    await initialDraftResponseGate;
+    await route.fulfill({ status: 200, contentType: "application/json", body: "[]" });
+    notifyInitialDraftResponseHandled();
+  });
   const failedApiRequests: string[] = [];
   page.on("requestfailed", (request) => {
     if (request.url().includes("/api/")) {
@@ -24,18 +48,24 @@ test("saves a project draft and restores it when reopened", async ({ page }) => 
     page.getByRole("heading", { name: /^Bienvenido/ }),
     failedApiRequests.join("; ") || "Authentication and authorization bootstrap did not complete."
   ).toBeVisible();
-
   await page.getByRole("button", { name: "Registrar proyecto", exact: true }).click();
+  await initialDraftRequest;
   const group = page.getByRole("button", { name: /Curso sintético Alfa.*Grupo 01/ });
   await expect(group).toBeVisible();
   await group.click();
+  await expect(page.getByRole("button", { name: "Guardar borrador" })).toBeEnabled();
 
   const title = "Borrador e2e recuperable";
   await page.getByPlaceholder("Ejemplo: Diseño de una máquina sostenible").fill(title);
   await page.getByRole("button", { name: "Guardar borrador" }).click();
 
   await expect(page.getByText("Borrador guardado. Puedes retomarlo desde esta página.")).toBeVisible();
+  const groupCard = page.locator(".group-card").filter({ hasText: "Curso sintético Alfa" });
+  await expect(groupCard).toContainText("Borrador guardado");
   const draft = page.getByRole("button", { name: new RegExp(title) });
+  releaseInitialDraftResponse();
+  await initialDraftResponseHandled;
+  await expect(groupCard).toContainText("Borrador guardado");
   await expect(draft).toBeVisible();
   await draft.click();
 

@@ -40,8 +40,10 @@ const logger = pino({
     censor: "[Redacted]"
   }
 });
+const databaseUrl = config.env.DATABASE_URL;
+if (!databaseUrl) throw new Error("Missing required environment variable: DATABASE_URL");
 const pool = new Pool({
-  connectionString: config.env.DATABASE_URL,
+  connectionString: databaseUrl,
   max: Number(process.env.DATABASE_POOL_MAX ?? "10"),
   connectionTimeoutMillis: 5000,
   application_name: "cntxt-api"
@@ -94,7 +96,7 @@ const brandingService = new BrandingService(
 );
 const databaseHealth = new PostgresDatabaseHealthRepository(config.env);
 const academicImportRepository = new PostgresAcademicImportRepository(config.env);
-const activeImportLease = new PostgresActiveImportLease(pool);
+const activeImportLease = new PostgresActiveImportLease(databaseUrl);
 const academicImportService = new AcademicImportService(
   academicImportRepository,
   accessControlService,

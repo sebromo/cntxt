@@ -12,6 +12,11 @@ if (( node_major < 26 )); then
   exit 1
 fi
 
+case " ${NODE_OPTIONS:-} " in
+  *" --throw-deprecation "*) ;;
+  *) export NODE_OPTIONS="${NODE_OPTIONS:+$NODE_OPTIONS }--throw-deprecation" ;;
+esac
+
 docker_sudo=false
 if command docker info >/dev/null 2>&1; then
   :
@@ -268,6 +273,7 @@ env -u AUTH_TEST_DATABASE_URL -u CNTXT_IMPORT_TEST_DATABASE_URL \
   GOOGLE_ALLOWED_DOMAINS=example.test \
   PERIODO_MATRICULAS=CNTXT-TEST-2026 \
   PERIODO_OPERATIVO=CNTXT-TEST-2026 \
+  DATABASE_POOL_MAX=1 \
   HOST=127.0.0.1 \
   PORT=3000 \
   LOG_LEVEL=error \

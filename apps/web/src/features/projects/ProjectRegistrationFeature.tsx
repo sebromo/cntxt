@@ -182,7 +182,7 @@ function EmptyState({
         </div>
       )}
       {loading && <p>Buscando borradores...</p>}
-      {!loading && drafts.length > 0 && (
+      {drafts.length > 0 && (
         <section className="draft-list" aria-labelledby="draft-list-title">
           <h3 id="draft-list-title">Borradores para continuar</h3>
           {drafts.map((draft) => {

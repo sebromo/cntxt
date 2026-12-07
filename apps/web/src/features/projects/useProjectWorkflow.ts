@@ -1,4 +1,4 @@
-import { useEffect, useState, type Dispatch, type SetStateAction } from "react";
+import { useEffect, useRef, useState, type Dispatch, type SetStateAction } from "react";
 import type {
   Catalogos,
   ContextoResponse,
@@ -70,13 +70,21 @@ export const useProjectWorkflow = ({
   const [draftVersion, setDraftVersion] = useState<number | null>(null);
   const [drafts, setDrafts] = useState<ProyectoBorradorResumen[]>([]);
   const [draftsLoading, setDraftsLoading] = useState(false);
+  const localDraftChanges = useRef(new Map<string, ProyectoBorradorResumen | null>());
 
   useEffect(() => {
     if (!authenticated || !siteAccess?.permissions.includes("project.register")) return;
     setDraftsLoading(true);
     api
       .drafts()
-      .then(setDrafts)
+      .then((loadedDrafts) => {
+        const draftsByGroup = new Map(loadedDrafts.map((draft) => [draft.idGrupo, draft]));
+        for (const [groupId, localDraft] of localDraftChanges.current) {
+          if (localDraft) draftsByGroup.set(groupId, localDraft);
+          else draftsByGroup.delete(groupId);
+        }
+        setDrafts([...draftsByGroup.values()]);
+      })
       .catch((reason: unknown) =>
         setError(reason instanceof Error ? reason.message : "No fue posible cargar los borradores.")
       )
@@ -140,6 +148,7 @@ export const useProjectWorkflow = ({
       setProject((current) => ({ ...current, expectedVersion: saved.version }));
       setExistingProject(true);
       setDraftVersion(null);
+      localDraftChanges.current.set(project.idGrupo, null);
       setDrafts((current) => current.filter((draft) => draft.idGrupo !== project.idGrupo));
       setMessage(`Proyecto ${saved.idProyectoAula} ${saved.actualizado ? "actualizado" : "creado"}.`);
     } catch (reason) {
@@ -163,10 +172,13 @@ export const useProjectWorkflow = ({
       };
       setProject(payload);
       setDraftVersion(saved.version);
-      setDrafts((current) => [
-        { idGrupo: group.idGrupo, titulo: saved.payload.titulo, fechaActualizacion: saved.fechaActualizacion },
-        ...current.filter((draft) => draft.idGrupo !== group.idGrupo)
-      ]);
+      const savedDraft = {
+        idGrupo: group.idGrupo,
+        titulo: saved.payload.titulo,
+        fechaActualizacion: saved.fechaActualizacion
+      };
+      localDraftChanges.current.set(group.idGrupo, savedDraft);
+      setDrafts((current) => [savedDraft, ...current.filter((draft) => draft.idGrupo !== group.idGrupo)]);
       setMessage("Borrador guardado. Puedes retomarlo desde esta página.");
       setGroup(null);
       setStudents([]);
