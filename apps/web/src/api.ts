@@ -287,13 +287,13 @@ export const api = {
       method: "PUT",
       body: JSON.stringify(submission)
     }),
-  teacherEvaluations: (groupId: string) =>
-    request<TeacherEvaluationsResponse>(`/api/teacher/evaluations/${encodeURIComponent(groupId)}`),
+  teacherEvaluations: (groupId: string, signal?: AbortSignal) =>
+    request<TeacherEvaluationsResponse>(`/api/teacher/evaluations/${encodeURIComponent(groupId)}`, { signal }),
   saveTeacherEvaluation: (groupId: string, teamNumber: number, projectId: string, evaluation: TeamEvaluation) =>
     request<SaveTeacherEvaluationResponse>(`/api/teacher/evaluations/${encodeURIComponent(groupId)}/${teamNumber}`, {
       method: "PUT",
       body: JSON.stringify({ projectId, ...evaluation } satisfies SaveTeacherEvaluationRequest)
     }),
   guestProjects: () => request<GuestProjectSummary[]>("/api/guest/projects"),
-  results: () => request<PublishedTeamResult[]>("/api/results")
+  results: (signal?: AbortSignal) => request<PublishedTeamResult[]>("/api/results", { signal })
 };

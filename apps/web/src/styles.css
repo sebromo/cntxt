@@ -19,6 +19,13 @@
   --primary: #664ba1;
   --primary-dark: #533a8d;
   --primary-soft: #eee8f7;
+  --success: #27633d;
+  --success-strong: #1e5130;
+  --success-soft: #e5f1e8;
+  --danger: #a44732;
+  --danger-soft: #fae8e2;
+  --warning: #6f5513;
+  --warning-soft: #fff8df;
   --surface: #fff;
   --surface-soft: #f8f6fb;
   --border: #d1c3e2;
@@ -49,6 +56,23 @@ body {
 .page-frame {
   width: min(var(--content-width), calc(100% - 32px));
   margin: auto;
+}
+.skip-link {
+  position: fixed;
+  top: 8px;
+  left: 8px;
+  z-index: 2000;
+  padding: 10px 14px;
+  transform: translateY(calc(-100% - 16px));
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--primary-dark);
+  box-shadow: 0 4px 16px rgba(53, 23, 95, 0.18);
+  transition: transform 0.15s ease;
+}
+.skip-link:focus {
+  transform: translateY(0);
 }
 .institution-banner {
   display: block;
@@ -224,15 +248,15 @@ body {
   line-height: 1.55;
 }
 .success-button {
-  background: green;
+  background: var(--success);
   color: #fff;
 }
 .success-button:hover {
-  background: darkgreen;
+  background: var(--success-strong);
 }
 .danger {
   background: transparent;
-  color: #a34859;
+  color: var(--danger);
   border: 1px solid #d6aab5;
 }
 .danger:hover {
@@ -395,12 +419,12 @@ body {
   margin: 14px 0;
 }
 .alert.error {
-  background: #fae8e2;
-  color: #a44732;
+  background: var(--danger-soft);
+  color: var(--danger);
 }
 .alert.success {
-  background: #e5f1e8;
-  color: #27633d;
+  background: var(--success-soft);
+  color: var(--success);
 }
 .save {
   width: 100%;
@@ -757,8 +781,8 @@ body {
   padding: 10px 12px;
   border: 1px solid #e1c77a;
   border-radius: var(--radius);
-  background: #fff8df;
-  color: #6f5513;
+  background: var(--warning-soft);
+  color: var(--warning);
   font-size: 13px;
 }
 .ira-empty-alert small {
@@ -986,13 +1010,13 @@ button.admin-list-row:hover {
 }
 .admin-status.ready,
 .admin-status.applied {
-  background: #e5f1e8;
-  color: #27633d;
+  background: var(--success-soft);
+  color: var(--success);
 }
 .admin-status.invalid,
 .admin-status.failed {
-  background: #fae8e2;
-  color: #a44732;
+  background: var(--danger-soft);
+  color: var(--danger);
 }
 .summary-grid {
   display: grid;
@@ -1684,34 +1708,10 @@ button.admin-list-row:hover {
     padding: 22px 0 48px;
   }
 
-  .skip-link {
-    position: absolute;
-    top: 8px;
-    left: 8px;
-    z-index: 2000;
-    padding: 10px 14px;
-    transform: translateY(-160%);
-    border-radius: var(--radius);
-    background: var(--surface);
-    color: var(--primary-dark);
-  }
-  .skip-link:focus {
-    transform: translateY(0);
-  }
   .route-message {
     padding-top: var(--space-6);
   }
 
-  @media (prefers-reduced-motion: reduce) {
-    *,
-    *::before,
-    *::after {
-      scroll-behavior: auto !important;
-      animation-duration: 0.01ms !important;
-      animation-iteration-count: 1 !important;
-      transition-duration: 0.01ms !important;
-    }
-  }
   .portal-card {
     padding: 15px;
   }
@@ -1727,5 +1727,16 @@ button.admin-list-row:hover {
   .rubric-grid,
   .result-criteria {
     grid-template-columns: 1fr;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    scroll-behavior: auto !important;
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
   }
 }

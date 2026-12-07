@@ -26,6 +26,7 @@ export function App() {
   );
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [hasUnsavedTeacherEvaluation, setHasUnsavedTeacherEvaluation] = useState(false);
   const mainContentRef = useRef<HTMLElement>(null);
   const historyIndex = useRef(0);
   const { context, catalogs } = useTeacherWorkspace({ authenticated, siteAccess, setBusy, setError });
@@ -33,6 +34,12 @@ export function App() {
     authenticated && siteAccess?.permissions.includes("team.submit") === true,
     session?.user.id
   );
+  const hasUnsavedChanges = studentSubmissions.hasUnsavedChanges || hasUnsavedTeacherEvaluation;
+  const unsavedChangesMessage = hasUnsavedTeacherEvaluation
+    ? studentSubmissions.hasUnsavedChanges
+      ? "Hay cambios de evaluación y de entrega sin guardar."
+      : "Hay cambios de evaluación sin guardar."
+    : "Hay cambios de entrega sin guardar.";
 
   useEffect(() => {
     if (!authPending) {
@@ -118,9 +125,9 @@ export function App() {
     const handlePopState = (event: PopStateEvent) => {
       const nextView = getPortalViewFromPath(window.location.pathname);
       if (
-        studentSubmissions.hasUnsavedChanges &&
+        hasUnsavedChanges &&
         nextView !== activeView &&
-        !window.confirm("Hay cambios de entrega sin guardar. ¿Quieres cambiar de sección?")
+        !window.confirm(`${unsavedChangesMessage} ¿Quieres cambiar de sección?`)
       ) {
         const nextIndex = readPortalHistoryIndex(event.state);
         if (nextIndex !== null) {
@@ -140,17 +147,17 @@ export function App() {
     };
     window.addEventListener("popstate", handlePopState);
     return () => window.removeEventListener("popstate", handlePopState);
-  }, [activeView, studentSubmissions.hasUnsavedChanges]);
+  }, [activeView, hasUnsavedChanges, unsavedChangesMessage]);
 
   useEffect(() => {
-    if (!studentSubmissions.hasUnsavedChanges) return;
+    if (!hasUnsavedChanges) return;
     const handleBeforeUnload = (event: BeforeUnloadEvent) => {
       event.preventDefault();
       event.returnValue = "";
     };
     window.addEventListener("beforeunload", handleBeforeUnload);
     return () => window.removeEventListener("beforeunload", handleBeforeUnload);
-  }, [studentSubmissions.hasUnsavedChanges]);
+  }, [hasUnsavedChanges]);
 
   useEffect(() => {
     if (authenticated && siteAccess) mainContentRef.current?.focus();
@@ -158,10 +165,7 @@ export function App() {
 
   const navigate = (view: PortalView) => {
     if (view === activeView) return;
-    if (
-      studentSubmissions.hasUnsavedChanges &&
-      !window.confirm("Hay cambios de entrega sin guardar. ¿Quieres cambiar de sección?")
-    ) {
+    if (hasUnsavedChanges && !window.confirm(`${unsavedChangesMessage} ¿Quieres cambiar de sección?`)) {
       return;
     }
     const nextHistoryIndex = historyIndex.current + 1;
@@ -172,8 +176,8 @@ export function App() {
 
   const handleLogout = () => {
     if (
-      studentSubmissions.hasUnsavedChanges &&
-      !window.confirm("Hay cambios de entrega sin guardar. Si cierras sesión, dejarán de estar disponibles.")
+      hasUnsavedChanges &&
+      !window.confirm(`${unsavedChangesMessage} Si cierras sesión, dejarán de estar disponibles.`)
     ) {
       return;
     }
@@ -260,6 +264,7 @@ export function App() {
             navItems={navItems}
             userName={session?.user.name}
             studentSubmissions={studentSubmissions}
+            onTeacherEvaluationDirtyChange={setHasUnsavedTeacherEvaluation}
             onNavigate={navigate}
             onLogout={handleLogout}
           />

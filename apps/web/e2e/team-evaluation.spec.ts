@@ -14,6 +14,16 @@ test("selects a team, saves its submission, publishes an evaluation, and views r
   await page.getByLabel("Contraseña", { exact: true }).fill(teacherPassword);
   await page.getByRole("button", { name: "Ingresar con correo y contraseña" }).click();
   await expect(page.getByRole("heading", { name: /^Bienvenido/ })).toBeVisible();
+  const skipLink = page.getByRole("link", { name: "Saltar al contenido principal" });
+  await page.locator("#main-content").focus();
+  await expect(skipLink).not.toBeInViewport();
+  const headerFocusTargets = await page.locator(".portal-header a, .portal-header button").count();
+  for (let index = 0; index <= headerFocusTargets; index += 1) {
+    await page.keyboard.press("Shift+Tab");
+  }
+  await expect(skipLink).toBeFocused();
+  await expect(skipLink).toBeInViewport();
+  await expect(skipLink).toHaveCSS("position", "fixed");
 
   const authState = await page.evaluate(async () => {
     const [sessionResponse, accessResponse] = await Promise.all([
@@ -73,6 +83,13 @@ test("selects a team, saves its submission, publishes an evaluation, and views r
   }
   await expect(team.locator(".evaluation-total")).toContainText("5.00 / 5");
   await team.getByLabel("Observaciones", { exact: true }).fill("Synthetic evaluation feedback.");
+  page.once("dialog", (dialog) => {
+    expect(dialog.message()).toContain("cambios de evaluación sin guardar");
+    void dialog.dismiss();
+  });
+  await page.getByRole("link", { name: "Consultar resultados", exact: true }).click();
+  await expect(page).toHaveURL(/\/projects\/evaluate$/);
+  await expect(page.getByRole("heading", { name: "Evaluar proyectos por equipo" })).toBeVisible();
   page.once("dialog", (dialog) => dialog.accept());
   const publishButton = team.getByRole("button", { name: "Publicar evaluación" });
   await expect(publishButton).toBeEnabled();
@@ -89,6 +106,62 @@ test("selects a team, saves its submission, publishes an evaluation, and views r
   await expect(page.getByRole("heading", { name: "No tienes acceso a esta sección" })).toBeVisible();
   await page.goto("/missing-section");
   await expect(page.getByRole("heading", { name: "Página no encontrada" })).toBeVisible();
+});
+
+test("retries teacher evaluations and results without presenting failures as empty data", async ({ page }) => {
+  if (!teacherEmail || !teacherPassword) {
+    throw new Error("The isolated E2E environment must provide synthetic teacher credentials.");
+  }
+
+  const failedReads = new Map<string, number>();
+  const failFirstRead = async (route: import("@playwright/test").Route) => {
+    const url = new URL(route.request().url());
+    const failedCount = failedReads.get(url.pathname) ?? 0;
+    if (route.request().method() === "GET" && failedCount < 2) {
+      failedReads.set(url.pathname, failedCount + 1);
+      await route.fulfill({
+        status: 503,
+        contentType: "application/json",
+        body: JSON.stringify({ error: { code: "E2E_TEMPORARY_FAILURE", message: "Fallo temporal sintético." } })
+      });
+      return;
+    }
+    await route.continue();
+  };
+  await page.route("**/api/teacher/evaluations/*", failFirstRead);
+  await page.route("**/api/results", failFirstRead);
+
+  await page.goto("/");
+  await page.getByLabel("Correo institucional").fill(teacherEmail);
+  await page.getByLabel("Contraseña", { exact: true }).fill(teacherPassword);
+  await page.getByRole("button", { name: "Ingresar con correo y contraseña" }).click();
+  await expect(page.getByRole("heading", { name: /^Bienvenido/ })).toBeVisible();
+
+  await page.getByRole("link", { name: "Evaluar proyectos", exact: true }).click();
+  await expect(page).toHaveURL(/\/projects\/evaluate$/);
+  await expect(page.getByRole("alert")).toContainText("Fallo temporal sintético.");
+  await expect(page.getByText("No hay equipos configurados para evaluar.", { exact: true })).toHaveCount(0);
+  await page.getByRole("button", { name: "Reintentar" }).click();
+  await expect
+    .poll(
+      async () =>
+        (await page.locator(".evaluation-card").count()) +
+        (await page.getByText("No hay equipos configurados para evaluar.", { exact: true }).count())
+    )
+    .toBeGreaterThan(0);
+
+  await page.getByRole("link", { name: "Consultar resultados", exact: true }).click();
+  await expect(page).toHaveURL(/\/results$/);
+  await expect(page.getByRole("alert")).toContainText("Fallo temporal sintético.");
+  await expect(page.getByText("No hay resultados publicados disponibles.", { exact: true })).toHaveCount(0);
+  await page.getByRole("button", { name: "Reintentar" }).click();
+  await expect
+    .poll(
+      async () =>
+        (await page.locator(".published-result").count()) +
+        (await page.getByText("No hay resultados publicados disponibles.", { exact: true }).count())
+    )
+    .toBeGreaterThan(0);
 });
 
 test("keeps local drafts across project refreshes and retains edits after a failed save", async ({ page }) => {

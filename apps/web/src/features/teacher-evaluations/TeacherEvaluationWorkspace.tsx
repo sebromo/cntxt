@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { Grupo } from "@cntxt/shared";
 import { api, type TeamEvaluation, type TeacherTeamSubmission } from "../../api";
 
@@ -15,29 +15,61 @@ const criteria: Array<{
   { key: "evidenceScore", label: "Calidad de las evidencias" }
 ];
 
-export function TeacherEvaluationWorkspace({ groups }: { groups: Grupo[] }) {
+export function TeacherEvaluationWorkspace({
+  groups,
+  onDirtyChange
+}: {
+  groups: Grupo[];
+  onDirtyChange: (dirty: boolean) => void;
+}) {
   const [groupId, setGroupId] = useState(groups[0]?.idGrupo ?? "");
   const [teams, setTeams] = useState<TeacherTeamSubmission[]>([]);
   const [busy, setBusy] = useState(false);
+  const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const [loadAttempt, setLoadAttempt] = useState(0);
+  const dirtyTeamIds = useRef(new Set<string>());
+
+  const reportTeamDirty = useCallback(
+    (teamId: string, dirty: boolean) => {
+      const next = new Set(dirtyTeamIds.current);
+      if (dirty) next.add(teamId);
+      else next.delete(teamId);
+      dirtyTeamIds.current = next;
+      onDirtyChange(next.size > 0);
+    },
+    [onDirtyChange]
+  );
 
   useEffect(() => {
     if (!groups.some((group) => group.idGrupo === groupId)) setGroupId(groups[0]?.idGrupo ?? "");
   }, [groups, groupId]);
 
-  const refresh = async () => {
+  const refresh = async (signal?: AbortSignal) => {
     if (!groupId) {
       setTeams([]);
       return;
     }
-    const result = await api.teacherEvaluations(groupId);
+    const result = await api.teacherEvaluations(groupId, signal);
+    if (signal?.aborted) return;
     setTeams(result.teams);
   };
 
   useEffect(() => {
-    void refresh().catch((reason: unknown) => setError(errorText(reason)));
-  }, [groupId]);
+    const controller = new AbortController();
+    setLoading(true);
+    setError("");
+    setTeams([]);
+    void refresh(controller.signal)
+      .catch((reason: unknown) => {
+        if (!controller.signal.aborted) setError(errorText(reason));
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setLoading(false);
+      });
+    return () => controller.abort();
+  }, [groupId, loadAttempt]);
 
   const saveEvaluation = async (team: TeacherTeamSubmission, evaluation: TeamEvaluation) => {
     setBusy(true);
@@ -45,17 +77,35 @@ export function TeacherEvaluationWorkspace({ groups }: { groups: Grupo[] }) {
     setNotice("");
     try {
       const result = await api.saveTeacherEvaluation(groupId, team.teamNumber, team.projectId, evaluation);
-      await refresh();
+      reportTeamDirty(`${team.projectId}-${team.teamNumber}`, false);
       setNotice(
         evaluation.publish
           ? `Evaluación publicada. Total del equipo: ${result.total?.toFixed(2) ?? "—"} / 5.`
           : "Borrador de evaluación guardado sin publicarlo."
       );
+      try {
+        await refresh();
+      } catch (reason) {
+        setError(`La evaluación se guardó, pero no fue posible actualizar la lista. ${errorText(reason)}`);
+      }
     } catch (reason) {
       setError(errorText(reason));
     } finally {
       setBusy(false);
     }
+  };
+
+  const changeGroup = (nextGroupId: string) => {
+    if (
+      dirtyTeamIds.current.size > 0 &&
+      !window.confirm("Hay cambios en la evaluación sin guardar. ¿Cambiar de grupo y descartarlos?")
+    ) {
+      return;
+    }
+    if (dirtyTeamIds.current.size > 0) {
+      for (const teamId of dirtyTeamIds.current) reportTeamDirty(teamId, false);
+    }
+    setGroupId(nextGroupId);
   };
 
   if (groups.length === 0) {
@@ -68,7 +118,7 @@ export function TeacherEvaluationWorkspace({ groups }: { groups: Grupo[] }) {
   }
 
   return (
-    <section className="portal-view" aria-labelledby="teacher-evaluation-title">
+    <section className="portal-view" aria-labelledby="teacher-evaluation-title" aria-busy={busy || loading}>
       <div className="portal-view-heading">
         <span className="eyebrow">EVALUACIÓN DOCENTE</span>
         <h2 id="teacher-evaluation-title">Evaluar proyectos por equipo</h2>
@@ -82,14 +132,9 @@ export function TeacherEvaluationWorkspace({ groups }: { groups: Grupo[] }) {
           {notice}
         </div>
       )}
-      {error && (
-        <div className="alert error" role="alert">
-          {error}
-        </div>
-      )}
       <label className="field-label evaluation-group-select">
         Grupo asignado
-        <select value={groupId} onChange={(event) => setGroupId(event.target.value)}>
+        <select value={groupId} disabled={loading || busy} onChange={(event) => changeGroup(event.target.value)}>
           {groups.map((group) => (
             <option key={group.idGrupo} value={group.idGrupo}>
               {group.codigoCurso} — {group.nombreCurso}, grupo {group.numeroGrupo}
@@ -97,10 +142,35 @@ export function TeacherEvaluationWorkspace({ groups }: { groups: Grupo[] }) {
           ))}
         </select>
       </label>
+      {loading && (
+        <p role="status" aria-live="polite">
+          Cargando evaluaciones del grupo...
+        </p>
+      )}
+      {error && (
+        <div className="alert error" role="alert">
+          <p>{error}</p>
+          <button
+            className="button subtle"
+            type="button"
+            disabled={loading || busy}
+            onClick={() => setLoadAttempt((attempt) => attempt + 1)}
+          >
+            Reintentar
+          </button>
+        </div>
+      )}
       {teams.map((team) => (
-        <EvaluationCard key={`${team.projectId}-${team.teamNumber}`} team={team} busy={busy} onSave={saveEvaluation} />
+        <EvaluationCard
+          key={`${team.projectId}-${team.teamNumber}`}
+          teamId={`${team.projectId}-${team.teamNumber}`}
+          team={team}
+          busy={busy}
+          onSave={saveEvaluation}
+          onDirtyChange={reportTeamDirty}
+        />
       ))}
-      {!teams.length && (
+      {!loading && !error && !teams.length && (
         <div className="portal-card">
           <p>No hay equipos configurados para evaluar.</p>
         </div>
@@ -111,12 +181,16 @@ export function TeacherEvaluationWorkspace({ groups }: { groups: Grupo[] }) {
 
 function EvaluationCard({
   team,
+  teamId,
   busy,
-  onSave
+  onSave,
+  onDirtyChange
 }: {
   team: TeacherTeamSubmission;
+  teamId: string;
   busy: boolean;
   onSave: (team: TeacherTeamSubmission, evaluation: TeamEvaluation) => Promise<void>;
+  onDirtyChange: (teamId: string, dirty: boolean) => void;
 }) {
   const [evaluation, setEvaluation] = useState<TeamEvaluation>(
     team.evaluation ?? {
@@ -140,7 +214,15 @@ function EvaluationCard({
         publish: false
       }
     );
-  }, [team]);
+    onDirtyChange(teamId, false);
+  }, [team, onDirtyChange, teamId]);
+
+  useEffect(() => () => onDirtyChange(teamId, false), [onDirtyChange, teamId]);
+
+  const updateEvaluation = (next: TeamEvaluation) => {
+    setEvaluation(next);
+    onDirtyChange(teamId, hasEvaluationChanges(next, team.evaluation));
+  };
 
   const locked = Boolean(team.evaluation?.publishedAt);
   const scores = criteria.map((criterion) => evaluation[criterion.key]);
@@ -185,10 +267,10 @@ function EvaluationCard({
               value={evaluation[criterion.key] ?? ""}
               disabled={busy || locked || !team.submission}
               onChange={(event) =>
-                setEvaluation((current) => ({
-                  ...current,
+                updateEvaluation({
+                  ...evaluation,
                   [criterion.key]: event.target.value === "" ? null : Number(event.target.value)
-                }))
+                })
               }
             >
               <option value="">Sin puntaje</option>
@@ -208,7 +290,7 @@ function EvaluationCard({
           maxLength={3000}
           value={evaluation.observations}
           disabled={busy || locked || !team.submission}
-          onChange={(event) => setEvaluation((current) => ({ ...current, observations: event.target.value }))}
+          onChange={(event) => updateEvaluation({ ...evaluation, observations: event.target.value })}
         />
       </label>
       <div className="evaluation-total">
@@ -245,4 +327,16 @@ function EvaluationCard({
       )}
     </article>
   );
+}
+
+function hasEvaluationChanges(current: TeamEvaluation, saved: TeamEvaluation | null | undefined): boolean {
+  const baseline = saved ?? {
+    alignmentScore: null,
+    contextScore: null,
+    feasibilityScore: null,
+    evidenceScore: null,
+    observations: "",
+    publish: false
+  };
+  return criteria.some(({ key }) => current[key] !== baseline[key]) || current.observations !== baseline.observations;
 }

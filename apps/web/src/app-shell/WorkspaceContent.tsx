@@ -42,6 +42,7 @@ interface WorkspaceContentProps {
   navItems: Array<{ view: PortalView; label: string }>;
   userName?: string;
   studentSubmissions: StudentSubmissionsState;
+  onTeacherEvaluationDirtyChange: (dirty: boolean) => void;
   onNavigate: (view: PortalView) => void;
   onLogout: () => void;
 }
@@ -58,6 +59,7 @@ export function WorkspaceContent({
   navItems,
   userName,
   studentSubmissions,
+  onTeacherEvaluationDirtyChange,
   onNavigate,
   onLogout
 }: WorkspaceContentProps) {
@@ -103,7 +105,7 @@ export function WorkspaceContent({
   if (activeView === "evaluate") {
     return context ? (
       <WorkspaceLoad fallback="Cargando espacio de evaluación...">
-        <TeacherEvaluationWorkspace groups={context.grupos} />
+        <TeacherEvaluationWorkspace groups={context.grupos} onDirtyChange={onTeacherEvaluationDirtyChange} />
       </WorkspaceLoad>
     ) : (
       <Loading text="Cargando grupos..." error={contextError} onLogout={onLogout} />
