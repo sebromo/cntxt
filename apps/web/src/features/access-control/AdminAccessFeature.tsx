@@ -3,14 +3,13 @@ import type { SitePermission } from "../../api";
 import { AcademicAdminFeature } from "../academic-admin";
 import { BrandingWorkspace } from "../branding";
 import { AuditWorkspace } from "./AuditWorkspace";
-import { IdentityLinksWorkspace } from "./IdentityLinksWorkspace";
 import { RolePermissionsWorkspace } from "./SiteAccessWorkspace";
 
 const ServerAdminPanel = lazy(() =>
   import("../server-administration/index").then((module) => ({ default: module.ServerAdminPanel }))
 );
 
-type AdminTab = "academic" | "identities" | "audit" | "roles" | "branding" | "server";
+type AdminTab = "academic" | "audit" | "roles" | "branding" | "server";
 
 export function AdminPanel({
   onClose,
@@ -27,13 +26,7 @@ export function AdminPanel({
   onBannerUrlChange: (bannerUrl: string | null) => void;
   onDirtyChange: (dirty: boolean) => void;
 }) {
-  const [tab, setTab] = useState<AdminTab>(
-    () =>
-      initialTab ??
-      (isSiteAdmin || permissions.includes("academic.import") || permissions.includes("academic.manage")
-        ? "academic"
-        : "identities")
-  );
+  const [tab, setTab] = useState<AdminTab>(() => initialTab ?? "academic");
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [hasUnsavedChanges, setHasUnsavedChanges] = useState(false);
@@ -48,7 +41,7 @@ export function AdminPanel({
     ...(isSiteAdmin || permissions.includes("academic.import") || permissions.includes("academic.manage")
       ? (["academic"] as const)
       : []),
-    ...(isSiteAdmin ? (["identities", "audit", "roles", "branding", "server"] as const) : [])
+    ...(isSiteAdmin ? (["audit", "roles", "branding", "server"] as const) : [])
   ];
   useEffect(() => {
     if (!tabs.includes(tab)) setTab(tabs[0] ?? "academic");
@@ -88,15 +81,13 @@ export function AdminPanel({
           >
             {item === "academic"
               ? "Datos académicos"
-              : item === "identities"
-                ? "Identidades académicas"
-                : item === "audit"
-                  ? "Auditoría"
-                  : item === "roles"
-                    ? "Roles y accesos"
-                    : item === "branding"
-                      ? "Marca del sitio"
-                      : "Servidor"}
+              : item === "audit"
+                ? "Auditoría"
+                : item === "roles"
+                  ? "Roles y accesos"
+                  : item === "branding"
+                    ? "Marca del sitio"
+                    : "Servidor"}
           </button>
         ))}
       </nav>
@@ -112,9 +103,6 @@ export function AdminPanel({
       )}
       {tab === "academic" && (
         <AcademicAdminFeature isSiteAdmin={isSiteAdmin} permissions={permissions} onDirtyChange={reportDirty} />
-      )}
-      {tab === "identities" && (
-        <IdentityLinksWorkspace setError={setError} setNotice={setNotice} onDirtyChange={reportDirty} />
       )}
       {tab === "audit" && <AuditWorkspace setError={setError} />}
       {tab === "roles" && <RolePermissionsWorkspace onDirtyChange={reportDirty} />}

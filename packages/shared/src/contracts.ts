@@ -288,7 +288,7 @@ export interface UpdateRolePermissionsRequest {
 }
 
 export interface UpdateUserRoleRequest {
-  role: "administrator" | "administrative" | "guest";
+  role: ConfigurableSiteRole;
   assign: boolean;
 }
 

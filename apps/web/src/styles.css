@@ -1789,23 +1789,67 @@ button.admin-list-row:hover {
   margin: 0;
   font-weight: 700;
 }
-.role-permission-grid {
+.role-permission-list {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
-  gap: 14px;
-  margin-top: 16px;
+  margin-top: 10px;
 }
-.role-permission-card {
+.role-permission-row {
   display: grid;
-  align-content: start;
+  grid-template-columns: minmax(120px, 0.55fr) minmax(0, 2fr);
+  align-items: center;
   gap: 12px;
-  padding: 16px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  background: var(--surface-soft);
+  padding: 10px 0;
+  border-bottom: 1px solid var(--border);
 }
-.role-permission-card h4 {
+.role-permission-row:last-of-type {
+  border-bottom: 0;
+}
+.role-permission-summary {
+  display: grid;
+  gap: 3px;
+}
+.role-permission-summary h4 {
   margin: 0;
+  color: var(--primary-dark);
+}
+.role-permission-summary small {
+  color: var(--muted);
+  font-size: 11px;
+}
+.role-permission-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.role-permission-compact-option {
+  display: inline-flex;
+  align-items: flex-start;
+  gap: 6px;
+  min-height: 30px;
+  max-width: 100%;
+  padding: 5px 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface-soft);
+  font-size: 12px;
+  line-height: 1.35;
+}
+.role-permission-compact-option input {
+  flex: 0 0 auto;
+  margin: 2px 0 0;
+  accent-color: var(--primary);
+}
+.role-permission-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+}
+.role-permission-pending {
+  background: var(--primary-soft);
   color: var(--primary-dark);
 }
 .role-permission-option {
@@ -1819,6 +1863,16 @@ button.admin-list-row:hover {
   flex: 0 0 auto;
   margin-top: 3px;
   accent-color: var(--primary);
+}
+@media (max-width: 700px) {
+  .role-permission-row {
+    grid-template-columns: 1fr;
+    gap: 6px;
+  }
+  .role-permission-toolbar {
+    align-items: stretch;
+    flex-direction: column;
+  }
 }
 .button-row {
   display: flex;

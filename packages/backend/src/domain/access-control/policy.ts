@@ -4,8 +4,6 @@ import type { ConfigurableSiteRole, SiteAccess, SitePermission, SiteRole, SiteRo
 export { SITE_PERMISSIONS };
 export type { ConfigurableSiteRole, SiteAccess, SitePermission, SiteRole, SiteRoleSettings } from "@cntxt/shared";
 
-export type ManuallyAssignableSiteRole = "administrator" | "administrative" | "guest";
-
 const roleLabels: Record<SiteRole, string> = {
   administrator: "Administrador",
   teacher: "Docente",
@@ -28,9 +26,6 @@ export const isSitePermission = (permission: string): permission is SitePermissi
 
 export const isConfigurableSiteRole = (role: string): role is ConfigurableSiteRole =>
   Object.hasOwn(rolePermissions, role);
-
-export const isManuallyAssignableSiteRole = (role: string): role is ManuallyAssignableSiteRole =>
-  role === "administrator" || role === "administrative" || role === "guest";
 
 export const availablePermissionsForRole = (role: ConfigurableSiteRole): readonly SitePermission[] =>
   rolePermissions[role];

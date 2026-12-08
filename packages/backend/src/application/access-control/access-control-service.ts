@@ -6,7 +6,6 @@ import type { SiteAuthorizationPort } from "../ports/site-authorization";
 import {
   hasSitePermission,
   isConfigurableSiteRole,
-  isManuallyAssignableSiteRole,
   isSitePermission,
   isValidRolePermissionAssignment,
   siteRoleSettings,
@@ -56,8 +55,8 @@ export class AccessControlService implements ProjectPermissionPort, SiteAuthoriz
 
   async updateUserRole(actorUserId: string, authUserId: string, role: string, assign: boolean): Promise<void> {
     await this.requireAdministrator(actorUserId);
-    if (!isManuallyAssignableSiteRole(role)) {
-      throw new ApplicationError("INVALID_ROLE", "Este rol requiere un vínculo académico explícito.");
+    if (!isConfigurableSiteRole(role)) {
+      throw new ApplicationError("INVALID_ROLE", "El rol no es asignable.");
     }
     await this.repository.updateUserRole(actorUserId, authUserId, role, assign);
   }

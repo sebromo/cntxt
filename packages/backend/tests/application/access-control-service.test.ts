@@ -157,16 +157,20 @@ describe("AccessControlService", () => {
     expect(repository.updateRolePermissions).not.toHaveBeenCalled();
   });
 
-  it("permits explicitly assignable roles and rejects roles derived from academic links", async () => {
+  it("permits every non-administrator role and rejects administrator assignment", async () => {
     const repository = repositoryMock(true);
     const service = new AccessControlService(repository);
 
     await service.updateUserRole("admin-1", "user-2", "guest", true);
-    await expect(service.updateUserRole("admin-1", "user-2", "teacher", true)).rejects.toMatchObject({
+    await service.updateUserRole("admin-1", "user-2", "teacher", true);
+    await service.updateUserRole("admin-1", "user-2", "student", true);
+    await service.updateUserRole("admin-1", "user-2", "administrative", true);
+    await expect(service.updateUserRole("admin-1", "user-2", "administrator", true)).rejects.toMatchObject({
       code: "INVALID_ROLE"
     });
-    expect(repository.updateUserRole).toHaveBeenCalledOnce();
-    expect(repository.updateUserRole).toHaveBeenCalledWith("admin-1", "user-2", "guest", true);
+    expect(repository.updateUserRole).toHaveBeenCalledTimes(4);
+    expect(repository.updateUserRole).toHaveBeenCalledWith("admin-1", "user-2", "teacher", true);
+    expect(repository.updateUserRole).toHaveBeenCalledWith("admin-1", "user-2", "student", true);
   });
 
   it("only records an identity change for an active administrator", async () => {
