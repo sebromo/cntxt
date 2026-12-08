@@ -15,6 +15,7 @@ import courseProgramAliases from "./migrations/014_course_program_aliases.sql";
 import rolesTeamEvaluation from "./migrations/015_roles_team_evaluation.sql";
 import serverAdministration from "./migrations/016_server_administration.sql";
 import academicIdentityLinkSource from "./migrations/017_academic_identity_link_source.sql";
+import assignableAcademicRoles from "./migrations/018_assignable_academic_roles.sql";
 import type { BackendEnv } from "../env";
 import { assertPostgres19, withClient } from "./postgres";
 import { validateAppliedMigrationHistory, type AppliedMigration } from "./migration-history";
@@ -36,7 +37,8 @@ const migrations = [
   { version: 14, name: "course_program_aliases", sql: courseProgramAliases },
   { version: 15, name: "roles_team_evaluation", sql: rolesTeamEvaluation },
   { version: 16, name: "server_administration", sql: serverAdministration },
-  { version: 17, name: "academic_identity_link_source", sql: academicIdentityLinkSource }
+  { version: 17, name: "academic_identity_link_source", sql: academicIdentityLinkSource },
+  { version: 18, name: "assignable_academic_roles", sql: assignableAcademicRoles }
 ] as const;
 
 interface DatabaseInspection {

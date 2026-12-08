@@ -1,5 +1,17 @@
 import { useEffect, useState } from "react";
-import { api, type SiteAccessOptions, type SitePermission, type SiteRoleSettings } from "../../api";
+import type { TeacherLinksResponse } from "@cntxt/shared";
+import {
+  api,
+  type ConfigurableSiteRole,
+  type SiteAccessOptions,
+  type SitePermission,
+  type SiteRoleSettings
+} from "../../api";
+
+type TeacherRecord = TeacherLinksResponse["teachers"][number];
+type TeacherField = "auth_user_id" | "first_name" | "institutional_email" | "id" | "last_name";
+
+const valueOfTeacher = (teacher: TeacherRecord, key: TeacherField): string => String(teacher[key] ?? "");
 
 const permissionLabels: Record<SitePermission, string> = {
   "academic.import": "Importar archivos académicos",
@@ -14,8 +26,9 @@ const permissionLabels: Record<SitePermission, string> = {
   "guest.summary": "Consultar resúmenes públicos asignados"
 };
 
-const roleOptions: Array<{ code: "administrator" | "administrative" | "guest"; label: string }> = [
-  { code: "administrator", label: "Administrador" },
+const roleOptions: Array<{ code: ConfigurableSiteRole; label: string }> = [
+  { code: "teacher", label: "Docente" },
+  { code: "student", label: "Estudiante" },
   { code: "administrative", label: "Gestor" },
   { code: "guest", label: "Invitado" }
 ];
@@ -35,15 +48,19 @@ export function RolePermissionsWorkspace({ onDirtyChange }: { onDirtyChange: (di
   const [roles, setRoles] = useState<SiteRoleSettings[]>([]);
   const [savedRoles, setSavedRoles] = useState<SiteRoleSettings[]>([]);
   const [access, setAccess] = useState<SiteAccessOptions | null>(null);
+  const [teacherLinks, setTeacherLinks] = useState<TeacherLinksResponse | null>(null);
   const [accessLoaded, setAccessLoaded] = useState(false);
+  const [teacherLinksLoaded, setTeacherLinksLoaded] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [roleUserId, setRoleUserId] = useState("");
-  const [roleCode, setRoleCode] = useState<"administrator" | "administrative" | "guest">("administrative");
+  const [roleCode, setRoleCode] = useState<ConfigurableSiteRole>("administrative");
   const [guestUserId, setGuestUserId] = useState("");
   const [studentUserId, setStudentUserId] = useState("");
   const [studentId, setStudentId] = useState("");
+  const [accountSearch, setAccountSearch] = useState("");
+  const [teacherSearch, setTeacherSearch] = useState("");
 
   const refresh = async () => {
     const [roleSettings, accessOptions] = await Promise.all([api.siteRoleSettings(), api.siteAccessOptions()]);
@@ -60,16 +77,28 @@ export function RolePermissionsWorkspace({ onDirtyChange }: { onDirtyChange: (di
     });
   }, []);
 
-  const hasUnsavedChanges =
-    Boolean(roleUserId || studentUserId || studentId) ||
-    roles.some((role) => {
-      const saved = savedRoles.find((item) => item.code === role.code);
-      return (
-        !saved ||
-        role.permissions.length !== saved.permissions.length ||
-        role.permissions.some((permission) => !saved.permissions.includes(permission))
-      );
+  const refreshTeacherLinks = async () => {
+    const result = await api.teacherLinks();
+    setTeacherLinks(result);
+    setTeacherLinksLoaded(true);
+  };
+
+  useEffect(() => {
+    void refreshTeacherLinks().catch((reason: unknown) => {
+      setTeacherLinksLoaded(true);
+      setError(errorText(reason));
     });
+  }, []);
+
+  const changedRoles = roles.filter((role) => {
+    const saved = savedRoles.find((item) => item.code === role.code);
+    return (
+      !saved ||
+      role.permissions.length !== saved.permissions.length ||
+      role.permissions.some((permission) => !saved.permissions.includes(permission))
+    );
+  });
+  const hasUnsavedChanges = Boolean(roleUserId || studentUserId || studentId) || changedRoles.length > 0;
 
   useEffect(() => {
     onDirtyChange(hasUnsavedChanges);
@@ -78,22 +107,35 @@ export function RolePermissionsWorkspace({ onDirtyChange }: { onDirtyChange: (di
 
   const refreshAccess = async () => setAccess(await api.siteAccessOptions());
 
-  const saveRolePermissions = async (role: SiteRoleSettings) => {
+  const saveRolePermissions = async () => {
+    if (changedRoles.length === 0) return;
     setBusy(true);
     setError("");
     setNotice("");
+    let savedCount = 0;
+    let currentRole: SiteRoleSettings | undefined;
     try {
-      await api.updateSiteRolePermissions(role.code, role.permissions);
-      setSavedRoles((current) => current.map((item) => (item.code === role.code ? role : item)));
-      setNotice(`Permisos actualizados para ${role.label.toLocaleLowerCase()}.`);
+      for (const role of changedRoles) {
+        currentRole = role;
+        await api.updateSiteRolePermissions(role.code, role.permissions);
+        setSavedRoles((current) => current.map((item) => (item.code === role.code ? role : item)));
+        savedCount += 1;
+      }
+      setNotice(`Permisos guardados para ${savedCount} ${savedCount === 1 ? "rol" : "roles"}.`);
     } catch (reason) {
-      setError(errorText(reason));
+      const failedRole = currentRole ? ` de ${currentRole.label.toLocaleLowerCase()}` : "";
+      setError(`No se pudieron guardar los permisos${failedRole}: ${errorText(reason)}`);
+      if (savedCount > 0) {
+        setNotice(
+          `Se guardaron los permisos de ${savedCount} ${savedCount === 1 ? "rol" : "roles"}; los cambios restantes siguen pendientes.`
+        );
+      }
     } finally {
       setBusy(false);
     }
   };
 
-  const saveUserRole = async (userId: string, role: "administrator" | "administrative" | "guest", assign: boolean) => {
+  const saveUserRole = async (userId: string, role: ConfigurableSiteRole, assign: boolean) => {
     setBusy(true);
     setError("");
     setNotice("");
@@ -189,6 +231,24 @@ export function RolePermissionsWorkspace({ onDirtyChange }: { onDirtyChange: (di
   const unlinkedStudents = access?.students.filter((student) => student.authUserId === null) ?? [];
   const guests = access?.users.filter((user) => user.roles.includes("guest")) ?? [];
   const linkedStudents = access?.students.filter((student) => student.authUserId) ?? [];
+  const normalizedAccountSearch = accountSearch.trim().toLocaleLowerCase();
+  const filteredAccounts =
+    access?.users.filter((user) => {
+      const rolesText = user.roles.map((role) => roleLabels[role] ?? role).join(" ");
+      return `${user.name} ${user.email} ${rolesText}`.toLocaleLowerCase().includes(normalizedAccountSearch);
+    }) ?? [];
+  const normalizedTeacherSearch = teacherSearch.trim().toLocaleLowerCase();
+  const filteredTeachers =
+    teacherLinks?.teachers.filter((teacher) => {
+      const userId = valueOfTeacher(teacher, "auth_user_id");
+      const linkedAccount = access?.users.find((user) => user.id === userId);
+      const status = userId ? "vinculada" : "pendiente";
+      return `${valueOfTeacher(teacher, "first_name")} ${valueOfTeacher(teacher, "last_name")} ${valueOfTeacher(teacher, "id")} ${valueOfTeacher(teacher, "institutional_email")} ${linkedAccount?.email ?? ""} ${status}`
+        .toLocaleLowerCase()
+        .includes(normalizedTeacherSearch);
+    }) ?? [];
+  const linkedTeacherCount =
+    teacherLinks?.teachers.filter((teacher) => Boolean(valueOfTeacher(teacher, "auth_user_id"))).length ?? 0;
 
   return (
     <div className="admin-content">
@@ -207,25 +267,31 @@ export function RolePermissionsWorkspace({ onDirtyChange }: { onDirtyChange: (di
           <h3 id="role-permissions-heading">Permisos por rol</h3>
           <span className="admin-status ready">Configuración del sitio</span>
         </div>
-        <p>Los permisos se validan en el servidor. El rol de administrador conserva el control total del sitio.</p>
-        <div className="role-permission-grid">
+        <p>
+          Configura los permisos por rol y guarda todos los cambios juntos. El administrador conserva el control total.
+        </p>
+        <div className="role-permission-list">
           {roles.map((role) => (
-            <article className="role-permission-card" key={role.code}>
-              <h4>{role.label}</h4>
-              {role.available.map((permission) => (
-                <label className="role-permission-option" key={permission}>
-                  <input
-                    type="checkbox"
-                    checked={role.permissions.includes(permission)}
-                    disabled={busy}
-                    onChange={() => togglePermission(role, permission)}
-                  />
-                  <span>{permissionLabels[permission]}</span>
-                </label>
-              ))}
-              <button className="button primary" disabled={busy} onClick={() => void saveRolePermissions(role)}>
-                Guardar permisos
-              </button>
+            <article className="role-permission-row" key={role.code}>
+              <div className="role-permission-summary">
+                <h4>{role.label}</h4>
+                <small>
+                  {role.permissions.length} de {role.available.length} activos
+                </small>
+              </div>
+              <div className="role-permission-options">
+                {role.available.map((permission) => (
+                  <label className="role-permission-compact-option" key={permission}>
+                    <input
+                      type="checkbox"
+                      checked={role.permissions.includes(permission)}
+                      disabled={busy}
+                      onChange={() => togglePermission(role, permission)}
+                    />
+                    <span>{permissionLabels[permission]}</span>
+                  </label>
+                ))}
+              </div>
             </article>
           ))}
           {roles.length === 0 && (
@@ -233,6 +299,20 @@ export function RolePermissionsWorkspace({ onDirtyChange }: { onDirtyChange: (di
               {accessLoaded ? "No fue posible cargar los permisos por rol." : "Cargando permisos…"}
             </p>
           )}
+        </div>
+        <div className="role-permission-toolbar">
+          <span className={changedRoles.length > 0 ? "admin-status role-permission-pending" : "admin-status"}>
+            {changedRoles.length > 0
+              ? `${changedRoles.length} ${changedRoles.length === 1 ? "rol pendiente" : "roles pendientes"}`
+              : "Sin cambios pendientes"}
+          </span>
+          <button
+            className="button primary"
+            disabled={busy || changedRoles.length === 0}
+            onClick={() => void saveRolePermissions()}
+          >
+            {busy ? "Guardando…" : "Guardar cambios"}
+          </button>
         </div>
       </section>
 
@@ -245,7 +325,8 @@ export function RolePermissionsWorkspace({ onDirtyChange }: { onDirtyChange: (di
         </div>
         <p>
           Docentes y estudiantes se reconocen automáticamente cuando su correo institucional verificado coincide de
-          forma única con una identidad académica importada. Los demás roles se administran por separado.
+          forma única con una identidad académica importada. Aquí puedes consultar y asignar cualquier rol excepto
+          administrador.
         </p>
         <div className="record-form-grid">
           <label className="field-label">
@@ -264,7 +345,10 @@ export function RolePermissionsWorkspace({ onDirtyChange }: { onDirtyChange: (di
             <select
               value={roleCode}
               disabled={busy}
-              onChange={(event) => setRoleCode(event.target.value as typeof roleCode)}
+              onChange={(event) => {
+                const selectedRole = roleOptions.find((option) => option.code === event.target.value);
+                if (selectedRole) setRoleCode(selectedRole.code);
+              }}
             >
               {roleOptions.map((option) => (
                 <option key={option.code} value={option.code}>
@@ -293,6 +377,18 @@ export function RolePermissionsWorkspace({ onDirtyChange }: { onDirtyChange: (di
             </button>
           </div>
         </div>
+        <label className="field-label">
+          Buscar cuenta por nombre, correo o rol
+          <input
+            type="search"
+            value={accountSearch}
+            onChange={(event) => setAccountSearch(event.target.value)}
+            placeholder="Nombre, correo o rol"
+          />
+        </label>
+        <p className="admin-muted" aria-live="polite">
+          {access ? `${filteredAccounts.length} de ${access.users.length} cuentas` : ""}
+        </p>
         <div className="admin-table-wrap">
           <table className="admin-table">
             <thead>
@@ -303,7 +399,7 @@ export function RolePermissionsWorkspace({ onDirtyChange }: { onDirtyChange: (di
               </tr>
             </thead>
             <tbody>
-              {access?.users.map((user) => (
+              {filteredAccounts.map((user) => (
                 <tr key={user.id}>
                   <td data-label="Cuenta">
                     {user.name}
@@ -346,6 +442,13 @@ export function RolePermissionsWorkspace({ onDirtyChange }: { onDirtyChange: (di
                   </td>
                 </tr>
               )}
+              {access && access.users.length > 0 && filteredAccounts.length === 0 && (
+                <tr>
+                  <td className="admin-table-empty" colSpan={3}>
+                    Ninguna cuenta coincide con la búsqueda.
+                  </td>
+                </tr>
+              )}
               {!accessLoaded && (
                 <tr>
                   <td className="admin-table-empty" colSpan={3} role="status">
@@ -357,6 +460,105 @@ export function RolePermissionsWorkspace({ onDirtyChange }: { onDirtyChange: (di
                 <tr>
                   <td className="admin-table-empty" colSpan={3} role="alert">
                     No se pudieron cargar las cuentas verificadas.
+                  </td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section className="admin-section" aria-labelledby="teacher-identities-heading">
+        <div className="admin-section-title">
+          <h3 id="teacher-identities-heading">Resumen de identidades docentes</h3>
+          <span className="admin-status">
+            {teacherLinks
+              ? `${linkedTeacherCount} vinculadas · ${teacherLinks.teachers.length - linkedTeacherCount} pendientes`
+              : teacherLinksLoaded
+                ? "No disponible"
+                : "Cargando…"}
+          </span>
+        </div>
+        <p>
+          Las identidades docentes se vinculan automáticamente solo cuando el correo institucional coincide de forma
+          única con el de una cuenta Better Auth verificada. No se requiere vinculación manual.
+        </p>
+        <div className="admin-section-title">
+          <label className="field-label">
+            Buscar por docente, identificador o correo
+            <input
+              type="search"
+              value={teacherSearch}
+              onChange={(event) => setTeacherSearch(event.target.value)}
+              placeholder="Nombre, identificador o correo"
+            />
+          </label>
+          <button
+            className="button subtle"
+            disabled={!teacherLinksLoaded}
+            onClick={() =>
+              void refreshTeacherLinks().catch((reason: unknown) => {
+                setTeacherLinksLoaded(true);
+                setError(errorText(reason));
+              })
+            }
+          >
+            Actualizar
+          </button>
+        </div>
+        <div className="admin-table-wrap">
+          <table className="admin-table">
+            <thead>
+              <tr>
+                <th scope="col">Docente</th>
+                <th scope="col">Correo institucional</th>
+                <th scope="col">Cuenta verificada</th>
+                <th scope="col">Vínculo</th>
+              </tr>
+            </thead>
+            <tbody>
+              {filteredTeachers.map((teacher) => {
+                const teacherId = valueOfTeacher(teacher, "id");
+                const authUserId = valueOfTeacher(teacher, "auth_user_id");
+                const linkedAccount = access?.users.find((user) => user.id === authUserId);
+                return (
+                  <tr key={teacherId}>
+                    <td data-label="Docente">
+                      {valueOfTeacher(teacher, "first_name")} {valueOfTeacher(teacher, "last_name")}
+                      <br />
+                      <small>{teacherId}</small>
+                    </td>
+                    <td data-label="Correo institucional">{valueOfTeacher(teacher, "institutional_email") || "—"}</td>
+                    <td data-label="Cuenta verificada">{authUserId ? (linkedAccount?.email ?? authUserId) : "—"}</td>
+                    <td data-label="Vínculo">{authUserId ? "Vinculada" : "Pendiente de coincidencia"}</td>
+                  </tr>
+                );
+              })}
+              {teacherLinks && teacherLinks.teachers.length === 0 && (
+                <tr>
+                  <td className="admin-table-empty" colSpan={4}>
+                    No hay identidades docentes.
+                  </td>
+                </tr>
+              )}
+              {teacherLinks && teacherLinks.teachers.length > 0 && filteredTeachers.length === 0 && (
+                <tr>
+                  <td className="admin-table-empty" colSpan={4}>
+                    Ninguna identidad coincide con la búsqueda.
+                  </td>
+                </tr>
+              )}
+              {!teacherLinksLoaded && (
+                <tr>
+                  <td className="admin-table-empty" colSpan={4} role="status">
+                    Cargando identidades docentes…
+                  </td>
+                </tr>
+              )}
+              {teacherLinksLoaded && !teacherLinks && (
+                <tr>
+                  <td className="admin-table-empty" colSpan={4} role="alert">
+                    No se pudieron cargar las identidades docentes.
                   </td>
                 </tr>
               )}

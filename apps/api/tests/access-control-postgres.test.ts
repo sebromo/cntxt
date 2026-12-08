@@ -227,6 +227,20 @@ describe.skipIf(!databaseUrl)("administrator identity PostgreSQL transactions", 
     expect(JSON.parse(audit.rows[0]?.new_value ?? "null")).toEqual(user.rows[0]);
   });
 
+  it("persists manually assigned teacher and student roles for verified accounts", async () => {
+    await repository.updateUserRole(operatorId, targetId, "teacher", true);
+    await repository.updateUserRole(operatorId, targetId, "student", true);
+
+    const assigned = await pool.query<{ role_code: string }>(
+      "SELECT role_code FROM cntxt.site_user_roles WHERE auth_user_id = $1 ORDER BY role_code",
+      [targetId]
+    );
+    expect(assigned.rows.map((row) => row.role_code)).toEqual(["student", "teacher"]);
+
+    await repository.updateUserRole(operatorId, targetId, "teacher", false);
+    await repository.updateUserRole(operatorId, targetId, "student", false);
+  });
+
   it("reconciles imported academic identities in either order and leaves ambiguous matches unlinked", async () => {
     const firstTeacherId = `AUTO-TEACHER-FIRST-${runId}`;
     const firstStudentId = `AUTO-STUDENT-FIRST-${runId}`;
