@@ -26,7 +26,7 @@ const sendJson = (response: Response, body: unknown, status = 200): void => {
 const statusFor = (code: string): number => {
   if (code === "ADMIN_REQUIRED") return 403;
   if (code === "DATABASE_UNAVAILABLE") return 503;
-  if (["STUDENT_NOT_FOUND", "STUDENT_LINK_NOT_FOUND", "PROJECT_NOT_FOUND"].includes(code)) return 404;
+  if (["STUDENT_NOT_FOUND", "STUDENT_LINK_NOT_FOUND", "PROJECT_NOT_FOUND", "USER_NOT_FOUND"].includes(code)) return 404;
   if (
     ["STUDENT_IDENTITY_CONFLICT", "LAST_ADMIN_REQUIRED", "GUEST_ROLE_REQUIRED", "VERIFIED_IDENTITY_REQUIRED"].includes(
       code
@@ -34,7 +34,17 @@ const statusFor = (code: string): number => {
   ) {
     return code === "VERIFIED_IDENTITY_REQUIRED" ? 422 : 409;
   }
-  if (["INVALID_ROLE", "INVALID_ROLE_PERMISSIONS", "INVALID_STUDENT_LINK", "INVALID_GUEST_ACCESS"].includes(code)) {
+  if (
+    [
+      "INVALID_ROLE",
+      "INVALID_ROLE_PERMISSIONS",
+      "INVALID_STUDENT_LINK",
+      "INVALID_GUEST_ACCESS",
+      "INVALID_USER_SEARCH",
+      "INVALID_USER_ROLE_FILTER",
+      "INVALID_USER_PROFILE"
+    ].includes(code)
+  ) {
     return 422;
   }
   return 500;
@@ -67,6 +77,8 @@ export const createAccessControlRouter = (
     | "roleSettings"
     | "updateRolePermissions"
     | "siteAccessOptions"
+    | "userDirectory"
+    | "updateUserName"
     | "updateUserRole"
     | "linkStudentIdentity"
     | "unlinkStudentIdentity"
@@ -113,6 +125,27 @@ export const createAccessControlRouter = (
       sendJson(response, await service.siteAccessOptions(actor.id));
     })
   );
+  router.get(
+    "/api/admin/users",
+    execute(resolveActor, async (request, response, actor) => {
+      const readPage = (key: "limit" | "offset", fallback: number): number | null => {
+        const value = request.query[key];
+        if (value === undefined) return fallback;
+        if (typeof value !== "string" || !/^\d+$/.test(value)) return null;
+        const parsed = Number(value);
+        return Number.isSafeInteger(parsed) ? parsed : null;
+      };
+      const limit = readPage("limit", 50);
+      const offset = readPage("offset", 0);
+      if (limit === null || offset === null) {
+        sendJson(response, { error: { code: "INVALID_PAGE", message: "La paginación no es válida." } }, 422);
+        return;
+      }
+      const search = typeof request.query.q === "string" ? request.query.q : "";
+      const role = typeof request.query.role === "string" ? request.query.role : "all";
+      sendJson(response, await service.userDirectory(actor.id, search, role, limit, offset));
+    })
+  );
   router.put(
     "/api/admin/users/:authUserId/roles/:role",
     execute(resolveActor, async (request, response, actor) => {
@@ -123,6 +156,23 @@ export const createAccessControlRouter = (
         return;
       }
       await service.updateUserRole(actor.id, authUserId, role, true);
+      sendJson(response, { updated: true });
+    })
+  );
+  router.patch(
+    "/api/admin/users/:authUserId",
+    execute(resolveActor, async (request, response, actor) => {
+      const authUserId = singleParam(request, "authUserId");
+      const name = isRecord(request.body) ? request.body.name : null;
+      if (!authUserId || typeof name !== "string") {
+        sendJson(
+          response,
+          { error: { code: "INVALID_USER_PROFILE", message: "El nombre del usuario no es válido." } },
+          422
+        );
+        return;
+      }
+      await service.updateUserName(actor.id, authUserId, name);
       sendJson(response, { updated: true });
     })
   );

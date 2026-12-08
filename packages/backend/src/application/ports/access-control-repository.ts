@@ -1,4 +1,4 @@
-import type { SiteAccessOptions, SiteBrandingTheme } from "@cntxt/shared";
+import type { AdminUserDirectoryResponse, SiteAccessOptions, SiteBrandingTheme } from "@cntxt/shared";
 import type { ConfigurableSiteRole, SiteAccess, SitePermission, SiteRole } from "../../domain/access-control/policy";
 
 export type { SiteAccessOptions } from "@cntxt/shared";
@@ -14,6 +14,13 @@ export interface AccessControlRepository {
   isAdministrator(authUserId: string): Promise<boolean>;
   configuredRolePermissions(): Promise<Array<{ role: ConfigurableSiteRole; permission: SitePermission }>>;
   siteAccessOptions(): Promise<SiteAccessOptions>;
+  userDirectory(
+    search: string,
+    role: SiteRole | "all",
+    limit: number,
+    offset: number
+  ): Promise<AdminUserDirectoryResponse>;
+  updateUserName(actorUserId: string, authUserId: string, name: string): Promise<void>;
   updateRolePermissions(actorUserId: string, role: ConfigurableSiteRole, permissions: SitePermission[]): Promise<void>;
   updateUserRole(actorUserId: string, authUserId: string, role: SiteRole, assign: boolean): Promise<void>;
   updateAdministratorIdentity(

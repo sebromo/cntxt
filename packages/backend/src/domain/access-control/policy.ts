@@ -24,6 +24,8 @@ export const configurableSiteRoles = Object.keys(rolePermissions) as Configurabl
 export const isSitePermission = (permission: string): permission is SitePermission =>
   SITE_PERMISSIONS.some((available) => available === permission);
 
+export const isSiteRole = (role: string): role is SiteRole => Object.hasOwn(roleLabels, role);
+
 export const isConfigurableSiteRole = (role: string): role is ConfigurableSiteRole =>
   Object.hasOwn(rolePermissions, role);
 

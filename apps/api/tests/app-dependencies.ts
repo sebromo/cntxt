@@ -87,6 +87,8 @@ const defaultDependencies = {
     reconcileAcademicIdentity: vi.fn(async () => undefined),
     isAdministrator: vi.fn(async () => false),
     roleSettings: vi.fn(unimplemented),
+    userDirectory: vi.fn(unimplemented),
+    updateUserName: vi.fn(unimplemented),
     updateRolePermissions: vi.fn(unimplemented),
     siteAccessOptions: vi.fn(unimplemented),
     updateUserRole: vi.fn(unimplemented),
