@@ -2,20 +2,16 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import {
   api,
   type AdminUserDirectoryEntry,
-  type ConfigurableSiteRole,
-  type SiteAccessOptions,
+  type AssignableSiteRole,
+  type GuestProjectAccessOptions,
   type SiteRole
 } from "../../api";
 
 const pageSize = 50;
-
-const roleOptions: Array<{ code: ConfigurableSiteRole; label: string }> = [
-  { code: "teacher", label: "Docente" },
-  { code: "student", label: "Estudiante" },
+const roleOptions: Array<{ code: AssignableSiteRole; label: string }> = [
   { code: "administrative", label: "Gestor" },
   { code: "guest", label: "Invitado" }
 ];
-
 const roleLabels: Record<SiteRole, string> = {
   administrator: "Administrador",
   teacher: "Docente",
@@ -23,57 +19,75 @@ const roleLabels: Record<SiteRole, string> = {
   administrative: "Gestor",
   guest: "Invitado"
 };
-
 const errorText = (error: unknown): string =>
   error instanceof Error ? error.message : "No fue posible completar la operación.";
 
-const accessLabel = (user: AdminUserDirectoryEntry): string => {
-  if (!user.authUserId) return "Sin cuenta de acceso";
-  if (user.emailVerified === true) return "Correo institucional verificado";
-  return "Correo pendiente de verificación";
+const accountLabel = (person: AdminUserDirectoryEntry): string => {
+  if (!person.account) return "Sin cuenta de acceso";
+  if (!person.account.emailVerified) return "Pendiente de verificación";
+  return person.academicIdentities.length ? "Cuenta de acceso vinculada" : "Cuenta de acceso disponible";
 };
+
+const participationLabel = (person: AdminUserDirectoryEntry): string =>
+  person.academicRoles.length
+    ? person.academicRoles.map((role) => roleLabels[role]).join(" y ")
+    : "Sin participación académica registrada";
 
 export function AdminUsersWorkspace({ onDirtyChange }: { onDirtyChange: (dirty: boolean) => void }) {
   const [query, setQuery] = useState("");
   const [role, setRole] = useState("all");
-  const [users, setUsers] = useState<AdminUserDirectoryEntry[]>([]);
+  const [periodId, setPeriodId] = useState("");
+  const [accountFilter, setAccountFilter] = useState<"all" | "present" | "absent" | "unverified">("all");
+  const [academicFilter, setAcademicFilter] = useState<"all" | "active" | "inactive" | "none">("all");
+  const [people, setPeople] = useState<AdminUserDirectoryEntry[]>([]);
+  const [periods, setPeriods] = useState<string[]>([]);
   const [total, setTotal] = useState(0);
   const [offset, setOffset] = useState(0);
   const [selectedId, setSelectedId] = useState("");
-  const [pendingRoles, setPendingRoles] = useState<ConfigurableSiteRole[]>([]);
-  const [nameDraft, setNameDraft] = useState("");
-  const [linkSearch, setLinkSearch] = useState("");
-  const [linkCandidates, setLinkCandidates] = useState<AdminUserDirectoryEntry[]>([]);
-  const [linkUserId, setLinkUserId] = useState("");
-  const [linkBusy, setLinkBusy] = useState(false);
-  const [access, setAccess] = useState<SiteAccessOptions | null>(null);
+  const [pendingRoles, setPendingRoles] = useState<AssignableSiteRole[]>([]);
+  const [accountNameDraft, setAccountNameDraft] = useState("");
+  const [access, setAccess] = useState<GuestProjectAccessOptions | null>(null);
   const [loaded, setLoaded] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const requestId = useRef(0);
 
-  const selected = users.find((user) => user.id === selectedId) ?? null;
-  const selectedAuthUserId = selected?.authUserId ?? null;
+  const selected = people.find((person) => person.id === selectedId) ?? null;
+  const selectedAccountId = selected?.account?.id ?? null;
   const changedRoles = useMemo(() => {
-    if (!selected?.authUserId) return [];
+    if (!selected?.account) return [];
     return roleOptions
       .map(({ code }) => code)
       .filter((code) => selected.assignedRoles.includes(code) !== pendingRoles.includes(code));
   }, [pendingRoles, selected]);
-  const profileChanged = Boolean(selected?.authUserId && selected.name !== nameDraft);
+  const nameChanged = Boolean(selected?.account && selected.account.displayName !== accountNameDraft);
 
-  const load = async (nextOffset: number, nextQuery = query, nextRole = role) => {
+  const load = async (
+    nextOffset: number,
+    nextQuery = query,
+    nextRole = role,
+    nextPeriodId = periodId,
+    nextAccountFilter = accountFilter,
+    nextAcademicFilter = academicFilter
+  ) => {
     const request = ++requestId.current;
     setLoaded(false);
     setError("");
     try {
-      const result = await api.adminUserDirectory(nextQuery, nextRole, pageSize, nextOffset);
+      const result = await api.adminUserDirectory(
+        nextQuery,
+        nextRole,
+        { periodId: nextPeriodId, account: nextAccountFilter, academic: nextAcademicFilter },
+        pageSize,
+        nextOffset
+      );
       if (request !== requestId.current) return;
-      setUsers(result.users);
+      setPeople(result.people);
+      setPeriods(result.periods);
       setTotal(result.total);
       setOffset(result.offset);
-      setSelectedId((current) => (result.users.some((user) => user.id === current) ? current : ""));
+      setSelectedId((current) => (result.people.some((person) => person.id === current) ? current : ""));
       setLoaded(true);
     } catch (reason) {
       if (request !== requestId.current) return;
@@ -88,166 +102,119 @@ export function AdminUsersWorkspace({ onDirtyChange }: { onDirtyChange: (dirty: 
       window.clearTimeout(timer);
       requestId.current += 1;
     };
-  }, [query, role]);
+  }, [query, role, periodId, accountFilter, academicFilter]);
 
   useEffect(() => {
     void api
-      .siteAccessOptions()
+      .guestProjectOptions()
       .then(setAccess)
       .catch((reason: unknown) => setError(errorText(reason)));
   }, []);
 
   useEffect(() => {
-    onDirtyChange(changedRoles.length > 0 || profileChanged);
+    onDirtyChange(changedRoles.length > 0 || nameChanged);
     return () => onDirtyChange(false);
-  }, [changedRoles.length, onDirtyChange, profileChanged]);
+  }, [changedRoles.length, nameChanged, onDirtyChange]);
 
   useEffect(() => {
-    if (!selected) {
-      setPendingRoles([]);
-      setNameDraft("");
-      setLinkSearch("");
-      setLinkCandidates([]);
-      setLinkUserId("");
-      return;
-    }
-    setNameDraft(selected.name);
-    setPendingRoles(
-      selected.assignedRoles.filter((item): item is ConfigurableSiteRole =>
-        roleOptions.some((option) => option.code === item)
-      )
-    );
+    setAccountNameDraft(selected?.account?.displayName ?? "");
+    setPendingRoles(selected?.assignedRoles ?? []);
   }, [selectedId, selected]);
 
-  useEffect(() => {
-    if (selected?.source !== "student" || linkSearch.trim().length < 2) {
-      setLinkCandidates([]);
-      setLinkUserId("");
-      return;
-    }
-    let active = true;
-    const timer = window.setTimeout(() => {
-      void api
-        .adminUserDirectory(linkSearch.trim(), "all", 25, 0)
-        .then((result) => {
-          if (!active) return;
-          const accounts = result.users.filter(
-            (user) => user.source === "account" && user.emailVerified === true && user.authUserId !== null
-          );
-          setLinkCandidates(accounts);
-          setLinkUserId(accounts[0]?.authUserId ?? "");
-        })
-        .catch((reason: unknown) => {
-          if (active) setError(errorText(reason));
-        });
-    }, 250);
-    return () => {
-      active = false;
-      window.clearTimeout(timer);
-    };
-  }, [linkSearch, selected]);
-
   const saveChanges = async () => {
-    if (!selected?.authUserId || (!profileChanged && changedRoles.length === 0)) return;
+    if (!selected?.account || (!nameChanged && changedRoles.length === 0)) return;
     setBusy(true);
     setError("");
     setNotice("");
-    let profileUpdated = false;
-    let rolesUpdated = 0;
+    let updated = 0;
     try {
-      if (profileChanged) {
-        await api.updateAdminUserName(selected.authUserId, nameDraft);
-        profileUpdated = true;
+      if (nameChanged) {
+        await api.updateAdminUserName(selected.account.id, accountNameDraft);
+        updated += 1;
       }
       for (const changedRole of changedRoles) {
-        await api.updateSiteUserRole(selected.authUserId, changedRole, pendingRoles.includes(changedRole));
-        rolesUpdated += 1;
+        await api.updateSiteUserRole(selected.account.id, changedRole, pendingRoles.includes(changedRole));
+        updated += 1;
       }
-      setNotice("Perfil y roles actualizados.");
+      setNotice("Cambios guardados.");
       await load(offset);
     } catch (reason) {
-      setError(
-        profileUpdated || rolesUpdated
-          ? `Se guardaron algunos cambios antes del error. ${errorText(reason)}`
-          : errorText(reason)
-      );
+      setError(updated ? `Se guardaron algunos cambios antes del error. ${errorText(reason)}` : errorText(reason));
       await load(offset);
     } finally {
       setBusy(false);
     }
   };
 
-  const toggleRole = (nextRole: ConfigurableSiteRole, checked: boolean) => {
-    setPendingRoles((current) =>
-      checked ? [...new Set([...current, nextRole])] : current.filter((item) => item !== nextRole)
-    );
-  };
-
-  const linkStudent = async () => {
-    if (selected?.source !== "student" || !selected.academicId || !linkUserId) return;
-    const user = linkCandidates.find((candidate) => candidate.authUserId === linkUserId);
-    if (!user || !window.confirm(`¿Vincular ${selected.name} con la cuenta institucional ${user.email}?`)) return;
-    setLinkBusy(true);
-    setError("");
-    setNotice("");
-    try {
-      await api.linkStudent(selected.academicId, linkUserId);
-      setNotice("Identidad estudiantil vinculada.");
-      await load(offset);
-    } catch (reason) {
-      setError(errorText(reason));
-    } finally {
-      setLinkBusy(false);
+  const participationsByPeriod = useMemo(() => {
+    const grouped = new Map<string, AdminUserDirectoryEntry["participations"]>();
+    for (const participation of selected?.participations ?? []) {
+      grouped.set(participation.periodId, [...(grouped.get(participation.periodId) ?? []), participation]);
     }
-  };
-
-  const unlinkStudent = async () => {
-    if (selected?.academicEntity !== "student" || !selected.academicId) return;
-    if (!window.confirm(`¿Retirar el vínculo estudiantil de ${selected.name}?`)) return;
-    setLinkBusy(true);
-    setError("");
-    setNotice("");
-    try {
-      await api.unlinkStudent(selected.academicId);
-      setNotice("Vínculo estudiantil retirado.");
-      await load(offset);
-    } catch (reason) {
-      setError(errorText(reason));
-    } finally {
-      setLinkBusy(false);
-    }
-  };
+    return [...grouped.entries()];
+  }, [selected]);
 
   return (
     <div className="admin-content">
-      <section className="admin-section" aria-labelledby="users-directory-title">
+      <section className="admin-section" aria-labelledby="people-directory-title">
         <div className="admin-section-title">
           <div>
-            <h3 id="users-directory-title">Usuarios</h3>
-            <p className="admin-muted">Busca por nombre, apellido, correo o identificador académico.</p>
-            <p className="admin-muted">Los registros académicos sin cuenta también aparecen aquí.</p>
+            <h3 id="people-directory-title">Personas</h3>
+            <p className="admin-muted">Personas académicas y cuentas con acceso a CNTXT.</p>
           </div>
-          <span className="admin-status">{loaded ? `${total.toLocaleString()} resultados` : "Cargando…"}</span>
+          <span className="admin-status">{loaded ? `${total.toLocaleString()} personas` : "Cargando…"}</span>
         </div>
         <div className="user-directory-toolbar">
           <label className="field-label">
-            Buscar usuario
+            Buscar persona
             <input
               type="search"
               value={query}
-              placeholder="Nombre, apellido, correo o identificación"
+              placeholder="Nombre, identificación o correo"
               onChange={(event) => setQuery(event.target.value)}
             />
           </label>
           <label className="field-label">
-            Filtrar por rol
+            Filtrar por función
             <select value={role} onChange={(event) => setRole(event.target.value)}>
-              <option value="all">Todos los roles</option>
-              {Object.entries(roleLabels).map(([code, label]) => (
-                <option key={code} value={code}>
-                  {label}
+              <option value="all">Todas</option>
+              <option value="teacher">Docente</option>
+              <option value="student">Estudiante</option>
+            </select>
+          </label>
+          <label className="field-label">
+            Periodo académico
+            <select value={periodId} onChange={(event) => setPeriodId(event.target.value)}>
+              <option value="">Todos los periodos</option>
+              {periods.map((period) => (
+                <option key={period} value={period}>
+                  {period}
                 </option>
               ))}
+            </select>
+          </label>
+          <label className="field-label">
+            Cuenta de acceso
+            <select
+              value={accountFilter}
+              onChange={(event) => setAccountFilter(event.target.value as typeof accountFilter)}
+            >
+              <option value="all">Todos los estados</option>
+              <option value="present">Cuenta disponible</option>
+              <option value="absent">Sin cuenta</option>
+              <option value="unverified">Pendiente de verificación</option>
+            </select>
+          </label>
+          <label className="field-label">
+            Estado académico
+            <select
+              value={academicFilter}
+              onChange={(event) => setAcademicFilter(event.target.value as typeof academicFilter)}
+            >
+              <option value="all">Todos</option>
+              <option value="active">Con participación vigente</option>
+              <option value="inactive">Sin participación vigente</option>
+              <option value="none">Sin registro académico</option>
             </select>
           </label>
         </div>
@@ -265,36 +232,54 @@ export function AdminUsersWorkspace({ onDirtyChange }: { onDirtyChange: (dirty: 
           <table className="admin-table">
             <thead>
               <tr>
-                <th scope="col">Usuario / identidad académica</th>
-                <th scope="col">Rol</th>
-                <th scope="col">Acceso</th>
+                <th scope="col">Persona</th>
+                <th scope="col">Identificación</th>
+                <th scope="col">Participación académica</th>
+                <th scope="col">Cuenta de acceso</th>
+                <th scope="col">Estado</th>
               </tr>
             </thead>
             <tbody>
-              {users.map((user) => (
-                <tr key={user.id} className={selectedId === user.id ? "user-directory-selected" : ""}>
-                  <td data-label="Usuario">
-                    <button className="admin-record-link" onClick={() => setSelectedId(user.id)}>
-                      {user.name || "Sin nombre"}
+              {people.map((person) => (
+                <tr key={person.id} className={selectedId === person.id ? "user-directory-selected" : ""}>
+                  <td data-label="Persona">
+                    <button className="admin-record-link" onClick={() => setSelectedId(person.id)}>
+                      {person.name || "Sin nombre"}
                     </button>
                     <br />
-                    <small>{user.email || user.academicId || "Sin correo institucional"}</small>
+                    <small>
+                      {person.academicRoles.map((academicRole) => roleLabels[academicRole]).join(", ") ||
+                        person.assignedRoles.map((assignedRole) => roleLabels[assignedRole]).join(", ") ||
+                        (person.isAdministrator ? "Administrador" : "Sin participación académica registrada")}
+                    </small>
                   </td>
-                  <td data-label="Rol">{user.roles.map((item) => roleLabels[item]).join(", ") || "Sin rol"}</td>
-                  <td data-label="Acceso">{accessLabel(user)}</td>
+                  <td data-label="Identificación">{person.institutionalIdentifiers.join(", ") || "—"}</td>
+                  <td data-label="Participación académica">
+                    {person.participations.length
+                      ? [...new Set(person.participations.map((item) => item.periodId))].join(", ")
+                      : participationLabel(person)}
+                  </td>
+                  <td data-label="Cuenta de acceso">{accountLabel(person)}</td>
+                  <td data-label="Estado">
+                    {person.participations.some((item) => item.active)
+                      ? "Activa"
+                      : person.participations.length
+                        ? "Sin participación vigente"
+                        : "Sin participación académica"}
+                  </td>
                 </tr>
               ))}
-              {loaded && users.length === 0 && (
+              {loaded && people.length === 0 && (
                 <tr>
-                  <td className="admin-table-empty" colSpan={3}>
-                    No hay resultados para estos criterios.
+                  <td className="admin-table-empty" colSpan={5}>
+                    No hay personas para estos criterios.
                   </td>
                 </tr>
               )}
               {!loaded && (
                 <tr>
-                  <td className="admin-table-empty" colSpan={3} role="status">
-                    Cargando usuarios…
+                  <td className="admin-table-empty" colSpan={5} role="status">
+                    Cargando personas…
                   </td>
                 </tr>
               )}
@@ -311,12 +296,12 @@ export function AdminUsersWorkspace({ onDirtyChange }: { onDirtyChange: (dirty: 
           </button>
           <span>
             {total
-              ? `${(offset + 1).toLocaleString()}–${Math.min(offset + users.length, total).toLocaleString()} de ${total.toLocaleString()}`
+              ? `${(offset + 1).toLocaleString()}–${Math.min(offset + people.length, total).toLocaleString()} de ${total.toLocaleString()}`
               : "0 resultados"}
           </span>
           <button
             className="button subtle"
-            disabled={!loaded || offset + users.length >= total || busy}
+            disabled={!loaded || offset + people.length >= total || busy}
             onClick={() => void load(offset + pageSize)}
           >
             Siguiente
@@ -325,165 +310,173 @@ export function AdminUsersWorkspace({ onDirtyChange }: { onDirtyChange: (dirty: 
       </section>
 
       {selected && (
-        <section className="admin-section user-profile" aria-labelledby="user-profile-title">
+        <section className="admin-section user-profile" aria-labelledby="person-profile-title">
           <div className="admin-section-title">
             <div>
-              <span className="eyebrow">
-                {selected.source === "account" ? "PERFIL DE USUARIO" : "IDENTIDAD ACADÉMICA"}
-              </span>
-              <h3 id="user-profile-title">{selected.name || "Sin nombre"}</h3>
+              <span className="eyebrow">PERFIL DE PERSONA</span>
+              <h3 id="person-profile-title">{selected.name || "Sin nombre"}</h3>
             </div>
-            <span className="admin-status">{accessLabel(selected)}</span>
+            <span className="admin-status">{accountLabel(selected)}</span>
           </div>
           <dl className="user-profile-details">
             <div>
-              <dt>Correo</dt>
-              <dd>{selected.email || "No registrado"}</dd>
+              <dt>{selected.academicIdentities.length ? "Nombre institucional" : "Nombre de la cuenta"}</dt>
+              <dd>{selected.name || "No registrado"}</dd>
             </div>
             <div>
-              <dt>Identificador académico</dt>
-              <dd>{selected.academicId ?? "—"}</dd>
+              <dt>Identificación institucional</dt>
+              <dd>{selected.institutionalIdentifiers.join(", ") || "No registrada"}</dd>
             </div>
             <div>
-              <dt>Tipo de registro</dt>
+              <dt>Correo institucional</dt>
               <dd>
-                {selected.source === "account"
-                  ? "Usuario con cuenta Better Auth"
-                  : selected.source === "teacher"
-                    ? "Docente"
-                    : "Estudiante"}
+                {selected.academicIdentities
+                  .map((identity) => identity.institutionalEmail)
+                  .filter(Boolean)
+                  .join(", ") || "No registrado"}
               </dd>
             </div>
             <div>
-              <dt>Identidad académica</dt>
+              <dt>Funciones académicas</dt>
               <dd>
-                {selected.academicEntity
-                  ? `${selected.academicEntity === "teacher" ? "Docente" : "Estudiante"} vinculada`
-                  : selected.source === "teacher"
-                    ? "Docente sin cuenta vinculada"
-                    : selected.source === "student"
-                      ? "Estudiante sin cuenta vinculada"
-                      : "Sin vínculo académico"}
+                {selected.academicIdentities.length
+                  ? selected.academicIdentities.map((identity) => roleLabels[identity.type]).join(", ")
+                  : "Sin participación académica registrada"}
+              </dd>
+            </div>
+            <div>
+              <dt>Estado del registro</dt>
+              <dd>
+                {selected.academicIdentities.length
+                  ? selected.academicIdentities
+                      .map((identity) => `${roleLabels[identity.type]}: ${identity.active ? "activa" : "inactiva"}`)
+                      .join(" · ")
+                  : "Sin registro académico"}
               </dd>
             </div>
           </dl>
-          {selected.authUserId ? (
-            <>
-              <label className="field-label user-name-field">
-                Nombre para mostrar
-                <input value={nameDraft} disabled={busy} onChange={(event) => setNameDraft(event.target.value)} />
-              </label>
+
+          <section aria-labelledby="person-participation-title">
+            <h4 id="person-participation-title">Participación académica</h4>
+            {participationsByPeriod.length ? (
+              participationsByPeriod.map(([periodId, participations]) => (
+                <div className="person-period" key={periodId}>
+                  <h5>{periodId}</h5>
+                  <ul>
+                    {participations.map((participation) => (
+                      <li key={`${participation.role}:${participation.periodId}:${participation.groupId}`}>
+                        <strong>{roleLabels[participation.role]}</strong>
+                        {" — "}
+                        {participation.courseName || participation.courseCode}
+                        {" — Grupo "}
+                        {participation.groupNumber}
+                        {!participation.active && <span className="admin-muted"> · sin vigencia</span>}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              ))
+            ) : (
+              <p className="admin-muted">Sin participación académica registrada.</p>
+            )}
+          </section>
+
+          <section className="person-account" aria-labelledby="person-account-title">
+            <h4 id="person-account-title">Cuenta de acceso</h4>
+            {selected.account ? (
+              <dl className="user-profile-details">
+                <div>
+                  <dt>Correo de acceso</dt>
+                  <dd>{selected.account.email}</dd>
+                </div>
+                <div>
+                  <dt>Verificación</dt>
+                  <dd>{selected.account.emailVerified ? "Correo verificado" : "Pendiente de verificación"}</dd>
+                </div>
+                <div>
+                  <dt>Nombre de cuenta</dt>
+                  <dd>
+                    <label className="field-label user-name-field">
+                      Nombre para mostrar al iniciar sesión
+                      <input
+                        value={accountNameDraft}
+                        disabled={busy}
+                        onChange={(event) => setAccountNameDraft(event.target.value)}
+                      />
+                    </label>
+                  </dd>
+                </div>
+              </dl>
+            ) : (
               <p className="admin-muted">
-                El correo se gestiona mediante la autenticación institucional y no se modifica desde este perfil.
+                Sin cuenta de acceso. La participación académica no requiere iniciar sesión.
               </p>
-              <fieldset className="user-role-editor" disabled={busy || selected.emailVerified !== true}>
-                <legend>Roles asignados</legend>
+            )}
+          </section>
+
+          {selected.account && (
+            <section aria-labelledby="person-access-title">
+              <h4 id="person-access-title">Acceso administrativo</h4>
+              {selected.isAdministrator && <p className="admin-muted">Administrador — provisión controlada.</p>}
+              <fieldset className="user-role-editor" disabled={busy || !selected.account.emailVerified}>
+                <legend>Roles asignables</legend>
                 <div className="user-role-options">
-                  {roleOptions.map(({ code, label }) => {
-                    const inherited = selected.roles.includes(code) && !selected.assignedRoles.includes(code);
-                    return (
-                      <label key={code} className="user-role-option">
-                        <input
-                          type="checkbox"
-                          checked={pendingRoles.includes(code) || inherited}
-                          disabled={inherited}
-                          onChange={(event) => toggleRole(code, event.target.checked)}
-                        />
-                        <span>
-                          {label}
-                          {inherited && <small> · derivado de identidad académica</small>}
-                        </span>
-                      </label>
-                    );
-                  })}
+                  {roleOptions.map(({ code, label }) => (
+                    <label key={code} className="user-role-option">
+                      <input
+                        type="checkbox"
+                        checked={pendingRoles.includes(code)}
+                        onChange={(event) =>
+                          setPendingRoles((current) =>
+                            event.target.checked
+                              ? [...new Set([...current, code])]
+                              : current.filter((item) => item !== code)
+                          )
+                        }
+                      />
+                      <span>{label}</span>
+                    </label>
+                  ))}
                 </div>
               </fieldset>
-              {selected.emailVerified !== true && (
-                <p className="admin-muted">
-                  Los roles se pueden asignar cuando Better Auth haya verificado el correo institucional.
-                </p>
+              {!selected.account.emailVerified && (
+                <p className="admin-muted">Los roles Gestor e Invitado requieren una cuenta verificada.</p>
               )}
               <div className="admin-actions">
                 <button
                   className="button primary"
-                  disabled={busy || (!profileChanged && changedRoles.length === 0) || !nameDraft.trim()}
+                  disabled={
+                    busy ||
+                    (!nameChanged && changedRoles.length === 0) ||
+                    !accountNameDraft.trim() ||
+                    !selected.account.emailVerified
+                  }
                   onClick={() => void saveChanges()}
                 >
                   {busy ? "Guardando…" : "Guardar cambios"}
                 </button>
                 <button
                   className="button subtle"
-                  disabled={busy || (!profileChanged && changedRoles.length === 0)}
+                  disabled={busy || (!nameChanged && changedRoles.length === 0)}
                   onClick={() => {
-                    setNameDraft(selected.name);
-                    setPendingRoles(
-                      selected.assignedRoles.filter((item): item is ConfigurableSiteRole =>
-                        roleOptions.some((option) => option.code === item)
-                      )
-                    );
+                    setAccountNameDraft(selected.account?.displayName ?? "");
+                    setPendingRoles(selected.assignedRoles);
                   }}
                 >
                   Descartar
                 </button>
               </div>
-            </>
-          ) : (
-            <>
-              {selected.source === "teacher" ? (
-                <p className="admin-muted">
-                  El vínculo docente se resuelve automáticamente cuando el correo institucional verificado coincide; no
-                  requiere asignación manual.
-                </p>
-              ) : (
-                <div className="student-link-editor">
-                  <p className="admin-muted">
-                    Busca una cuenta Better Auth verificada para vincular con este registro.
-                  </p>
-                  <label className="field-label">
-                    Buscar cuenta institucional
-                    <input
-                      type="search"
-                      value={linkSearch}
-                      disabled={linkBusy}
-                      onChange={(event) => setLinkSearch(event.target.value)}
-                    />
-                  </label>
-                  <label className="field-label">
-                    Cuenta institucional verificada
-                    <select
-                      value={linkUserId}
-                      disabled={linkBusy || linkCandidates.length === 0}
-                      onChange={(event) => setLinkUserId(event.target.value)}
-                    >
-                      <option value="">Selecciona una cuenta</option>
-                      {linkCandidates.map((candidate) => (
-                        <option key={candidate.authUserId} value={candidate.authUserId ?? ""}>
-                          {candidate.name} — {candidate.email}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                  <button
-                    className="button primary"
-                    disabled={linkBusy || !linkUserId}
-                    onClick={() => void linkStudent()}
-                  >
-                    {linkBusy ? "Vinculando…" : "Vincular estudiante"}
-                  </button>
-                </div>
-              )}
-            </>
+              <p className="admin-muted">
+                Los permisos de Docente y Estudiante se derivan de sus identidades y participaciones académicas.
+              </p>
+            </section>
           )}
-          {selected.authUserId && selected.academicEntity === "student" && (
-            <button className="button subtle" disabled={linkBusy} onClick={() => void unlinkStudent()}>
-              Retirar vínculo estudiantil
-            </button>
-          )}
-          {selectedAuthUserId && selected.roles.includes("guest") && access?.projects.length ? (
-            <div className="user-project-access">
-              <h4>Proyectos visibles para este invitado</h4>
+
+          {selectedAccountId && selected?.assignedRoles.includes("guest") && access?.projects.length ? (
+            <section className="user-project-access" aria-labelledby="guest-project-access-title">
+              <h4 id="guest-project-access-title">Proyectos autorizados para este invitado</h4>
               {access.projects.map((project) => {
-                const checked = project.guestUserIds.includes(selectedAuthUserId);
+                const checked = project.guestUserIds.includes(selectedAccountId);
                 return (
                   <label key={project.id} className="user-role-option">
                     <input
@@ -491,10 +484,11 @@ export function AdminUsersWorkspace({ onDirtyChange }: { onDirtyChange: (dirty: 
                       checked={checked}
                       disabled={busy}
                       onChange={async (event) => {
+                        if (!selectedAccountId) return;
                         setBusy(true);
                         setError("");
                         try {
-                          await api.updateGuestProjectAccess(selectedAuthUserId, project.id, event.target.checked);
+                          await api.updateGuestProjectAccess(selectedAccountId, project.id, event.target.checked);
                           setAccess((current) =>
                             current
                               ? {
@@ -505,8 +499,8 @@ export function AdminUsersWorkspace({ onDirtyChange }: { onDirtyChange: (dirty: 
                                       : {
                                           ...item,
                                           guestUserIds: event.target.checked
-                                            ? [...item.guestUserIds, selectedAuthUserId]
-                                            : item.guestUserIds.filter((id) => id !== selectedAuthUserId)
+                                            ? [...item.guestUserIds, selectedAccountId]
+                                            : item.guestUserIds.filter((id) => id !== selectedAccountId)
                                         }
                                   )
                                 }
@@ -526,7 +520,7 @@ export function AdminUsersWorkspace({ onDirtyChange }: { onDirtyChange: (dirty: 
                   </label>
                 );
               })}
-            </div>
+            </section>
           ) : null}
         </section>
       )}

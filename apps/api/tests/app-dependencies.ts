@@ -77,10 +77,7 @@ const defaultDependencies = {
     listRecords: vi.fn(unimplemented),
     writeRecord: vi.fn(unimplemented),
     removeOverride: vi.fn(unimplemented),
-    auditHistory: vi.fn(unimplemented),
-    identityOptions: vi.fn(unimplemented),
-    linkTeacherIdentity: vi.fn(unimplemented),
-    unlinkTeacherIdentity: vi.fn(unimplemented)
+    auditHistory: vi.fn(unimplemented)
   },
   accessControl: {
     siteAccessForUser: vi.fn(unimplemented),
@@ -91,9 +88,8 @@ const defaultDependencies = {
     updateUserName: vi.fn(unimplemented),
     updateRolePermissions: vi.fn(unimplemented),
     siteAccessOptions: vi.fn(unimplemented),
+    guestProjectOptions: vi.fn(unimplemented),
     updateUserRole: vi.fn(unimplemented),
-    linkStudentIdentity: vi.fn(unimplemented),
-    unlinkStudentIdentity: vi.fn(unimplemented),
     updateGuestProjectAccess: vi.fn(unimplemented)
   },
   academicData: {

@@ -1,5 +1,4 @@
 import { useEffect, useState, type FormEvent } from "react";
-import type { TeacherLinksResponse } from "@cntxt/shared";
 import { api, type AdminEntity } from "../../api";
 
 type Row = Record<string, unknown>;
@@ -58,8 +57,9 @@ function CourseGroupsWorkspace({
   const [groups, setGroups] = useState<Row[]>([]);
   const [total, setTotal] = useState(0);
   const [offset, setOffset] = useState(0);
-  const [teachers, setTeachers] = useState<TeacherLinksResponse["teachers"]>([]);
+  const [teachers, setTeachers] = useState<Row[]>([]);
   const [teachersLoaded, setTeachersLoaded] = useState(false);
+  const [teacherSearch, setTeacherSearch] = useState("");
   const [selected, setSelected] = useState<Row | null>(null);
   const [creating, setCreating] = useState(false);
   const [groupNumber, setGroupNumber] = useState("");
@@ -87,21 +87,27 @@ function CourseGroupsWorkspace({
 
   useEffect(() => {
     let active = true;
-    void api
-      .teacherLinks()
-      .then((result) => {
-        if (active) setTeachers(result.teachers);
-      })
-      .catch((reason: unknown) => {
-        if (active) setError(errorMessage(reason));
-      })
-      .finally(() => {
-        if (active) setTeachersLoaded(true);
-      });
+    const timer = window.setTimeout(
+      () => {
+        void api
+          .adminRecords("teacher", teacherSearch, "", 0)
+          .then((result) => {
+            if (active) setTeachers(result.records.filter((teacher) => teacher.active !== false));
+          })
+          .catch((reason: unknown) => {
+            if (active) setError(errorMessage(reason));
+          })
+          .finally(() => {
+            if (active) setTeachersLoaded(true);
+          });
+      },
+      teacherSearch ? 250 : 0
+    );
     return () => {
       active = false;
+      window.clearTimeout(timer);
     };
-  }, []);
+  }, [teacherSearch]);
 
   const loadGroups = async (nextOffset = 0) => {
     if (!period.trim()) {
@@ -193,8 +199,8 @@ function CourseGroupsWorkspace({
         </button>
       </div>
       <p className="admin-muted">
-        Los grupos heredan el código de esta asignatura. Selecciona un docente de la lista de identidades académicas
-        activas.
+        Los grupos heredan el código de esta asignatura. Selecciona un docente activo registrado, tenga o no cuenta de
+        acceso.
       </p>
       <div className="record-toolbar course-group-toolbar">
         <label className="field-label">
@@ -224,12 +230,12 @@ function CourseGroupsWorkspace({
       )}
       {!teachersLoaded && (
         <p className="admin-muted" role="status">
-          Cargando docentes asignables…
+          Cargando docentes académicos…
         </p>
       )}
       {teachersLoaded && teachers.length === 0 && (
         <p className="admin-muted" role="alert">
-          No hay docentes activos disponibles para asignar.
+          No hay docentes activos que coincidan con la búsqueda.
         </p>
       )}
       <div className="admin-table-wrap">
@@ -315,12 +321,22 @@ function CourseGroupsWorkspace({
               />
             </label>
             <label className="field-label">
+              Buscar docente
+              <input
+                type="search"
+                value={teacherSearch}
+                disabled={busy}
+                onChange={(event) => setTeacherSearch(event.target.value)}
+                placeholder="Nombre o identificación"
+              />
+            </label>
+            <label className="field-label">
               Docente asignado
               <select required value={teacherId} disabled={busy} onChange={(event) => setTeacherId(event.target.value)}>
                 <option value="">Selecciona un docente</option>
                 {teachers.map((teacher) => (
-                  <option key={String(teacher.id)} value={String(teacher.id)}>
-                    {String(teacher.last_name ?? "")}, {String(teacher.first_name ?? "")} — {String(teacher.id)}
+                  <option key={valueOf(teacher, "id")} value={valueOf(teacher, "id")}>
+                    {valueOf(teacher, "last_name")}, {valueOf(teacher, "first_name")} — {valueOf(teacher, "id")}
                   </option>
                 ))}
               </select>

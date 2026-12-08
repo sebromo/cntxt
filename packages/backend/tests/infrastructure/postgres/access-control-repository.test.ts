@@ -109,22 +109,84 @@ describe("PostgresAccessControlRepository", () => {
     ]);
   });
 
-  it("rolls back when removing the final administrator", async () => {
-    const query = vi.fn(async (sql: string) => {
-      if (sql.includes("user_account")) return { rows: [{ id: "admin-1" }], rowCount: 1 };
-      if (sql.includes("SELECT auth_user_id FROM cntxt.admin_users")) {
-        return { rows: [{ auth_user_id: "admin-1" }], rowCount: 1 };
+  it("returns all linked academic identities and their period participation in one paged query", async () => {
+    const rows = [
+      {
+        total: 1,
+        period_ids: ["2026-1"],
+        id: "account:account-1",
+        name: "Nombre institucional",
+        institutional_identifiers: ["T-1", "S-1"],
+        account: {
+          id: "account-1",
+          displayName: "Nombre de cuenta",
+          email: "person@example.test",
+          emailVerified: true
+        },
+        academic_identities: [
+          { type: "teacher", academicId: "T-1", institutionalEmail: "person@example.test", active: true },
+          { type: "student", academicId: "S-1", institutionalEmail: "person@example.test", active: true }
+        ],
+        participations: [
+          {
+            periodId: "2026-1",
+            courseCode: "C-1",
+            courseName: "Curso",
+            groupId: "G-1",
+            groupNumber: "01",
+            role: "teacher",
+            active: true
+          },
+          {
+            periodId: "2026-1",
+            courseCode: "C-2",
+            courseName: "Investigación",
+            groupId: "G-2",
+            groupNumber: "02",
+            role: "student",
+            active: true
+          }
+        ],
+        academic_roles: ["student", "teacher"],
+        assigned_roles: ["guest"],
+        is_administrator: false
       }
-      return { rows: [], rowCount: 1 };
+    ];
+    const query = vi.fn(async (sql: string) => {
+      expect(sql).toContain("jsonb_agg");
+      return { rows, rowCount: 1 };
     });
     database.withClient.mockImplementation(async (_env: unknown, operation: (client: Client) => Promise<unknown>) =>
       operation(clientWith(query))
     );
 
-    await expect(
-      new PostgresAccessControlRepository(env).updateUserRole("admin-1", "admin-1", "administrator", false)
-    ).rejects.toMatchObject({ code: "LAST_ADMIN_REQUIRED" });
-    expect(query).toHaveBeenCalledWith("ROLLBACK");
+    const directory = await new PostgresAccessControlRepository(env).userDirectory("", "all", 50, 0, {
+      periodId: "",
+      account: "all",
+      academic: "all"
+    });
+
+    expect(query).toHaveBeenCalledOnce();
+    expect(query.mock.calls[0]?.[0]).toContain("jsonb_agg");
+    expect(query.mock.calls[0]?.[0]).toContain("cntxt.enrollments");
+    expect(query.mock.calls[0]?.[0]).toContain("email.override_value, student.student_email_institutional");
+    expect(directory).toEqual({
+      total: 1,
+      limit: 50,
+      offset: 0,
+      periods: ["2026-1"],
+      people: rows.map((row) => ({
+        id: row.id,
+        name: row.name,
+        institutionalIdentifiers: row.institutional_identifiers,
+        account: row.account,
+        academicIdentities: row.academic_identities,
+        participations: row.participations,
+        academicRoles: row.academic_roles,
+        assignedRoles: row.assigned_roles,
+        isAdministrator: row.is_administrator
+      }))
+    });
   });
 
   const identity = { email: "old@example.test", name: "Old Name" };

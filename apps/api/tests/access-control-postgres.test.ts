@@ -73,6 +73,9 @@ describe.skipIf(!databaseUrl)("administrator identity PostgreSQL transactions", 
       await pool.query(`DROP TRIGGER IF EXISTS "${failureTrigger}" ON cntxt.academic_admin_audit`);
       await pool.query(`DROP FUNCTION IF EXISTS cntxt."${failureFunction}"()`);
       if (userIds.length > 0) {
+        await pool.query("DELETE FROM cntxt.academic_overrides WHERE entity_id = ANY($1::text[])", [
+          [...academicTeacherIds, ...academicStudentIds]
+        ]);
         await pool.query("DELETE FROM cntxt.teacher_auth_links WHERE teacher_id = ANY($1::text[])", [
           academicTeacherIds
         ]);
@@ -227,18 +230,31 @@ describe.skipIf(!databaseUrl)("administrator identity PostgreSQL transactions", 
     expect(JSON.parse(audit.rows[0]?.new_value ?? "null")).toEqual(user.rows[0]);
   });
 
-  it("persists manually assigned teacher and student roles for verified accounts", async () => {
-    await repository.updateUserRole(operatorId, targetId, "teacher", true);
-    await repository.updateUserRole(operatorId, targetId, "student", true);
+  it("rejects manual academic-role assignments while retaining configurable academic permissions", async () => {
+    for (const role of ["teacher", "student"]) {
+      await expect(
+        pool.query("INSERT INTO cntxt.site_user_roles (auth_user_id, role_code, granted_by) VALUES ($1, $2, $3)", [
+          targetId,
+          role,
+          operatorId
+        ])
+      ).rejects.toMatchObject({ code: "23514" });
+    }
 
-    const assigned = await pool.query<{ role_code: string }>(
-      "SELECT role_code FROM cntxt.site_user_roles WHERE auth_user_id = $1 ORDER BY role_code",
-      [targetId]
+    const configured = await pool.query<{ role_code: string }>(
+      "SELECT DISTINCT role_code FROM cntxt.site_role_permissions WHERE role_code IN ('teacher', 'student') ORDER BY role_code"
     );
-    expect(assigned.rows.map((row) => row.role_code)).toEqual(["student", "teacher"]);
+    expect(configured.rows.map((row) => row.role_code)).toEqual(["student", "teacher"]);
+  });
 
-    await repository.updateUserRole(operatorId, targetId, "teacher", false);
-    await repository.updateUserRole(operatorId, targetId, "student", false);
+  it("executes the paginated people-directory query with period and status filters", async () => {
+    const filters = { periodId: "2026-1", account: "absent", academic: "inactive" } as const;
+    const result = await repository.userDirectory("", "all", 25, 0, filters);
+
+    expect(result.limit).toBe(25);
+    expect(result.offset).toBe(0);
+    expect(result.periods).toEqual(expect.any(Array));
+    expect(result.people).toEqual(expect.any(Array));
   });
 
   it("reconciles imported academic identities in either order and leaves ambiguous matches unlinked", async () => {
@@ -366,6 +382,27 @@ describe.skipIf(!databaseUrl)("administrator identity PostgreSQL transactions", 
       authUserId: ambiguousUserId,
       candidateIds: expect.arrayContaining([ambiguousTeacherId, ambiguousTeacherId2])
     });
+
+    await pool.query(
+      `INSERT INTO cntxt.academic_overrides
+        (entity_type, entity_id, field_name, override_value, updated_by)
+       VALUES ('student', $1, 'institutional_email', $2, $3)`,
+      [firstStudentId, `corrected-${runId}@example.test`, operatorId]
+    );
+    await repository.reconcileAcademicIdentity(firstStudentUserId, ["example.test"]);
+    await expect(
+      pool.query("SELECT 1 FROM cntxt.student_auth_links WHERE auth_user_id = $1", [firstStudentUserId])
+    ).resolves.toMatchObject({ rowCount: 0 });
+
+    await pool.query(
+      `UPDATE cntxt.academic_overrides SET override_value = $2
+       WHERE entity_type = 'student' AND entity_id = $1 AND field_name = 'institutional_email'`,
+      [firstStudentId, `first-student-${runId}@example.test`]
+    );
+    await repository.reconcileAcademicIdentity(firstStudentUserId, ["example.test"]);
+    await expect(
+      pool.query("SELECT 1 FROM cntxt.student_auth_links WHERE auth_user_id = $1", [firstStudentUserId])
+    ).resolves.toMatchObject({ rowCount: 1 });
 
     await repository.reconcileAcademicIdentity(firstTeacherUserId, ["example.test"]);
     const repeatedAudit = await pool.query(

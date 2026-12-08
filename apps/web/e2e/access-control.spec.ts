@@ -3,7 +3,7 @@ import { expect, test } from "@playwright/test";
 const adminEmail = process.env.CNTXT_TEST_ADMIN_EMAIL;
 const adminPassword = process.env.CNTXT_TEST_ADMIN_PASSWORD;
 
-test("admin user directory filters, presents, and edits a selected profile", async ({ page }) => {
+test("Personas presents access as secondary information and only assigns Gestor or Invitado", async ({ page }) => {
   if (!adminEmail || !adminPassword) {
     throw new Error("The integrated test stack must provide its disposable admin credentials.");
   }
@@ -13,38 +13,47 @@ test("admin user directory filters, presents, and edits a selected profile", asy
   await page.getByLabel("Contraseña", { exact: true }).fill(adminPassword);
   await page.getByRole("button", { name: "Ingresar con correo y contraseña" }).click();
   await page.getByRole("link", { name: "Administración", exact: true }).click();
-  await page.getByRole("button", { name: "Usuarios", exact: true }).click();
+  await page.getByRole("button", { name: "Personas", exact: true }).click();
 
-  const search = page.getByRole("searchbox", { name: "Buscar usuario" });
+  const search = page.getByRole("searchbox", { name: "Buscar persona" });
   const adminLocalPart = adminEmail.split("@")[0] ?? adminEmail;
   await search.fill(adminLocalPart.slice(0, 5));
-  await page.getByLabel("Filtrar por rol").selectOption("administrator");
+  await page.getByLabel("Cuenta de acceso").selectOption("present");
+  await page.getByLabel("Estado académico").selectOption("none");
 
   const directory = page.locator(".user-directory-table");
-  await expect(directory.getByText(adminEmail)).toBeVisible();
   await expect(directory.locator("tbody tr").first()).toBeVisible();
   await directory.getByRole("button").first().click();
   const profile = page.locator(".user-profile");
   await expect(profile).toBeVisible();
-  await expect(profile.getByLabel("Nombre para mostrar")).toBeVisible();
-  await expect(profile.locator(".admin-status")).toHaveText("Correo institucional verificado");
+  await expect(profile.getByText(adminEmail)).toBeVisible();
+  await expect(profile.locator(".admin-status")).toHaveText("Cuenta de acceso disponible");
+  await expect(profile.getByText("Sin participación académica registrada.", { exact: true })).toBeVisible();
+  await expect(profile.getByText(/Better Auth|Tipo de registro|Sin vínculo académico/)).toHaveCount(0);
 
-  const name = profile.getByLabel("Nombre para mostrar");
+  const name = profile.getByLabel("Nombre para mostrar al iniciar sesión");
   const initialName = await name.inputValue();
   const guestRole = profile.locator(".user-role-editor").getByRole("checkbox", { name: "Invitado" });
+  await expect(profile.locator(".user-role-editor").getByRole("checkbox")).toHaveCount(2);
   const initialGuestRole = await guestRole.isChecked();
+  await page.setViewportSize({ width: 390, height: 844 });
+  const pageLayout = await page.evaluate(() => ({
+    viewport: window.innerWidth,
+    document: document.documentElement.scrollWidth
+  }));
+  expect(pageLayout.document).toBeLessThanOrEqual(pageLayout.viewport);
   try {
     await name.fill(`${initialName} editado`);
     await guestRole.setChecked(!initialGuestRole);
     await profile.getByRole("button", { name: "Guardar cambios" }).click();
-    await expect(profile.getByRole("heading", { name: `${initialName} editado` })).toBeVisible();
+    await expect(name).toHaveValue(`${initialName} editado`);
     await expect(guestRole).toBeChecked({ checked: !initialGuestRole });
   } finally {
     await name.fill(initialName);
     await guestRole.setChecked(initialGuestRole);
     const save = profile.getByRole("button", { name: "Guardar cambios" });
     if (await save.isEnabled()) await save.click();
-    await expect(profile.getByRole("heading", { name: initialName })).toBeVisible();
+    await expect(name).toHaveValue(initialName);
   }
 });
 

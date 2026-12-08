@@ -60,6 +60,14 @@ const academicIdentityLinkSourceSql = readFile(
   new URL("../src/db/migrations/017_academic_identity_link_source.sql", import.meta.url),
   "utf8"
 );
+const derivedAcademicRolesSql = readFile(
+  new URL("../src/db/migrations/019_derived_academic_roles.sql", import.meta.url),
+  "utf8"
+);
+const studentEmailOverridesSql = readFile(
+  new URL("../src/db/migrations/020_student_email_overrides.sql", import.meta.url),
+  "utf8"
+);
 
 describe("initial CNTXT PostgreSQL migration", () => {
   it("creates the relational entities in the isolated schema", async () => {
@@ -214,6 +222,31 @@ describe("initial CNTXT PostgreSQL migration", () => {
     expect(sql).toContain("alignment_score BETWEEN 0 AND 5");
     expect(sql).toContain("published_at IS NOT NULL AND published_by IS NOT NULL");
     expect(sql).not.toMatch(/\b(DROP|TRUNCATE)\b/i);
+  });
+
+  it("archives prior manual academic-role assignments before restricting assignable roles", async () => {
+    const sql = await derivedAcademicRolesSql;
+    const archivePosition = sql.indexOf("INSERT INTO cntxt.academic_admin_audit");
+    const deletePosition = sql.indexOf("DELETE FROM cntxt.site_user_roles");
+    const constraintPosition = sql.indexOf("ADD CONSTRAINT site_user_roles_role_code_check");
+
+    expect(archivePosition).toBeGreaterThanOrEqual(0);
+    expect(deletePosition).toBeGreaterThan(archivePosition);
+    expect(constraintPosition).toBeGreaterThan(deletePosition);
+    expect(sql).toContain("'legacy_academic_role_assignment_archived'");
+    expect(sql).toContain("role_code IN ('teacher', 'student')");
+    expect(sql).toContain("CHECK (role_code IN ('administrative', 'guest'))");
+    expect(sql).not.toContain("DROP TABLE");
+  });
+
+  it("allows audited student institutional-email overrides for identity correction", async () => {
+    const sql = await studentEmailOverridesSql;
+
+    expect(sql).toContain("DROP CONSTRAINT academic_overrides_check");
+    expect(sql).toContain(
+      "(entity_type = 'student' AND period_id = '' AND related_id = '' AND field_name IN ('first_name', 'last_name', 'institutional_email'))"
+    );
+    expect(sql).toContain("ADD CONSTRAINT academic_overrides_check");
   });
 
   it("stores one installation auth configuration with an encrypted Google secret", async () => {

@@ -34,6 +34,16 @@ describe("academic administration PostgreSQL adapter", () => {
     expect(values).toEqual(["%a\\%\\_\\\\%", 50, 0]);
   });
 
+  it("uses the corrected institutional email when listing students", async () => {
+    const { repository, client } = setup(async () => ({ rows: [], rowCount: 0 }));
+
+    await repository.listRecords("student", "", "", 50, 0);
+
+    const sql = vi.mocked(client.query).mock.calls[0]?.[0];
+    expect(sql).toContain("coalesce(e.override_value, s.student_email_institutional) AS institutional_email");
+    expect(sql).toContain("e.field_name = 'institutional_email'");
+  });
+
   it("commits override and audit persistence atomically with the original audit text values", async () => {
     const { repository, client } = setup(async (sql) => {
       if (sql.startsWith("SELECT teacher_first_name")) {

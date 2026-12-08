@@ -929,13 +929,11 @@ describe.skipIf(!databaseUrl)("Better Auth Express sessions", () => {
     }
   });
 
-  it("persists administrator access, role permissions, and student identity links through Express", async () => {
+  it("persists administrative roles and permission configuration while rejecting manual academic roles", async () => {
     const login = await (await test).test.login({ userId });
     const headers = new Headers(login.headers);
     headers.set("origin", allowedOrigin);
     headers.set("content-type", "application/json");
-    const firstStudentId = `CNTXT-TEST-LINK-${crypto.randomUUID()}`;
-    const secondStudentId = `CNTXT-TEST-LINK-${crypto.randomUUID()}`;
     const accountId = `CNTXT-TEST-CREDENTIAL-${crypto.randomUUID()}`;
     const auditStart = await pool.query<{ audit_id: number | string }>(
       "SELECT coalesce(max(audit_id), 0) AS audit_id FROM cntxt.academic_admin_audit"
@@ -946,11 +944,6 @@ describe.skipIf(!databaseUrl)("Better Auth Express sessions", () => {
       `INSERT INTO cntxt.account (id, "accountId", "providerId", "userId", "updatedAt")
        VALUES ($1, $2, 'credential', $3, now())`,
       [accountId, accountId, userId]
-    );
-    await pool.query(
-      `INSERT INTO cntxt.students (student_id, student_first_name, student_last_name)
-       VALUES ($1, 'Estudiante', 'Sintético'), ($2, 'Estudiante', 'Sintético')`,
-      [firstStudentId, secondStudentId]
     );
     await pool.query("INSERT INTO cntxt.admin_users (auth_user_id, granted_by) VALUES ($1, $1)", [userId]);
 
@@ -1011,33 +1004,20 @@ describe.skipIf(!databaseUrl)("Better Auth Express sessions", () => {
         ])
       ).resolves.toMatchObject({ rowCount: 0 });
 
-      const linked = await fetch(`${baseUrl}/api/admin/student-links`, {
-        method: "POST",
-        headers,
-        body: JSON.stringify({ studentId: firstStudentId, authUserId: userId })
-      });
-      expect(linked.status).toBe(200);
+      for (const role of ["teacher", "student"]) {
+        const academicRole = await fetch(`${baseUrl}/api/admin/users/${userId}/roles/${role}`, {
+          method: "PUT",
+          headers,
+          body: "{}"
+        });
+        expect(academicRole.status).toBe(422);
+        await expect(academicRole.json()).resolves.toMatchObject({ error: { code: "INVALID_ROLE" } });
+      }
       await expect(
-        pool.query("SELECT linked_by FROM cntxt.student_auth_links WHERE student_id = $1", [firstStudentId])
-      ).resolves.toMatchObject({ rows: [{ linked_by: userId }] });
-
-      const duplicateLink = await fetch(`${baseUrl}/api/admin/student-links`, {
-        method: "POST",
-        headers,
-        body: JSON.stringify({ studentId: secondStudentId, authUserId: userId })
-      });
-      expect(duplicateLink.status).toBe(409);
-      await expect(duplicateLink.json()).resolves.toMatchObject({
-        error: { code: "STUDENT_IDENTITY_CONFLICT" }
-      });
-
-      const unlinked = await fetch(`${baseUrl}/api/admin/student-links/${encodeURIComponent(firstStudentId)}`, {
-        method: "DELETE",
-        headers
-      });
-      expect(unlinked.status).toBe(200);
-      await expect(
-        pool.query("SELECT 1 FROM cntxt.student_auth_links WHERE student_id = $1", [firstStudentId])
+        pool.query(
+          "SELECT 1 FROM cntxt.site_user_roles WHERE auth_user_id = $1 AND role_code IN ('teacher', 'student')",
+          [userId]
+        )
       ).resolves.toMatchObject({ rowCount: 0 });
 
       const audit = await pool.query<{ action: string; actor_user_id: string }>(
@@ -1049,24 +1029,16 @@ describe.skipIf(!databaseUrl)("Better Auth Express sessions", () => {
         "site_role_assigned",
         "role_permissions_updated",
         "guest_project_assigned",
-        "guest_project_removed",
-        "student_identity_linked",
-        "student_identity_unlinked"
+        "guest_project_removed"
       ]);
       expect(audit.rows.every((row) => row.actor_user_id === userId)).toBe(true);
     } finally {
-      await pool.query("DELETE FROM cntxt.student_auth_links WHERE student_id = ANY($1::text[])", [
-        [firstStudentId, secondStudentId]
-      ]);
       await pool.query("DELETE FROM cntxt.guest_project_access WHERE auth_user_id = $1", [userId]);
       await pool.query("DELETE FROM cntxt.admin_users WHERE auth_user_id = $1", [userId]);
       await pool.query("DELETE FROM cntxt.site_user_roles WHERE auth_user_id = $1 AND role_code = 'guest'", [userId]);
       await pool.query("DELETE FROM cntxt.academic_admin_audit WHERE actor_user_id = $1 AND audit_id > $2", [
         userId,
         auditStartId
-      ]);
-      await pool.query("DELETE FROM cntxt.students WHERE student_id = ANY($1::text[])", [
-        [firstStudentId, secondStudentId]
       ]);
       await pool.query("DELETE FROM cntxt.account WHERE id = $1", [accountId]);
     }
@@ -1241,6 +1213,78 @@ describe("Express API adapter", () => {
 
     expect(response.status).toBe(401);
     await expect(response.json()).resolves.toMatchObject({ error: { code: "AUTH_REQUIRED" } });
+  });
+
+  it("allows a verified, explicitly provisioned guest account outside the institutional domain", async () => {
+    const getSession = vi.fn(async () => ({
+      user: {
+        id: "guest-user",
+        email: "guest@external.example",
+        name: "Invitado",
+        emailVerified: true
+      }
+    }));
+    const authRuntime = {
+      snapshot: () => ({
+        auth: { api: { getSession } } as unknown as ReturnType<typeof createAuth>,
+        allowedDomains: ["example.test"],
+        allowedOrigins: [env.ALLOWED_ORIGIN],
+        passwordEnabled: true,
+        googleEnabled: false
+      })
+    };
+    const siteAccessForUser = vi.fn(async () => ({
+      isAdmin: false,
+      roles: ["guest" as const],
+      permissions: ["guest.summary" as const]
+    }));
+    const reconcileAcademicIdentity = vi.fn(async () => undefined);
+    const baseUrl = await startServer({
+      auth: authRuntime,
+      accessControl: { siteAccessForUser, reconcileAcademicIdentity }
+    });
+
+    const response = await fetch(`${baseUrl}/api/admin/access`, { headers: { origin: env.ALLOWED_ORIGIN } });
+
+    expect(response.status).toBe(200);
+    await expect(response.json()).resolves.toEqual({
+      isAdmin: false,
+      roles: ["guest"],
+      permissions: ["guest.summary"]
+    });
+    expect(reconcileAcademicIdentity).toHaveBeenCalledWith("guest-user", ["example.test"]);
+  });
+
+  it("does not grant access to an external verified account without an explicit guest role", async () => {
+    const getSession = vi.fn(async () => ({
+      user: {
+        id: "unprovisioned-user",
+        email: "person@external.example",
+        name: "Cuenta externa",
+        emailVerified: true
+      }
+    }));
+    const authRuntime = {
+      snapshot: () => ({
+        auth: { api: { getSession } } as unknown as ReturnType<typeof createAuth>,
+        allowedDomains: ["example.test"],
+        allowedOrigins: [env.ALLOWED_ORIGIN],
+        passwordEnabled: true,
+        googleEnabled: false
+      })
+    };
+    const siteAccessForUser = vi.fn(async () => ({ isAdmin: false, roles: [], permissions: [] }));
+    const reconcileAcademicIdentity = vi.fn(async () => undefined);
+    const baseUrl = await startServer({
+      auth: authRuntime,
+      accessControl: { siteAccessForUser, reconcileAcademicIdentity }
+    });
+
+    const response = await fetch(`${baseUrl}/api/admin/access`, { headers: { origin: env.ALLOWED_ORIGIN } });
+
+    expect(response.status).toBe(401);
+    await expect(response.json()).resolves.toMatchObject({ error: { code: "AUTH_REQUIRED" } });
+    expect(reconcileAcademicIdentity).not.toHaveBeenCalled();
   });
 
   it("rejects unapproved browser origins", async () => {

@@ -1,10 +1,16 @@
 import { ApplicationError } from "../errors";
 import type { SiteBrandingTheme } from "@cntxt/shared";
+import type {
+  AdminPersonDirectoryFilters,
+  PersonDirectoryAccountFilter,
+  PersonDirectoryAcademicFilter
+} from "@cntxt/shared";
 import type { AccessControlRepository, AdministratorIdentity } from "../ports/access-control-repository";
 import type { ProjectPermissionPort } from "../ports/project-repository";
 import type { SiteAuthorizationPort } from "../ports/site-authorization";
 import {
   hasSitePermission,
+  isAssignableSiteRole,
   isConfigurableSiteRole,
   isSiteRole,
   isSitePermission,
@@ -22,6 +28,10 @@ export class AccessControlService implements ProjectPermissionPort, SiteAuthoriz
 
   reconcileAcademicIdentity(authUserId: string, allowedDomains: readonly string[]): Promise<void> {
     return this.repository.reconcileAcademicIdentity(authUserId, allowedDomains);
+  }
+
+  reconcileAcademicIdentities(actorUserId: string, allowedDomains: readonly string[]): Promise<void> {
+    return this.repository.reconcileAcademicIdentities(actorUserId, allowedDomains);
   }
 
   async hasPermission(authUserId: string, permission: SitePermission): Promise<boolean> {
@@ -42,7 +52,19 @@ export class AccessControlService implements ProjectPermissionPort, SiteAuthoriz
     return this.repository.siteAccessOptions();
   }
 
-  async userDirectory(actorUserId: string, search: string, role: string, limit: number, offset: number) {
+  async guestProjectOptions(actorUserId: string) {
+    await this.requireAdministrator(actorUserId);
+    return this.repository.guestProjectOptions();
+  }
+
+  async userDirectory(
+    actorUserId: string,
+    search: string,
+    role: string,
+    limit: number,
+    offset: number,
+    filters: AdminPersonDirectoryFilters = { periodId: "", account: "all", academic: "all" }
+  ) {
     await this.requireAdministrator(actorUserId);
     if (typeof search !== "string" || search.length > 200) {
       throw new ApplicationError("INVALID_USER_SEARCH", "La búsqueda no puede superar 200 caracteres.");
@@ -50,9 +72,17 @@ export class AccessControlService implements ProjectPermissionPort, SiteAuthoriz
     if (role !== "all" && !isSiteRole(role)) {
       throw new ApplicationError("INVALID_USER_ROLE_FILTER", "El filtro de rol no es válido.");
     }
+    if (
+      typeof filters.periodId !== "string" ||
+      filters.periodId.length > 100 ||
+      !(["all", "present", "absent", "unverified"] as PersonDirectoryAccountFilter[]).includes(filters.account) ||
+      !(["all", "active", "inactive", "none"] as PersonDirectoryAcademicFilter[]).includes(filters.academic)
+    ) {
+      throw new ApplicationError("INVALID_USER_DIRECTORY_FILTER", "Los filtros del directorio no son válidos.");
+    }
     const pageLimit = Math.min(Math.max(Number.isInteger(limit) ? limit : 50, 1), 100);
     const pageOffset = Math.min(Math.max(Number.isInteger(offset) ? offset : 0, 0), 1_000_000);
-    return this.repository.userDirectory(search.trim(), role, pageLimit, pageOffset);
+    return this.repository.userDirectory(search.trim(), role, pageLimit, pageOffset, filters);
   }
 
   async updateRolePermissions(actorUserId: string, role: string, permissions: string[]): Promise<void> {
@@ -78,10 +108,18 @@ export class AccessControlService implements ProjectPermissionPort, SiteAuthoriz
 
   async updateUserRole(actorUserId: string, authUserId: string, role: string, assign: boolean): Promise<void> {
     await this.requireAdministrator(actorUserId);
-    if (!isConfigurableSiteRole(role)) {
+    if (!isAssignableSiteRole(role)) {
       throw new ApplicationError("INVALID_ROLE", "El rol no es asignable.");
     }
     await this.repository.updateUserRole(actorUserId, authUserId, role, assign);
+  }
+
+  async updateAdministratorRole(actorUserId: string, authUserId: string, assign: boolean): Promise<void> {
+    await this.requireAdministrator(actorUserId);
+    if (!authUserId) {
+      throw new ApplicationError("INVALID_ADMINISTRATOR", "La cuenta de administrador no es válida.");
+    }
+    await this.repository.updateAdministratorRole(actorUserId, authUserId, assign);
   }
 
   async updateAdministratorIdentity(
@@ -95,20 +133,6 @@ export class AccessControlService implements ProjectPermissionPort, SiteAuthoriz
       throw new ApplicationError("ADMIN_REQUIRED", "El usuario debe ser un administrador activo.");
     }
     await this.repository.updateAdministratorIdentity(actorUserId, authUserId, previous, next);
-  }
-
-  async linkStudentIdentity(actorUserId: string, studentId: string, authUserId: string): Promise<void> {
-    await this.requireAdministrator(actorUserId);
-    if (!studentId || !authUserId) {
-      throw new ApplicationError("INVALID_STUDENT_LINK", "Indica el registro y la cuenta institucional.");
-    }
-    await this.repository.linkStudentIdentity(actorUserId, studentId, authUserId);
-  }
-
-  async unlinkStudentIdentity(actorUserId: string, studentId: string): Promise<void> {
-    await this.requireAdministrator(actorUserId);
-    if (!studentId) throw new ApplicationError("INVALID_STUDENT_LINK", "El registro estudiantil no es válido.");
-    await this.repository.unlinkStudentIdentity(actorUserId, studentId);
   }
 
   async updateGuestProjectAccess(

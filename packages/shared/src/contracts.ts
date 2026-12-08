@@ -15,7 +15,8 @@ export const SITE_PERMISSIONS = [
 
 export type SitePermission = (typeof SITE_PERMISSIONS)[number];
 export type SiteRole = "administrator" | "teacher" | "student" | "administrative" | "guest";
-export type ConfigurableSiteRole = Exclude<SiteRole, "administrator">;
+export type ConfigurableSiteRole = "teacher" | "student" | "administrative" | "guest";
+export type AssignableSiteRole = "administrative" | "guest";
 
 export interface SiteAccess {
   isAdmin: boolean;
@@ -32,13 +33,6 @@ export interface SiteRoleSettings {
 
 export interface SiteAccessOptions {
   users: Array<{ id: string; email: string; name: string; roles: SiteRole[] }>;
-  students: Array<{
-    id: string;
-    firstName: string;
-    lastName: string;
-    institutionalEmail: string;
-    authUserId: string | null;
-  }>;
   projects: Array<{
     id: string;
     title: string;
@@ -48,25 +42,66 @@ export interface SiteAccessOptions {
   }>;
 }
 
-export interface AdminUserDirectoryEntry {
-  id: string;
-  authUserId: string | null;
-  name: string;
-  email: string;
-  roles: SiteRole[];
-  assignedRoles: SiteRole[];
-  source: "account" | "teacher" | "student";
-  academicEntity: "teacher" | "student" | null;
-  academicId: string | null;
-  emailVerified: boolean | null;
+export interface GuestProjectAccessOptions {
+  projects: SiteAccessOptions["projects"];
 }
 
-export interface AdminUserDirectoryResponse {
+export interface AcademicIdentitySummary {
+  type: "teacher" | "student";
+  academicId: string;
+  institutionalEmail: string | null;
+  active: boolean;
+}
+
+export interface AcademicParticipationSummary {
+  periodId: string;
+  courseCode: string;
+  courseName: string;
+  groupId: string;
+  groupNumber: string;
+  role: "teacher" | "student";
+  active: boolean;
+}
+
+export interface AccountSummary {
+  id: string;
+  displayName: string;
+  email: string;
+  emailVerified: boolean;
+}
+
+export interface AdminPersonDirectoryEntry {
+  id: string;
+  name: string;
+  institutionalIdentifiers: string[];
+  account: AccountSummary | null;
+  academicIdentities: AcademicIdentitySummary[];
+  participations: AcademicParticipationSummary[];
+  academicRoles: Array<"teacher" | "student">;
+  assignedRoles: AssignableSiteRole[];
+  isAdministrator: boolean;
+}
+
+export type PersonDirectoryAccountFilter = "all" | "present" | "absent" | "unverified";
+export type PersonDirectoryAcademicFilter = "all" | "active" | "inactive" | "none";
+
+export interface AdminPersonDirectoryFilters {
+  periodId: string;
+  account: PersonDirectoryAccountFilter;
+  academic: PersonDirectoryAcademicFilter;
+}
+
+export type AdminUserDirectoryEntry = AdminPersonDirectoryEntry;
+
+export interface AdminPersonDirectoryResponse {
   total: number;
   limit: number;
   offset: number;
-  users: AdminUserDirectoryEntry[];
+  periods: string[];
+  people: AdminPersonDirectoryEntry[];
 }
+
+export type AdminUserDirectoryResponse = AdminPersonDirectoryResponse;
 
 export interface UpdateAdminUserRequest {
   name: string;
@@ -312,24 +347,14 @@ export interface UpdateRolePermissionsRequest {
 }
 
 export interface UpdateUserRoleRequest {
-  role: ConfigurableSiteRole;
+  role: AssignableSiteRole;
   assign: boolean;
-}
-
-export interface StudentIdentityLinkRequest {
-  studentId: string;
-  authUserId: string;
 }
 
 export interface GuestProjectAccessRequest {
   authUserId: string;
   projectId: string;
   assigned: boolean;
-}
-
-export interface TeacherIdentityLinkRequest {
-  teacherId: string;
-  authUserId: string;
 }
 
 export interface SaveStudentSubmissionResponse {
@@ -371,14 +396,6 @@ export interface UpdateResponse {
   updated: boolean;
 }
 
-export interface LinkResponse {
-  linked: boolean;
-}
-
-export interface UnlinkResponse {
-  unlinked: boolean;
-}
-
 export interface SelectStudentTeamRequest {
   projectId: string;
   teamNumber: number;
@@ -407,11 +424,6 @@ export interface WriteAdminRecordRequest {
   entity: AdminEntity;
   key: Record<string, string>;
   fields: Record<string, string>;
-}
-
-export interface TeacherLinksResponse {
-  teachers: Array<Record<string, unknown>>;
-  identities: Array<Record<string, unknown>>;
 }
 
 export interface AdminAuditResponse {

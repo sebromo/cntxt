@@ -1,6 +1,7 @@
 import express, { Router, type Request, type RequestHandler, type Response } from "express";
 import { ApplicationError } from "@cntxt/backend/shared";
 import type { AccessControlService } from "@cntxt/backend/access-control";
+import type { AdminPersonDirectoryFilters } from "@cntxt/shared";
 
 export interface AccessControlActor {
   id: string;
@@ -12,6 +13,12 @@ type ActorResolver = (request: Request, response: Response) => Promise<AccessCon
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
+
+const isAccountDirectoryFilter = (value: unknown): value is AdminPersonDirectoryFilters["account"] =>
+  value === "all" || value === "present" || value === "absent" || value === "unverified";
+
+const isAcademicDirectoryFilter = (value: unknown): value is AdminPersonDirectoryFilters["academic"] =>
+  value === "all" || value === "active" || value === "inactive" || value === "none";
 
 const singleParam = (request: Request, name: string): string | null => {
   const value = request.params[name];
@@ -42,6 +49,7 @@ const statusFor = (code: string): number => {
       "INVALID_GUEST_ACCESS",
       "INVALID_USER_SEARCH",
       "INVALID_USER_ROLE_FILTER",
+      "INVALID_USER_DIRECTORY_FILTER",
       "INVALID_USER_PROFILE"
     ].includes(code)
   ) {
@@ -80,8 +88,7 @@ export const createAccessControlRouter = (
     | "userDirectory"
     | "updateUserName"
     | "updateUserRole"
-    | "linkStudentIdentity"
-    | "unlinkStudentIdentity"
+    | "guestProjectOptions"
     | "updateGuestProjectAccess"
   >,
   resolveActor: ActorResolver
@@ -126,6 +133,12 @@ export const createAccessControlRouter = (
     })
   );
   router.get(
+    "/api/admin/guest-projects",
+    execute(resolveActor, async (_request, response, actor) => {
+      sendJson(response, { projects: await service.guestProjectOptions(actor.id) });
+    })
+  );
+  router.get(
     "/api/admin/users",
     execute(resolveActor, async (request, response, actor) => {
       const readPage = (key: "limit" | "offset", fallback: number): number | null => {
@@ -143,7 +156,27 @@ export const createAccessControlRouter = (
       }
       const search = typeof request.query.q === "string" ? request.query.q : "";
       const role = typeof request.query.role === "string" ? request.query.role : "all";
-      sendJson(response, await service.userDirectory(actor.id, search, role, limit, offset));
+      const periodId = request.query.period;
+      const account = request.query.account;
+      const academic = request.query.academic;
+      if (
+        (periodId !== undefined && typeof periodId !== "string") ||
+        (account !== undefined && !isAccountDirectoryFilter(account)) ||
+        (academic !== undefined && !isAcademicDirectoryFilter(academic))
+      ) {
+        sendJson(
+          response,
+          { error: { code: "INVALID_USER_DIRECTORY_FILTER", message: "Los filtros del directorio no son válidos." } },
+          422
+        );
+        return;
+      }
+      const filters: AdminPersonDirectoryFilters = {
+        periodId: typeof periodId === "string" ? periodId : "",
+        account: isAccountDirectoryFilter(account) ? account : "all",
+        academic: isAcademicDirectoryFilter(academic) ? academic : "all"
+      };
+      sendJson(response, await service.userDirectory(actor.id, search, role, limit, offset, filters));
     })
   );
   router.put(
@@ -187,41 +220,6 @@ export const createAccessControlRouter = (
       }
       await service.updateUserRole(actor.id, authUserId, role, false);
       sendJson(response, { updated: true });
-    })
-  );
-  router.post(
-    "/api/admin/student-links",
-    execute(resolveActor, async (request, response, actor) => {
-      if (
-        !isRecord(request.body) ||
-        typeof request.body.studentId !== "string" ||
-        typeof request.body.authUserId !== "string"
-      ) {
-        sendJson(
-          response,
-          { error: { code: "INVALID_STUDENT_LINK", message: "Indica el registro y la cuenta institucional." } },
-          422
-        );
-        return;
-      }
-      await service.linkStudentIdentity(actor.id, request.body.studentId, request.body.authUserId);
-      sendJson(response, { linked: true });
-    })
-  );
-  router.delete(
-    "/api/admin/student-links/:studentId",
-    execute(resolveActor, async (request, response, actor) => {
-      const studentId = singleParam(request, "studentId");
-      if (!studentId) {
-        sendJson(
-          response,
-          { error: { code: "INVALID_STUDENT_LINK", message: "El registro estudiantil no es válido." } },
-          422
-        );
-        return;
-      }
-      await service.unlinkStudentIdentity(actor.id, studentId);
-      sendJson(response, { unlinked: true });
     })
   );
   router.put(

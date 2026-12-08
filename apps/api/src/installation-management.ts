@@ -153,7 +153,7 @@ const createAdministrator = async (operatorId: string, settings: OAuthSettingsVi
   }
 
   if (!(await confirm(`Grant administrator access to ${email}?`))) return;
-  await authorization.updateUserRole(operatorId, userId, "administrator", true);
+  await authorization.updateAdministratorRole(operatorId, userId, true);
   console.info(`Administrator access granted to ${email}.`);
 };
 
@@ -189,7 +189,7 @@ const deactivateAdministrator = async (operatorId: string) => {
   const target = admins.find((admin) => admin.email.toLowerCase() === email);
   if (!target) throw new Error("Select an active administrator from the list above.");
   if (!(await confirm(`Remove administrator privileges from ${target.email}? The account itself will remain.`))) return;
-  await authorization.updateUserRole(operatorId, target.id, "administrator", false);
+  await authorization.updateAdministratorRole(operatorId, target.id, false);
   console.info(`Administrator privileges removed from ${target.email}.`);
 };
 

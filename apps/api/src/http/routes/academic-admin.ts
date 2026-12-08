@@ -85,22 +85,8 @@ const pageNumber = (request: Request, name: string, fallback: number): number | 
   return Number.isInteger(value) && value >= 0 ? value : null;
 };
 
-const singleParam = (request: Request, name: string): string | null => {
-  const value = request.params[name];
-  return typeof value === "string" && value && !value.includes("/") ? value : null;
-};
-
 export const createAcademicAdminRouter = (
-  service: Pick<
-    AcademicAdminService,
-    | "listRecords"
-    | "writeRecord"
-    | "removeOverride"
-    | "auditHistory"
-    | "identityOptions"
-    | "linkTeacherIdentity"
-    | "unlinkTeacherIdentity"
-  >,
+  service: Pick<AcademicAdminService, "listRecords" | "writeRecord" | "removeOverride" | "auditHistory">,
   resolveActor: ActorResolver,
   defaultPeriod: string
 ): Router => {
@@ -232,47 +218,6 @@ export const createAcademicAdminRouter = (
         return;
       }
       sendJson(response, await service.auditHistory(actor.id, limit, offset));
-    })
-  );
-
-  router.get(
-    "/api/admin/teacher-links",
-    execute(resolveActor, async (_request, response, actor) => {
-      sendJson(response, await service.identityOptions(actor.id));
-    })
-  );
-
-  router.post(
-    "/api/admin/teacher-links",
-    execute(resolveActor, async (request, response, actor) => {
-      await parseJson(request, response);
-      if (
-        !isRecord(request.body) ||
-        typeof request.body.teacherId !== "string" ||
-        typeof request.body.authUserId !== "string"
-      ) {
-        sendJson(
-          response,
-          { error: { code: "INVALID_TEACHER_LINK", message: "Indica el docente y la cuenta verificada." } },
-          422
-        );
-        return;
-      }
-      await service.linkTeacherIdentity(actor.id, request.body.teacherId, request.body.authUserId);
-      sendJson(response, { linked: true });
-    })
-  );
-
-  router.delete(
-    "/api/admin/teacher-links/:teacherId",
-    execute(resolveActor, async (request, response, actor) => {
-      const teacherId = singleParam(request, "teacherId");
-      if (!teacherId) {
-        sendJson(response, { error: { code: "INVALID_ID", message: "El identificador no es válido." } }, 400);
-        return;
-      }
-      await service.unlinkTeacherIdentity(actor.id, teacherId);
-      sendJson(response, { unlinked: true });
     })
   );
 
