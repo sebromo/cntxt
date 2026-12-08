@@ -103,7 +103,14 @@ const studentMatches = async (
       count(DISTINCT s.student_id)::integer AS candidate_count,
       array_agg(DISTINCT s.student_id ORDER BY s.student_id) AS candidate_ids
     FROM eligible_accounts a
-    JOIN cntxt.students s ON lower(btrim(s.student_email_institutional)) = a.email
+    JOIN LATERAL (
+      SELECT student.student_id
+      FROM cntxt.students student
+      LEFT JOIN cntxt.academic_overrides email_override
+        ON email_override.entity_type = 'student' AND email_override.entity_id = student.student_id
+          AND email_override.field_name = 'institutional_email'
+      WHERE lower(btrim(coalesce(email_override.override_value, student.student_email_institutional))) = a.email
+    ) s ON true
     JOIN cntxt.enrollments e ON e.student_id = s.student_id AND e.active
     JOIN cntxt.academic_groups g
       ON g.period_id = e.period_id AND g.group_id = e.group_id AND g.active

@@ -7,13 +7,7 @@ import { createAcademicAdminRouter } from "../src/http/routes/academic-admin";
 
 const servers: Server[] = [];
 
-const startServer = async (
-  canManage = true,
-  administrator = true,
-  authenticated = true,
-  hasActiveTeacher = true,
-  teacherExists = true
-) => {
+const startServer = async (canManage = true, administrator = true, authenticated = true, teacherExists = true) => {
   const transaction: AcademicAdminTransaction = {
     createRecord: vi.fn(async () => undefined),
     teacherExists: vi.fn(async () => teacherExists),
@@ -21,17 +15,7 @@ const startServer = async (
     overrideValue: vi.fn(async () => null),
     setOverride: vi.fn(async () => undefined),
     removeOverride: vi.fn(async () => "Old value"),
-    recordAudit: vi.fn(async () => undefined),
-    activeTeacherExists: vi.fn(async () => hasActiveTeacher),
-    identityProvider: vi.fn(async () => ({ providerId: "google", providerSubject: "google-subject" })),
-    isVerifiedUser: vi.fn(async () => true),
-    lockTeacherIdentityClaims: vi.fn(async () => []),
-    createTeacherIdentityLink: vi.fn(async () => undefined),
-    deleteTeacherIdentityLink: vi.fn(async () => ({
-      auth_user_id: "identity-1",
-      provider_issuer: "https://accounts.google.com",
-      provider_subject: "google-subject"
-    }))
+    recordAudit: vi.fn(async () => undefined)
   };
   const repository: AcademicAdminRepository = {
     listRecords: vi.fn(async (entity, search, period, limit, offset) => ({
@@ -39,7 +23,6 @@ const startServer = async (
       records: [{ entity, search, period, limit, offset }]
     })),
     auditHistory: vi.fn(async () => ({ total: 0, rows: [] })),
-    identityOptions: vi.fn(async () => ({ teachers: [], identities: [] })),
     transaction: vi.fn(async (operation) => operation(transaction))
   };
   const access = {
@@ -111,34 +94,16 @@ describe("academic administration HTTP routes", () => {
     });
   });
 
-  it("keeps teacher identity link contracts and administrator authorization", async () => {
-    const { baseUrl, transaction } = await startServer();
-    const response = await fetch(`${baseUrl}/api/admin/teacher-links`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ teacherId: "T-1", authUserId: "identity-1" })
-    });
-    expect(response.status).toBe(200);
-    await expect(response.json()).resolves.toEqual({ linked: true });
-    expect(transaction.createTeacherIdentityLink).toHaveBeenCalled();
+  it("does not expose manual teacher identity-link operations", async () => {
+    const { baseUrl } = await startServer();
 
-    const denied = await startServer(true, false);
-    const deniedResponse = await fetch(`${denied.baseUrl}/api/admin/teacher-links`);
-    expect(deniedResponse.status).toBe(403);
-    await expect(deniedResponse.json()).resolves.toMatchObject({ error: { code: "ADMIN_REQUIRED" } });
+    const response = await fetch(`${baseUrl}/api/admin/teacher-links`);
 
-    const missingTeacher = await startServer(true, true, true, false);
-    const missingTeacherResponse = await fetch(`${missingTeacher.baseUrl}/api/admin/teacher-links`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ teacherId: "T-missing", authUserId: "identity-1" })
-    });
-    expect(missingTeacherResponse.status).toBe(404);
-    await expect(missingTeacherResponse.json()).resolves.toMatchObject({ error: { code: "TEACHER_NOT_FOUND" } });
+    expect(response.status).toBe(404);
   });
 
   it("maps translated academic policy failures to the existing validation response", async () => {
-    const invalidAssignment = await startServer(true, true, true, true, false);
+    const invalidAssignment = await startServer(true, true, true, false);
     const response = await fetch(`${invalidAssignment.baseUrl}/api/admin/records`, {
       method: "PUT",
       headers: { "content-type": "application/json" },
@@ -155,7 +120,7 @@ describe("academic administration HTTP routes", () => {
     });
   });
 
-  it("supports record creation, override removal, audit pagination, and teacher unlinking", async () => {
+  it("supports record creation, override removal, and audit pagination", async () => {
     const { baseUrl, repository, transaction } = await startServer();
 
     const created = await fetch(`${baseUrl}/api/admin/records`, {
@@ -182,10 +147,6 @@ describe("academic administration HTTP routes", () => {
     const audit = await fetch(`${baseUrl}/api/admin/audit?limit=20&offset=2`);
     expect(audit.status).toBe(200);
     expect(repository.auditHistory).toHaveBeenCalledWith(20, 2);
-
-    const unlinked = await fetch(`${baseUrl}/api/admin/teacher-links/T-1`, { method: "DELETE" });
-    expect(unlinked.status).toBe(200);
-    await expect(unlinked.json()).resolves.toEqual({ unlinked: true });
   });
 
   it("returns client errors for malformed JSON and unauthenticated requests", async () => {

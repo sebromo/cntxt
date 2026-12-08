@@ -1,5 +1,4 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { ApplicationError } from "../src/application/errors";
 import { AcademicAdminService } from "../src/application/academic-admin/academic-admin-service";
 import type {
   AcademicAdminRepository,
@@ -14,27 +13,17 @@ const makeService = (isManager = true, isAdmin = true) => {
     overrideValue: vi.fn(async () => null),
     setOverride: vi.fn(async () => undefined),
     removeOverride: vi.fn(async () => "Previous"),
-    recordAudit: vi.fn(async () => undefined),
-    activeTeacherExists: vi.fn(async () => true),
-    identityProvider: vi.fn(async () => ({ providerId: "google", providerSubject: "google-id" })),
-    isVerifiedUser: vi.fn(async () => true),
-    lockTeacherIdentityClaims: vi.fn(async () => []),
-    createTeacherIdentityLink: vi.fn(async () => undefined),
-    deleteTeacherIdentityLink: vi.fn(async () => ({
-      auth_user_id: "auth-1",
-      provider_issuer: "https://accounts.google.com",
-      provider_subject: "google-id"
-    }))
+    recordAudit: vi.fn(async () => undefined)
   };
   const repository: AcademicAdminRepository = {
     listRecords: vi.fn(async () => ({ total: 0, records: [] })),
     auditHistory: vi.fn(async () => ({ total: 0, rows: [] })),
-    identityOptions: vi.fn(async () => ({ teachers: [], identities: [] })),
     transaction: vi.fn(async (operation) => operation(transaction))
   };
   const access = {
     hasAcademicManagePermission: vi.fn(async () => isManager),
-    isAdministrator: vi.fn(async () => isAdmin)
+    isAdministrator: vi.fn(async () => isAdmin),
+    reconcileAcademicIdentities: vi.fn(async () => undefined)
   };
   return { service: new AcademicAdminService(repository, access), repository, transaction, access };
 };
@@ -71,6 +60,20 @@ describe("academic administration application service", () => {
       oldValue: "Original",
       newValue: "New"
     });
+  });
+
+  it("reconciles academic accounts after an institutional email correction commits", async () => {
+    const { service, access } = makeService();
+
+    await service.writeRecord(
+      "actor-1",
+      "student",
+      { student_id: "S-1" },
+      { institutional_email: "student@example.test" },
+      false
+    );
+
+    expect(access.reconcileAcademicIdentities).toHaveBeenCalledWith("actor-1");
   });
 
   it("creates records and removes overrides with attributable audit entries", async () => {
@@ -134,34 +137,5 @@ describe("academic administration application service", () => {
       kind: "validation"
     });
     expect(repository.transaction).not.toHaveBeenCalled();
-  });
-
-  it("creates and audits a teacher identity link, while allowing an identical existing link", async () => {
-    const fresh = makeService();
-    await fresh.service.linkTeacherIdentity("admin-1", "T-1", "auth-1");
-    expect(fresh.transaction.createTeacherIdentityLink).toHaveBeenCalledWith(
-      "T-1",
-      "auth-1",
-      "https://accounts.google.com",
-      "google-id",
-      "admin-1"
-    );
-    expect(fresh.transaction.recordAudit).toHaveBeenCalledWith(
-      expect.objectContaining({ action: "teacher_identity_linked", actorId: "admin-1" })
-    );
-
-    const existing = makeService();
-    vi.mocked(existing.transaction.lockTeacherIdentityClaims).mockResolvedValue([
-      { teacherId: "T-1", authUserId: "auth-1" }
-    ]);
-    await existing.service.linkTeacherIdentity("admin-1", "T-1", "auth-1");
-    expect(existing.transaction.createTeacherIdentityLink).not.toHaveBeenCalled();
-    expect(existing.transaction.recordAudit).not.toHaveBeenCalled();
-  });
-
-  it("rejects administrator-only actions without administrator access", async () => {
-    const { service, repository } = makeService(true, false);
-    await expect(service.identityOptions("user-1")).rejects.toBeInstanceOf(ApplicationError);
-    expect(repository.identityOptions).not.toHaveBeenCalled();
   });
 });

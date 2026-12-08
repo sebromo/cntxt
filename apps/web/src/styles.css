@@ -1449,6 +1449,9 @@ button.admin-list-row:hover {
     max-height: none;
     overflow: visible;
   }
+  .user-directory-table .admin-table {
+    min-width: 0;
+  }
   .record-toolbar .button {
     width: 100%;
   }

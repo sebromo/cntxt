@@ -3,7 +3,6 @@ export type {
   AcademicAdminAccessPort,
   AcademicAdminRepository,
   AcademicAuditPage,
-  AcademicIdentityOptions,
   AcademicRecordList,
   AcademicAdminTransaction
 } from "../application/ports/academic-admin-repository";

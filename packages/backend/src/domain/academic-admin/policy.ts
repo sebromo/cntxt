@@ -113,7 +113,7 @@ export const validateAcademicOverrideFields = (
 };
 
 export const validateAcademicOverrideValue = (entity: AcademicEntity, fieldName: string, value: string): void => {
-  if (entity === "teacher" && fieldName === "institutional_email") validateEmail(value);
+  if ((entity === "teacher" || entity === "student") && fieldName === "institutional_email") validateEmail(value);
   if (entity === "enrollment" && fieldName === "course_status" && value !== "matriculada" && value !== "cancelada") {
     throw new AcademicAdminValidationError("INVALID_ENROLLMENT_STATUS", "El estado debe ser matriculada o cancelada.");
   }

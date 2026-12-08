@@ -11,12 +11,11 @@ const protectedRequests: Array<{ method: "GET" | "POST" | "PUT" | "DELETE" | "PA
     { method: "GET", path: "/api/admin/roles" },
     { method: "PUT", path: "/api/admin/roles/guest", body: { permissions: ["guest.summary"] } },
     { method: "GET", path: "/api/admin/access-options" },
+    { method: "GET", path: "/api/admin/guest-projects" },
     { method: "GET", path: "/api/admin/users" },
     { method: "PATCH", path: "/api/admin/users/user-2", body: { name: "Persona" } },
     { method: "PUT", path: "/api/admin/users/user-2/roles/guest" },
     { method: "DELETE", path: "/api/admin/users/user-2/roles/guest" },
-    { method: "POST", path: "/api/admin/student-links", body: { studentId: "student-1", authUserId: "user-2" } },
-    { method: "DELETE", path: "/api/admin/student-links/student-1" },
     {
       method: "PUT",
       path: "/api/admin/guest-access",
@@ -32,16 +31,23 @@ const createService = (isAdministrator = false) => {
       permissions: ["guest.summary" as const]
     })),
     reconcileAcademicIdentity: vi.fn(async () => undefined),
+    reconcileAcademicIdentities: vi.fn(async () => undefined),
     isAdministrator: vi.fn(async () => isAdministrator),
     configuredRolePermissions: vi.fn(async () => [{ role: "guest" as const, permission: "guest.summary" as const }]),
-    siteAccessOptions: vi.fn(async () => ({ users: [], students: [], projects: [] })),
-    userDirectory: vi.fn(async (_query, _role, limit, offset) => ({ total: 0, limit, offset, users: [] })),
+    siteAccessOptions: vi.fn(async () => ({ users: [], projects: [] })),
+    guestProjectOptions: vi.fn(async () => []),
+    userDirectory: vi.fn(async (_query, _role, limit, offset) => ({
+      total: 0,
+      limit,
+      offset,
+      periods: [],
+      people: []
+    })),
     updateUserName: vi.fn(async () => undefined),
     updateRolePermissions: vi.fn(async () => undefined),
     updateUserRole: vi.fn(async () => undefined),
+    updateAdministratorRole: vi.fn(async () => undefined),
     updateAdministratorIdentity: vi.fn(async () => undefined),
-    linkStudentIdentity: vi.fn(async () => undefined),
-    unlinkStudentIdentity: vi.fn(async () => undefined),
     updateGuestProjectAccess: vi.fn(async () => undefined),
     recordBrandingChange: vi.fn(async () => undefined)
   } satisfies AccessControlRepository;
@@ -111,12 +117,11 @@ describe("Access-control Express routes", () => {
       expect(repository.isAdministrator).toHaveBeenCalledWith(actor.id);
       expect(repository.configuredRolePermissions).not.toHaveBeenCalled();
       expect(repository.siteAccessOptions).not.toHaveBeenCalled();
+      expect(repository.guestProjectOptions).not.toHaveBeenCalled();
       expect(repository.userDirectory).not.toHaveBeenCalled();
       expect(repository.updateUserName).not.toHaveBeenCalled();
       expect(repository.updateRolePermissions).not.toHaveBeenCalled();
       expect(repository.updateUserRole).not.toHaveBeenCalled();
-      expect(repository.linkStudentIdentity).not.toHaveBeenCalled();
-      expect(repository.unlinkStudentIdentity).not.toHaveBeenCalled();
       expect(repository.updateGuestProjectAccess).not.toHaveBeenCalled();
     }
   );
@@ -133,12 +138,29 @@ describe("Access-control Express routes", () => {
 
     const optionsResponse = await fetch(`${baseUrl}/api/admin/access-options`);
     expect(optionsResponse.status).toBe(200);
-    await expect(optionsResponse.json()).resolves.toEqual({ users: [], students: [], projects: [] });
+    await expect(optionsResponse.json()).resolves.toEqual({ users: [], projects: [] });
 
-    const directoryResponse = await fetch(`${baseUrl}/api/admin/users?q=Sebas&role=student&limit=25&offset=50`);
+    const guestProjectsResponse = await fetch(`${baseUrl}/api/admin/guest-projects`);
+    expect(guestProjectsResponse.status).toBe(200);
+    await expect(guestProjectsResponse.json()).resolves.toEqual({ projects: [] });
+    expect(repository.guestProjectOptions).toHaveBeenCalledOnce();
+
+    const directoryResponse = await fetch(
+      `${baseUrl}/api/admin/users?q=Sebas&role=student&period=2026-1&account=absent&academic=active&limit=25&offset=50`
+    );
     expect(directoryResponse.status).toBe(200);
-    await expect(directoryResponse.json()).resolves.toEqual({ total: 0, limit: 25, offset: 50, users: [] });
-    expect(repository.userDirectory).toHaveBeenCalledWith("Sebas", "student", 25, 50);
+    await expect(directoryResponse.json()).resolves.toEqual({
+      total: 0,
+      limit: 25,
+      offset: 50,
+      periods: [],
+      people: []
+    });
+    expect(repository.userDirectory).toHaveBeenCalledWith("Sebas", "student", 25, 50, {
+      periodId: "2026-1",
+      account: "absent",
+      academic: "active"
+    });
 
     const updateResponse = await fetch(`${baseUrl}/api/admin/users/user-2`, {
       method: "PATCH",
@@ -148,15 +170,17 @@ describe("Access-control Express routes", () => {
     expect(updateResponse.status).toBe(200);
     await expect(updateResponse.json()).resolves.toEqual({ updated: true });
     expect(repository.updateUserName).toHaveBeenCalledWith(actor.id, "user-2", "Nombre actualizado");
+  });
 
-    const linkResponse = await fetch(`${baseUrl}/api/admin/student-links`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ studentId: "student-1", authUserId: "identity-1" })
-    });
-    expect(linkResponse.status).toBe(200);
-    await expect(linkResponse.json()).resolves.toEqual({ linked: true });
-    expect(repository.linkStudentIdentity).toHaveBeenCalledWith(actor.id, "student-1", "identity-1");
+  it.each(["teacher", "student"])("rejects manual %s role assignment through the API", async (role) => {
+    const { service, repository } = createService(true);
+    const baseUrl = await startServer(service);
+
+    const response = await fetch(`${baseUrl}/api/admin/users/user-2/roles/${role}`, { method: "PUT" });
+
+    expect(response.status).toBe(422);
+    await expect(response.json()).resolves.toMatchObject({ error: { code: "INVALID_ROLE" } });
+    expect(repository.updateUserRole).not.toHaveBeenCalled();
   });
 
   it("rejects malformed role permission payloads", async () => {
@@ -171,6 +195,18 @@ describe("Access-control Express routes", () => {
 
     expect(response.status).toBe(422);
     expect(repository.updateRolePermissions).not.toHaveBeenCalled();
+  });
+
+  it("rejects invalid people-directory filters", async () => {
+    const { service, repository } = createService(true);
+    const baseUrl = await startServer(service);
+    const response = await fetch(`${baseUrl}/api/admin/users?account=teacher`);
+
+    expect(response.status).toBe(422);
+    await expect(response.json()).resolves.toMatchObject({
+      error: { code: "INVALID_USER_DIRECTORY_FILTER" }
+    });
+    expect(repository.userDirectory).not.toHaveBeenCalled();
   });
 
   it("requires a trusted actor before running application operations", async () => {

@@ -35,7 +35,7 @@ try {
     PERIODO_OPERATIVO: "",
     PG_POOL: pool
   });
-  await authorization.updateUserRole(actorUserId, targetUserId, "administrator", action === "grant");
+  await authorization.updateAdministratorRole(actorUserId, targetUserId, action === "grant");
   console.info(
     `Administrative access ${action === "grant" ? "granted" : "revoked"} for verified user ID ${targetUserId}.`
   );

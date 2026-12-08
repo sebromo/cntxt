@@ -70,7 +70,9 @@ const projectService = new ProjectService(projectRepository, accessControlServic
 const academicAdminRepository = new PostgresAcademicAdminRepository(config.env);
 const academicAdminService = new AcademicAdminService(academicAdminRepository, {
   hasAcademicManagePermission: (actorId) => accessControlService.hasPermission(actorId, "academic.manage"),
-  isAdministrator: (actorId) => accessControlService.isAdministrator(actorId)
+  isAdministrator: (actorId) => accessControlService.isAdministrator(actorId),
+  reconcileAcademicIdentities: (actorId) =>
+    accessControlService.reconcileAcademicIdentities(actorId, authRuntime.snapshot().allowedDomains)
 });
 const academicGroupRepository = new PostgresAcademicGroupRepository(config.env);
 const academicDataService = new AcademicDataService(

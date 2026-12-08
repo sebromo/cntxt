@@ -89,10 +89,19 @@ export const createApp = (dependencies: AppDependencies) => {
     }
     const session = await snapshot.auth.api.getSession({ headers: fromNodeHeaders(request.headers) });
     const user = session?.user;
-    const trusted =
-      user?.emailVerified === true &&
-      (isAllowedGoogleIdentity({ email: user.email, emailVerified: user.emailVerified }, snapshot.allowedDomains) ||
-        (await isSiteAdministrator(user.id)));
+    const verified = user?.emailVerified === true;
+    const institutionalIdentity =
+      verified &&
+      isAllowedGoogleIdentity({ email: user.email, emailVerified: user.emailVerified }, snapshot.allowedDomains);
+    const administrator = verified && user ? await isSiteAdministrator(user.id) : false;
+    const explicitlyProvisionedGuest =
+      verified &&
+      user !== undefined &&
+      user !== null &&
+      !institutionalIdentity &&
+      !administrator &&
+      (await accessControl.siteAccessForUser(user.id)).roles.includes("guest");
+    const trusted = Boolean(institutionalIdentity || administrator || explicitlyProvisionedGuest);
     if (!user || !trusted) {
       response.status(401).json({
         error: { code: "AUTH_REQUIRED", message: "Se requiere una sesión institucional verificada." }

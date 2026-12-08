@@ -83,7 +83,7 @@ export function AdminPanel({
             {item === "academic"
               ? "Datos académicos"
               : item === "users"
-                ? "Usuarios"
+                ? "Personas"
                 : item === "audit"
                   ? "Auditoría"
                   : item === "roles"
@@ -109,7 +109,7 @@ export function AdminPanel({
       )}
       {tab === "users" && <AdminUsersWorkspace onDirtyChange={reportDirty} />}
       {tab === "audit" && <AuditWorkspace setError={setError} />}
-      {tab === "roles" && <RolePermissionsWorkspace onDirtyChange={reportDirty} view="roles" />}
+      {tab === "roles" && <RolePermissionsWorkspace onDirtyChange={reportDirty} />}
       {tab === "branding" && <BrandingWorkspace onBannerUrlChange={onBannerUrlChange} onDirtyChange={reportDirty} />}
       {tab === "server" && (
         <Suspense

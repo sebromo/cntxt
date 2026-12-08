@@ -5,9 +5,11 @@ This document records CNTXT's domain rules and product behavior. Runtime enforce
 ## 1. Identity and Group Access
 
 - Node authenticates users through Better Auth sessions and enforces configured institutional email domains. When Google OAuth is enabled, the provider must return a verified institutional email.
-- A teacher account is linked to an imported teacher identity only when a verified Better Auth account's normalized email belongs to an allowed institutional domain and matches that identity exactly and uniquely. The teacher must have an active academic group assignment; resource access still checks the specific period and group.
+- Academic teacher and student profiles and access accounts have independent lifecycles. CNTXT builds the Personas directory from these existing profiles and account links; it does not merge teacher and student records by name, email, or similar identifiers.
+- A teacher account is linked to an imported teacher identity only when a verified account's normalized email belongs to an allowed institutional domain and matches that identity exactly and uniquely. The teacher must have an active academic group assignment; resource access still checks the specific period and group.
 - Student accounts are linked automatically under the same verified-domain, exact-and-unique email rule when the imported student has an active enrollment. Resource access still checks the specific period, group, enrollment, and team membership.
-- Identity reconciliation runs both for authenticated API users and inside academic-import application transactions, so either event may happen first. It is idempotent; ambiguous matches and identities claimed by another account are not linked and are recorded for administrator review. Administrators may manually resolve verified exceptions.
+- Identity reconciliation runs for authenticated API users, inside academic-import application transactions, and after an administrator corrects or removes a teacher/student institutional-email override. Either the account or academic data may arrive first. Ambiguous matches and identities claimed by another account are not linked and are recorded for diagnosis; administrators correct source records rather than manually linking accounts.
+- Only `administrative` and `guest` are manually assignable. `teacher` and `student` access roles derive from academic identity links; their permission configuration remains separate. Legacy manual academic-role assignments are archived in the audit history before migration 019 removes them.
 - Administrators retain full site control. The administrator panel can assign administrative-data or guest roles and edit the supported permissions for teacher, student, administrative, and guest roles. Server routes enforce those permissions; navigation visibility is not an authorization boundary.
 - Administrative users may import and manage academic records and consult published results, but cannot administer site security. Guests see only assigned project summaries, without student identities, team submissions, or evaluations.
 - Groups and enrollments are retrieved for the configured academic period.
@@ -58,8 +60,8 @@ This document records CNTXT's domain rules and product behavior. Runtime enforce
 
 - Import is idempotent. Missing source rows do not cause deactivation; only explicit enrollment status changes update enrollment activity.
 - Duplicate or contradictory rows, mixed periods, unknown enrollment states, and conflicting teacher assignments are surfaced as row errors and cannot be applied.
-- Local corrections are stored separately from imported values, audited, applied as effective values in teacher workflows, and retained across later imports. Preview identifies when the incoming file differs from a local correction.
-- Only the student's identification, first name, and last name are retained. The student endpoint returns only these minimum fields.
+- Local corrections are stored separately from imported values, audited, applied as effective values in workflows, and retained across later imports. Correcting a teacher/student institutional email triggers identity reconciliation; preview identifies when the incoming file differs from a local correction.
+- Classroom student responses include only identification, first name, and last name. Institutional email is retained for academic administration and account recognition, not exposed by student-list workflows.
 
 ## 4. Migration and Data Handling
 

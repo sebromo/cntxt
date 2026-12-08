@@ -10,16 +10,17 @@ const repositoryMock = (administrator = false) => {
   const repository = {
     siteAccessForUser: vi.fn(async () => access),
     reconcileAcademicIdentity: vi.fn(async () => undefined),
+    reconcileAcademicIdentities: vi.fn(async () => undefined),
     isAdministrator: vi.fn(async (authUserId: string) => Boolean(administrator && authUserId)),
     configuredRolePermissions: vi.fn(async () => [{ role: "guest" as const, permission: "guest.summary" as const }]),
-    siteAccessOptions: vi.fn(async () => ({ users: [], students: [], projects: [] })),
-    userDirectory: vi.fn(async () => ({ total: 0, limit: 50, offset: 0, users: [] })),
+    siteAccessOptions: vi.fn(async () => ({ users: [], projects: [] })),
+    guestProjectOptions: vi.fn(async () => []),
+    userDirectory: vi.fn(async () => ({ total: 0, limit: 50, offset: 0, periods: [], people: [] })),
     updateUserName: vi.fn(async () => undefined),
     updateRolePermissions: vi.fn(async () => undefined),
     updateUserRole: vi.fn(async () => undefined),
+    updateAdministratorRole: vi.fn(async () => undefined),
     updateAdministratorIdentity: vi.fn(async () => undefined),
-    linkStudentIdentity: vi.fn(async () => undefined),
-    unlinkStudentIdentity: vi.fn(async () => undefined),
     updateGuestProjectAccess: vi.fn(async () => undefined),
     recordBrandingChange: vi.fn(async () => undefined)
   } satisfies AccessControlRepository;
@@ -30,6 +31,7 @@ const administratorOperations = (service: AccessControlService) =>
   [
     ["roleSettings", () => service.roleSettings("admin-1"), "configuredRolePermissions"],
     ["siteAccessOptions", () => service.siteAccessOptions("admin-1"), "siteAccessOptions"],
+    ["guestProjectOptions", () => service.guestProjectOptions("admin-1"), "guestProjectOptions"],
     ["userDirectory", () => service.userDirectory("admin-1", "", "all", 50, 0), "userDirectory"],
     ["updateUserName", () => service.updateUserName("admin-1", "user-2", "Person"), "updateUserName"],
     [
@@ -38,6 +40,11 @@ const administratorOperations = (service: AccessControlService) =>
       "updateRolePermissions"
     ],
     ["updateUserRole", () => service.updateUserRole("admin-1", "user-2", "guest", true), "updateUserRole"],
+    [
+      "updateAdministratorRole",
+      () => service.updateAdministratorRole("admin-1", "user-2", true),
+      "updateAdministratorRole"
+    ],
     [
       "updateAdministratorIdentity",
       () =>
@@ -49,8 +56,6 @@ const administratorOperations = (service: AccessControlService) =>
         ),
       "updateAdministratorIdentity"
     ],
-    ["linkStudentIdentity", () => service.linkStudentIdentity("admin-1", "student-1", "user-2"), "linkStudentIdentity"],
-    ["unlinkStudentIdentity", () => service.unlinkStudentIdentity("admin-1", "student-1"), "unlinkStudentIdentity"],
     [
       "updateGuestProjectAccess",
       () => service.updateGuestProjectAccess("admin-1", "user-2", "project-1", true),
@@ -60,13 +65,13 @@ const administratorOperations = (service: AccessControlService) =>
 const administratorOperationNames = [
   "roleSettings",
   "siteAccessOptions",
+  "guestProjectOptions",
   "userDirectory",
   "updateUserName",
   "updateRolePermissions",
   "updateUserRole",
+  "updateAdministratorRole",
   "updateAdministratorIdentity",
-  "linkStudentIdentity",
-  "unlinkStudentIdentity",
   "updateGuestProjectAccess"
 ] as const;
 
@@ -118,8 +123,15 @@ describe("AccessControlService", () => {
       case "siteAccessOptions":
         expect(repository.siteAccessOptions).toHaveBeenCalledOnce();
         break;
+      case "guestProjectOptions":
+        expect(repository.guestProjectOptions).toHaveBeenCalledOnce();
+        break;
       case "userDirectory":
-        expect(repository.userDirectory).toHaveBeenCalledWith("", "all", 50, 0);
+        expect(repository.userDirectory).toHaveBeenCalledWith("", "all", 50, 0, {
+          periodId: "",
+          account: "all",
+          academic: "all"
+        });
         break;
       case "updateUserName":
         expect(repository.updateUserName).toHaveBeenCalledWith("admin-1", "user-2", "Person");
@@ -130,6 +142,9 @@ describe("AccessControlService", () => {
       case "updateUserRole":
         expect(repository.updateUserRole).toHaveBeenCalledWith("admin-1", "user-2", "guest", true);
         break;
+      case "updateAdministratorRole":
+        expect(repository.updateAdministratorRole).toHaveBeenCalledWith("admin-1", "user-2", true);
+        break;
       case "updateAdministratorIdentity":
         expect(repository.updateAdministratorIdentity).toHaveBeenCalledWith(
           "admin-1",
@@ -137,12 +152,6 @@ describe("AccessControlService", () => {
           { email: "old@example.test", name: "Old Name" },
           { email: "new@example.test", name: "New Name" }
         );
-        break;
-      case "linkStudentIdentity":
-        expect(repository.linkStudentIdentity).toHaveBeenCalledWith("admin-1", "student-1", "user-2");
-        break;
-      case "unlinkStudentIdentity":
-        expect(repository.unlinkStudentIdentity).toHaveBeenCalledWith("admin-1", "student-1");
         break;
       case "updateGuestProjectAccess":
         expect(repository.updateGuestProjectAccess).toHaveBeenCalledWith("admin-1", "user-2", "project-1", true);
@@ -181,24 +190,28 @@ describe("AccessControlService", () => {
       code: "INVALID_USER_SEARCH"
     });
     await service.userDirectory("admin-1", "Sebas", "student", 1000, -20);
-    expect(repository.userDirectory).toHaveBeenCalledWith("Sebas", "student", 100, 0);
+    expect(repository.userDirectory).toHaveBeenCalledWith("Sebas", "student", 100, 0, {
+      periodId: "",
+      account: "all",
+      academic: "all"
+    });
   });
 
-  it("permits every non-administrator role and rejects administrator assignment", async () => {
+  it("permits only administrative and guest assignments, never academic or administrator roles", async () => {
     const repository = repositoryMock(true);
     const service = new AccessControlService(repository);
 
     await service.updateUserRole("admin-1", "user-2", "guest", true);
-    await service.updateUserRole("admin-1", "user-2", "teacher", true);
-    await service.updateUserRole("admin-1", "user-2", "student", true);
     await service.updateUserRole("admin-1", "user-2", "administrative", true);
-    await expect(service.updateUserRole("admin-1", "user-2", "administrator", true)).rejects.toMatchObject({
-      code: "INVALID_ROLE"
-    });
+    for (const role of ["teacher", "student", "administrator"]) {
+      await expect(service.updateUserRole("admin-1", "user-2", role, true)).rejects.toMatchObject({
+        code: "INVALID_ROLE"
+      });
+    }
 
-    expect(repository.updateUserRole).toHaveBeenCalledTimes(4);
-    expect(repository.updateUserRole).toHaveBeenCalledWith("admin-1", "user-2", "teacher", true);
-    expect(repository.updateUserRole).toHaveBeenCalledWith("admin-1", "user-2", "student", true);
+    expect(repository.updateUserRole).toHaveBeenCalledTimes(2);
+    expect(repository.updateUserRole).toHaveBeenNthCalledWith(1, "admin-1", "user-2", "guest", true);
+    expect(repository.updateUserRole).toHaveBeenNthCalledWith(2, "admin-1", "user-2", "administrative", true);
   });
 
   it("normalizes and validates a user's editable profile name", async () => {

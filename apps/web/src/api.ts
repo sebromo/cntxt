@@ -1,5 +1,6 @@
 import type {
   AdminUserDirectoryResponse,
+  AdminPersonDirectoryFilters,
   AdminAuditResponse,
   AdminAuthSettings,
   AdminEntity,
@@ -17,9 +18,9 @@ import type {
   Curriculo,
   DeleteResponse,
   GuestProjectAccessRequest,
+  GuestProjectAccessOptions,
   GuestProjectSummary,
   ImportRowsResponse,
-  LinkResponse,
   PublishedTeamResult,
   RemoveResponse,
   SaveDraftRequest,
@@ -38,16 +39,12 @@ import type {
   SiteBrandingTheme,
   SitePermission,
   SiteRoleSettingsResponse,
-  StudentIdentityLinkRequest,
   StudentListResponse,
   StudentTeamOption,
   StudentTeamSubmission,
   TeamEvaluation,
   TeamSubmission,
   TeacherEvaluationsResponse,
-  TeacherIdentityLinkRequest,
-  TeacherLinksResponse,
-  UnlinkResponse,
   UpdateResponse,
   UpdateAdminUserRequest,
   UpdateRolePermissionsRequest,
@@ -65,6 +62,9 @@ const baseUrl = (import.meta.env.VITE_API_BASE_URL ?? "").replace(/\/$/, "");
 export type {
   AdminUserDirectoryEntry,
   AdminUserDirectoryResponse,
+  AdminPersonDirectoryFilters,
+  AssignableSiteRole,
+  GuestProjectAccessOptions,
   AdminAuthSettings,
   AdminEntity,
   AdminImport,
@@ -205,9 +205,10 @@ export const api = {
       body: JSON.stringify({ permissions } satisfies UpdateRolePermissionsRequest)
     }),
   siteAccessOptions: () => request<SiteAccessOptions>("/api/admin/access-options"),
-  adminUserDirectory: (query: string, role: string, limit = 50, offset = 0) =>
+  guestProjectOptions: () => request<GuestProjectAccessOptions>("/api/admin/guest-projects"),
+  adminUserDirectory: (query: string, role: string, filters: AdminPersonDirectoryFilters, limit = 50, offset = 0) =>
     request<AdminUserDirectoryResponse>(
-      `/api/admin/users?q=${encodeURIComponent(query)}&role=${encodeURIComponent(role)}&limit=${limit}&offset=${offset}`
+      `/api/admin/users?q=${encodeURIComponent(query)}&role=${encodeURIComponent(role)}&period=${encodeURIComponent(filters.periodId)}&account=${filters.account}&academic=${filters.academic}&limit=${limit}&offset=${offset}`
     ),
   updateSiteUserRole: (userId: string, role: UpdateUserRoleRequest["role"], assign: boolean) =>
     request<UpdateResponse>(`/api/admin/users/${encodeURIComponent(userId)}/roles/${encodeURIComponent(role)}`, {
@@ -218,13 +219,6 @@ export const api = {
       method: "PATCH",
       body: JSON.stringify({ name } satisfies UpdateAdminUserRequest)
     }),
-  linkStudent: (studentId: string, authUserId: string) =>
-    request<LinkResponse>("/api/admin/student-links", {
-      method: "POST",
-      body: JSON.stringify({ studentId, authUserId } satisfies StudentIdentityLinkRequest)
-    }),
-  unlinkStudent: (studentId: string) =>
-    request<UnlinkResponse>(`/api/admin/student-links/${encodeURIComponent(studentId)}`, { method: "DELETE" }),
   updateGuestProjectAccess: (authUserId: string, projectId: string, assigned: boolean) =>
     request<UpdateResponse>("/api/admin/guest-access", {
       method: "PUT",
@@ -305,14 +299,6 @@ export const api = {
       method: "DELETE",
       body: JSON.stringify({ entity, key, field })
     }),
-  teacherLinks: () => request<TeacherLinksResponse>("/api/admin/teacher-links"),
-  linkTeacher: (teacherId: string, authUserId: string) =>
-    request<LinkResponse>("/api/admin/teacher-links", {
-      method: "POST",
-      body: JSON.stringify({ teacherId, authUserId } satisfies TeacherIdentityLinkRequest)
-    }),
-  unlinkTeacher: (teacherId: string) =>
-    request<UnlinkResponse>(`/api/admin/teacher-links/${encodeURIComponent(teacherId)}`, { method: "DELETE" }),
   adminAudit: (offset = 0) => request<AdminAuditResponse>(`/api/admin/audit?offset=${offset}`),
   studentTeams: (signal?: AbortSignal) => request<StudentTeamOption[]>("/api/student/teams", { signal }),
   selectStudentTeam: (projectId: string, teamNumber: number) =>

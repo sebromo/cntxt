@@ -43,6 +43,9 @@ describe("academic administration policy", () => {
     expect(() => validateAcademicOverrideFields("student", {})).toThrow(
       expect.objectContaining({ code: "EMPTY_UPDATE" })
     );
+    expect(() => validateAcademicOverrideValue("student", "institutional_email", "INVALID")).toThrow(
+      expect.objectContaining({ code: "INVALID_EMAIL" })
+    );
     expect(() => validateAcademicOverrideValue("enrollment", "course_status", "unknown")).toThrow(
       expect.objectContaining({ code: "INVALID_ENROLLMENT_STATUS" })
     );

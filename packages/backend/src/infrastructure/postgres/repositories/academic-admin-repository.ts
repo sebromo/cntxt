@@ -5,7 +5,6 @@ import type {
   AcademicAdminTransaction,
   AcademicAuditEntry,
   AcademicAuditPage,
-  AcademicIdentityOptions,
   AcademicRecordList
 } from "../../../application/ports/academic-admin-repository";
 import type { AcademicEntity, AcademicEntityKey, AcademicFields } from "../../../domain/academic-admin/policy";
@@ -193,65 +192,7 @@ const transactionAdapter = (client: Client): AcademicAdminTransaction => ({
     );
     return oldValue;
   },
-  recordAudit: (entry) => audit(client, entry),
-  async activeTeacherExists(teacherId) {
-    const result = await client.query("SELECT 1 FROM cntxt.teachers WHERE teacher_id = $1 AND active", [teacherId]);
-    return Boolean(result.rowCount);
-  },
-  async identityProvider(authUserId) {
-    const result = await client.query<{ provider_id: string; provider_subject: string }>(
-      `SELECT "providerId" AS provider_id, "accountId" AS provider_subject
-       FROM cntxt.account
-       WHERE "userId" = $1 AND "providerId" IN ('google', 'credential')
-       ORDER BY CASE WHEN "providerId" = 'google' THEN 0 ELSE 1 END
-       LIMIT 1`,
-      [authUserId]
-    );
-    const identity = result.rows[0];
-    return identity ? { providerId: identity.provider_id, providerSubject: identity.provider_subject } : null;
-  },
-  async isVerifiedUser(authUserId) {
-    const result = await client.query('SELECT 1 FROM cntxt."user" WHERE id = $1 AND "emailVerified" = true', [
-      authUserId
-    ]);
-    return Boolean(result.rowCount);
-  },
-  async lockTeacherIdentityClaims(teacherId, authUserId) {
-    const result = await client.query<{ teacher_id: string; auth_user_id: string }>(
-      `SELECT teacher_id, auth_user_id FROM cntxt.teacher_auth_links
-       WHERE teacher_id = $1 OR auth_user_id = $2
-       FOR UPDATE`,
-      [teacherId, authUserId]
-    );
-    return result.rows.map((row) => ({ teacherId: row.teacher_id, authUserId: row.auth_user_id }));
-  },
-  async createTeacherIdentityLink(teacherId, authUserId, providerIssuer, providerSubject, actorId) {
-    try {
-      await client.query(
-        `INSERT INTO cntxt.teacher_auth_links
-          (teacher_id, auth_user_id, provider_issuer, provider_subject, linked_by)
-         VALUES ($1, $2, $3, $4, $5)`,
-        [teacherId, authUserId, providerIssuer, providerSubject, actorId]
-      );
-    } catch (error) {
-      if (typeof error === "object" && error !== null && "code" in error && error.code === "23505") {
-        throw new ApplicationError("TEACHER_IDENTITY_CONFLICT", "La identidad ya está vinculada a otro docente.");
-      }
-      throw error;
-    }
-  },
-  async deleteTeacherIdentityLink(teacherId) {
-    const result = await client.query<{
-      auth_user_id: string;
-      provider_issuer: string;
-      provider_subject: string;
-    }>(
-      `DELETE FROM cntxt.teacher_auth_links WHERE teacher_id = $1
-       RETURNING auth_user_id, provider_issuer, provider_subject`,
-      [teacherId]
-    );
-    return result.rows[0] ?? null;
-  }
+  recordAudit: (entry) => audit(client, entry)
 });
 
 export class PostgresAcademicAdminRepository implements AcademicAdminRepository {
@@ -285,10 +226,11 @@ export class PostgresAcademicAdminRepository implements AcademicAdminRepository 
         sql: `SELECT count(*) OVER()::integer AS total, s.student_id AS id,
           coalesce(f.override_value, s.student_first_name) AS first_name,
           coalesce(l.override_value, s.student_last_name) AS last_name,
-          s.student_email_institutional AS institutional_email
+          coalesce(e.override_value, s.student_email_institutional) AS institutional_email
         FROM cntxt.students s
         LEFT JOIN cntxt.academic_overrides f ON f.entity_type = 'student' AND f.entity_id = s.student_id AND f.field_name = 'first_name'
         LEFT JOIN cntxt.academic_overrides l ON l.entity_type = 'student' AND l.entity_id = s.student_id AND l.field_name = 'last_name'
+        LEFT JOIN cntxt.academic_overrides e ON e.entity_type = 'student' AND e.entity_id = s.student_id AND e.field_name = 'institutional_email'
         WHERE s.student_id ILIKE $1 ESCAPE '\\' OR coalesce(f.override_value, s.student_first_name) ILIKE $1 ESCAPE '\\'
           OR coalesce(l.override_value, s.student_last_name) ILIKE $1 ESCAPE '\\'
         ORDER BY s.student_id LIMIT $2 OFFSET $3`,
@@ -349,31 +291,6 @@ export class PostgresAcademicAdminRepository implements AcademicAdminRepository 
         [limit, offset]
       );
       return { total: result.rows[0]?.total ?? 0, rows: result.rows };
-    });
-  }
-
-  async identityOptions(): Promise<AcademicIdentityOptions> {
-    return withClient(this.env, async (client) => {
-      const teachers = await client.query(
-        `SELECT t.teacher_id AS id, t.teacher_first_name AS first_name, t.teacher_last_name AS last_name,
-            t.teacher_email_institutional AS institutional_email, link.auth_user_id
-           FROM cntxt.teachers t
-           LEFT JOIN cntxt.teacher_auth_links link ON link.teacher_id = t.teacher_id
-           WHERE t.active
-           ORDER BY t.teacher_last_name, t.teacher_first_name, t.teacher_id
-           LIMIT 1000`
-      );
-      const identities = await client.query(
-        `SELECT DISTINCT u.id, u.email, u.name
-           FROM cntxt."user" u
-           JOIN cntxt.account a ON a."userId" = u.id
-           LEFT JOIN cntxt.teacher_auth_links link ON link.auth_user_id = u.id
-           WHERE u."emailVerified" = true AND a."providerId" IN ('google', 'credential')
-             AND link.auth_user_id IS NULL
-           ORDER BY u.email
-           LIMIT 1000`
-      );
-      return { teachers: teachers.rows, identities: identities.rows };
     });
   }
 
