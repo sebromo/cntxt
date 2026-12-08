@@ -41,7 +41,8 @@ export class AcademicImportService {
   constructor(
     private readonly repository: AcademicImportRepository,
     private readonly authorization: SiteAuthorizationPort,
-    private readonly activeImportLease: ActiveImportLeasePort
+    private readonly activeImportLease: ActiveImportLeasePort,
+    private readonly allowedDomains: () => readonly string[] = () => []
   ) {}
 
   authorize(actorUserId: string): Promise<void> {
@@ -182,7 +183,7 @@ export class AcademicImportService {
     if (state.acceptedRows === 0) {
       throw new ApplicationError("IMPORT_NO_ACCEPTED_ROWS", "La importación no contiene filas aceptadas para aplicar.");
     }
-    return this.repository.apply(importId, actorUserId, refreshAcademicLoadSummary);
+    return this.repository.apply(importId, actorUserId, refreshAcademicLoadSummary, this.allowedDomains());
   }
 
   private async reportProgress(

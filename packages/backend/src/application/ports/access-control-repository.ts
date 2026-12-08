@@ -10,6 +10,7 @@ export interface AdministratorIdentity {
 
 export interface AccessControlRepository {
   siteAccessForUser(authUserId: string): Promise<SiteAccess>;
+  reconcileAcademicIdentity(authUserId: string, allowedDomains: readonly string[]): Promise<void>;
   isAdministrator(authUserId: string): Promise<boolean>;
   configuredRolePermissions(): Promise<Array<{ role: ConfigurableSiteRole; permission: SitePermission }>>;
   siteAccessOptions(): Promise<SiteAccessOptions>;

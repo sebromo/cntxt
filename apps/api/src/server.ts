@@ -98,7 +98,8 @@ const activeImportLease = new PostgresActiveImportLease(databaseUrl);
 const academicImportService = new AcademicImportService(
   academicImportRepository,
   accessControlService,
-  activeImportLease
+  activeImportLease,
+  () => authRuntime.snapshot().allowedDomains
 );
 await academicImportService.recoverInterrupted();
 const app = createApp({

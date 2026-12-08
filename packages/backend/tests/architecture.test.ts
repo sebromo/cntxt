@@ -140,6 +140,7 @@ const infrastructureFeature = (path: string): string | null => {
   const fileName = path.split("/").pop();
   const features: Record<string, string> = {
     "project-repository-helpers.ts": "shared",
+    "academic-identity-reconciliation.ts": "shared",
     "active-import-lease.ts": "academic-imports",
     "academic-admin-repository.ts": "academic-administration",
     "academic-catalog-repository.ts": "academic-data",

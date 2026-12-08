@@ -49,9 +49,14 @@ export function IdentityLinksWorkspace({
   };
   return (
     <div className="admin-two-column admin-content">
+      <p className="admin-section">
+        CNTXT asocia las identidades docentes importadas con cuentas verificadas por coincidencia institucional exacta y
+        única, tanto al ingresar como al aplicar una importación. Usa la resolución manual únicamente para excepciones
+        revisadas.
+      </p>
       <section className="admin-section">
         <div className="admin-section-title">
-          <h3>Vínculos existentes</h3>
+          <h3>Docentes reconocidos</h3>
           <button
             className="button subtle"
             disabled={busy}
@@ -92,7 +97,8 @@ export function IdentityLinksWorkspace({
             ))}
         </div>
       </section>
-      <section className="admin-section">
+      <details className="admin-section">
+        <summary>Resolver una excepción de identidad docente</summary>
         <h3>Vincular identidad verificada</h3>
         <form
           onSubmit={(event) => {
@@ -147,7 +153,7 @@ export function IdentityLinksWorkspace({
             Confirmar vínculo
           </button>
         </form>
-      </section>
+      </details>
     </div>
   );
 }

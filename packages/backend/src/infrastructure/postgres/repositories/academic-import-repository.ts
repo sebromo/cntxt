@@ -23,6 +23,7 @@ import type {
   AcademicLoadView
 } from "../../../application/academic-imports/model";
 import type { AcademicImportRepository } from "../../../application/ports/academic-import-repository";
+import { reconcileAcademicIdentities } from "./academic-identity-reconciliation";
 
 const IMPORT_LOCK_NAMESPACE = "cntxt-academic-import:";
 const IMPORT_APPLY_LOCK = "cntxt-academic-import-apply";
@@ -946,6 +947,7 @@ const applyLoad = async (
   client: Client,
   importId: string,
   actorUserId: string,
+  allowedDomains: readonly string[],
   summarize: (current: AcademicLoadSummary, comparison: AcademicLoadComparison) => AcademicLoadSummary
 ): Promise<{
   written: { courses: number; teachers: number; groups: number; students: number; enrollments: number };
@@ -1109,6 +1111,9 @@ const applyLoad = async (
   `,
     [importId]
   );
+  if (allowedDomains.length > 0) {
+    await reconcileAcademicIdentities(client, actorUserId, allowedDomains);
+  }
   await client.query(
     `
     INSERT INTO cntxt.academic_admin_audit
@@ -1141,6 +1146,7 @@ const applyAcademicImport = async (
   env: BackendEnv,
   importId: string,
   actorUserId: string,
+  allowedDomains: readonly string[],
   summarize: (current: AcademicLoadSummary, comparison: AcademicLoadComparison) => AcademicLoadSummary
 ): Promise<{
   import: AcademicLoadView;
@@ -1151,7 +1157,7 @@ const applyAcademicImport = async (
     "SERIALIZABLE",
     importId,
     async (client) => {
-      const { written } = await applyLoad(client, importId, actorUserId, summarize);
+      const { written } = await applyLoad(client, importId, actorUserId, allowedDomains, summarize);
       const load = await getLoadWithClient(client, importId);
       return { import: viewFromRow(load), written };
     },
@@ -1248,8 +1254,9 @@ export class PostgresAcademicImportRepository implements AcademicImportRepositor
   apply(
     importId: string,
     actorUserId: string,
-    summarize: (current: AcademicLoadSummary, comparison: AcademicLoadComparison) => AcademicLoadSummary
+    summarize: (current: AcademicLoadSummary, comparison: AcademicLoadComparison) => AcademicLoadSummary,
+    allowedDomains: readonly string[]
   ): Promise<AcademicImportApplyResult> {
-    return applyAcademicImport(this.env, importId, actorUserId, summarize);
+    return applyAcademicImport(this.env, importId, actorUserId, allowedDomains, summarize);
   }
 }

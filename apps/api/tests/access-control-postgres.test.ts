@@ -36,6 +36,10 @@ describe.skipIf(!databaseUrl)("administrator identity PostgreSQL transactions", 
   };
   const repository = new PostgresAccessControlRepository(env);
   const userIds: string[] = [];
+  const academicTeacherIds: string[] = [];
+  const academicStudentIds: string[] = [];
+  const academicCourseCodes: string[] = [];
+  const academicPeriodIds: string[] = [];
   let operatorId = "";
   let targetId = "";
   let concurrentId = "";
@@ -69,7 +73,19 @@ describe.skipIf(!databaseUrl)("administrator identity PostgreSQL transactions", 
       await pool.query(`DROP TRIGGER IF EXISTS "${failureTrigger}" ON cntxt.academic_admin_audit`);
       await pool.query(`DROP FUNCTION IF EXISTS cntxt."${failureFunction}"()`);
       if (userIds.length > 0) {
+        await pool.query("DELETE FROM cntxt.teacher_auth_links WHERE teacher_id = ANY($1::text[])", [
+          academicTeacherIds
+        ]);
+        await pool.query("DELETE FROM cntxt.student_auth_links WHERE student_id = ANY($1::text[])", [
+          academicStudentIds
+        ]);
         await pool.query("DELETE FROM cntxt.academic_admin_audit WHERE actor_user_id = ANY($1::text[])", [userIds]);
+        await pool.query("DELETE FROM cntxt.enrollments WHERE student_id = ANY($1::text[])", [academicStudentIds]);
+        await pool.query("DELETE FROM cntxt.academic_groups WHERE period_id = ANY($1::text[])", [academicPeriodIds]);
+        await pool.query("DELETE FROM cntxt.teachers WHERE teacher_id = ANY($1::text[])", [academicTeacherIds]);
+        await pool.query("DELETE FROM cntxt.students WHERE student_id = ANY($1::text[])", [academicStudentIds]);
+        await pool.query("DELETE FROM cntxt.courses WHERE course_code = ANY($1::text[])", [academicCourseCodes]);
+        await pool.query("DELETE FROM cntxt.periods WHERE period_id = ANY($1::text[])", [academicPeriodIds]);
         await pool.query("DELETE FROM cntxt.admin_users WHERE auth_user_id = ANY($1::text[])", [userIds]);
         await pool.query('DELETE FROM cntxt."user" WHERE id = ANY($1::text[])', [userIds]);
       }
@@ -209,5 +225,165 @@ describe.skipIf(!databaseUrl)("administrator identity PostgreSQL transactions", 
     expect(user.rows[0]?.email).toMatch(/^(first|second)-[0-9a-f-]+@example\.test$/);
     expect(audit.rows).toHaveLength(1);
     expect(JSON.parse(audit.rows[0]?.new_value ?? "null")).toEqual(user.rows[0]);
+  });
+
+  it("reconciles imported academic identities in either order and leaves ambiguous matches unlinked", async () => {
+    const firstTeacherId = `AUTO-TEACHER-FIRST-${runId}`;
+    const firstStudentId = `AUTO-STUDENT-FIRST-${runId}`;
+    const secondTeacherId = `AUTO-TEACHER-SECOND-${runId}`;
+    const secondStudentId = `AUTO-STUDENT-SECOND-${runId}`;
+    const ambiguousTeacherId = `AUTO-TEACHER-AMBIGUOUS-${runId}`;
+    const ambiguousTeacherId2 = `AUTO-TEACHER-AMBIGUOUS-2-${runId}`;
+    const periodId = `AUTO-PERIOD-${runId}`;
+    const firstCourse = `AUTO-COURSE-1-${runId}`;
+    const secondCourse = `AUTO-COURSE-2-${runId}`;
+    const ambiguousCourse = `AUTO-COURSE-3-${runId}`;
+    const ambiguousCourse2 = `AUTO-COURSE-4-${runId}`;
+    academicTeacherIds.push(firstTeacherId, secondTeacherId, ambiguousTeacherId, ambiguousTeacherId2);
+    academicStudentIds.push(firstStudentId, secondStudentId);
+    academicCourseCodes.push(firstCourse, secondCourse, ambiguousCourse, ambiguousCourse2);
+    academicPeriodIds.push(periodId);
+
+    const firstTeacherUserId = await createUser(`first-teacher-${runId}@example.test`, "First Teacher");
+    const firstStudentUserId = await createUser(`first-student-${runId}@example.test`, "First Student");
+    await repository.reconcileAcademicIdentity(firstTeacherUserId, ["another.test"]);
+    await repository.reconcileAcademicIdentity(firstTeacherUserId, ["example.test"]);
+    await repository.reconcileAcademicIdentity(firstStudentUserId, ["example.test"]);
+    await expect(
+      pool.query("SELECT 1 FROM cntxt.teacher_auth_links WHERE auth_user_id = $1", [firstTeacherUserId])
+    ).resolves.toMatchObject({ rowCount: 0 });
+
+    await pool.query("INSERT INTO cntxt.periods (period_id) VALUES ($1)", [periodId]);
+    for (const [teacherId, studentId, courseCode, email, firstName, studentEmail] of [
+      [
+        firstTeacherId,
+        firstStudentId,
+        firstCourse,
+        `first-teacher-${runId}@example.test`,
+        "First",
+        `first-student-${runId}@example.test`
+      ],
+      [
+        secondTeacherId,
+        secondStudentId,
+        secondCourse,
+        `second-teacher-${runId}@example.test`,
+        "Second",
+        `second-student-${runId}@example.test`
+      ],
+      [ambiguousTeacherId, "", ambiguousCourse, `ambiguous-teacher-${runId}@example.test`, "Ambiguous", ""],
+      [ambiguousTeacherId2, "", ambiguousCourse2, `ambiguous-teacher-${runId}@example.test`, "Ambiguous Two", ""]
+    ]) {
+      await pool.query(
+        `INSERT INTO cntxt.teachers
+          (teacher_id, teacher_email_institutional, teacher_first_name, teacher_last_name)
+         VALUES ($1, $2, $3, 'Synthetic')`,
+        [teacherId, email, firstName]
+      );
+      await pool.query(
+        "INSERT INTO cntxt.courses (course_code, internal_code, course_name) VALUES ($1, $1, 'Synthetic Course')",
+        [courseCode]
+      );
+      await pool.query(
+        `INSERT INTO cntxt.academic_groups
+          (period_id, group_id, course_code, teacher_id, group_number)
+         VALUES ($1, $2, $3, $4, '01')`,
+        [periodId, `${courseCode}-GROUP`, courseCode, teacherId]
+      );
+      if (studentId) {
+        await pool.query(
+          `INSERT INTO cntxt.students (student_id, student_first_name, student_last_name, student_email_institutional)
+           VALUES ($1, 'Synthetic', 'Student', $2)`,
+          [studentId, studentEmail]
+        );
+        await pool.query(
+          `INSERT INTO cntxt.enrollments (period_id, group_id, student_id, active)
+           VALUES ($1, $2, $3, true)`,
+          [periodId, `${courseCode}-GROUP`, studentId]
+        );
+      }
+    }
+
+    const secondTeacherUserId = await createUser(`second-teacher-${runId}@example.test`, "Second Teacher");
+    const secondStudentUserId = await createUser(`second-student-${runId}@example.test`, "Second Student");
+    const ambiguousUserId = await createUser(`ambiguous-teacher-${runId}@example.test`, "Ambiguous Teacher");
+    await repository.reconcileAcademicIdentity(secondTeacherUserId, ["another.test"]);
+    await expect(
+      pool.query("SELECT 1 FROM cntxt.teacher_auth_links WHERE auth_user_id = $1", [secondTeacherUserId])
+    ).resolves.toMatchObject({ rowCount: 0 });
+    await repository.reconcileAcademicIdentity(firstTeacherUserId, ["example.test"]);
+    await repository.reconcileAcademicIdentity(firstStudentUserId, ["example.test"]);
+    await repository.reconcileAcademicIdentity(secondTeacherUserId, ["example.test"]);
+    await repository.reconcileAcademicIdentity(secondStudentUserId, ["example.test"]);
+    await repository.reconcileAcademicIdentity(ambiguousUserId, ["example.test"]);
+
+    const links = await pool.query<{ auth_user_id: string; teacher_id: string }>(
+      `SELECT auth_user_id, teacher_id FROM cntxt.teacher_auth_links
+       WHERE teacher_id = ANY($1::text[]) ORDER BY teacher_id`,
+      [[firstTeacherId, secondTeacherId, ambiguousTeacherId, ambiguousTeacherId2]]
+    );
+    const studentLinks = await pool.query<{ auth_user_id: string; student_id: string }>(
+      `SELECT auth_user_id, student_id FROM cntxt.student_auth_links
+       WHERE student_id = ANY($1::text[]) ORDER BY student_id`,
+      [[firstStudentId, secondStudentId]]
+    );
+    expect(links.rows).toEqual([
+      { auth_user_id: firstTeacherUserId, teacher_id: firstTeacherId },
+      { auth_user_id: secondTeacherUserId, teacher_id: secondTeacherId }
+    ]);
+    expect(studentLinks.rows).toEqual([
+      { auth_user_id: firstStudentUserId, student_id: firstStudentId },
+      { auth_user_id: secondStudentUserId, student_id: secondStudentId }
+    ]);
+
+    const autoLinkAudit = await pool.query(
+      `SELECT entity_type FROM cntxt.academic_admin_audit
+       WHERE action = 'academic_identity_auto_linked' AND actor_user_id = ANY($1::text[])`,
+      [[firstTeacherUserId, firstStudentUserId, secondTeacherUserId, secondStudentUserId]]
+    );
+    const conflictAudit = await pool.query<{ entity_key: Record<string, unknown> }>(
+      `SELECT entity_key FROM cntxt.academic_admin_audit
+       WHERE action = 'academic_identity_match_ambiguous' AND entity_key->>'authUserId' = $1`,
+      [ambiguousUserId]
+    );
+    expect(autoLinkAudit.rowCount).toBe(4);
+    expect(conflictAudit.rows).toHaveLength(1);
+    expect(conflictAudit.rows[0]?.entity_key).toMatchObject({
+      authUserId: ambiguousUserId,
+      candidateIds: expect.arrayContaining([ambiguousTeacherId, ambiguousTeacherId2])
+    });
+
+    await repository.reconcileAcademicIdentity(firstTeacherUserId, ["example.test"]);
+    const repeatedAudit = await pool.query(
+      `SELECT 1 FROM cntxt.academic_admin_audit
+       WHERE action = 'academic_identity_auto_linked' AND actor_user_id = $1`,
+      [firstTeacherUserId]
+    );
+    expect(repeatedAudit.rowCount).toBe(1);
+
+    const authContext = await auth.$context;
+    await authContext.internalAdapter.updateUser(firstTeacherUserId, {
+      email: `changed-${runId}@example.test`,
+      emailVerified: true
+    });
+    await repository.reconcileAcademicIdentity(firstTeacherUserId, ["example.test"]);
+    await expect(
+      pool.query("SELECT 1 FROM cntxt.teacher_auth_links WHERE auth_user_id = $1", [firstTeacherUserId])
+    ).resolves.toMatchObject({ rowCount: 0 });
+    await expect(repository.siteAccessForUser(firstTeacherUserId)).resolves.toMatchObject({
+      roles: expect.not.arrayContaining(["teacher"])
+    });
+
+    await authContext.internalAdapter.updateUser(firstTeacherUserId, {
+      email: `first-teacher-${runId}@example.test`,
+      emailVerified: true
+    });
+    await repository.reconcileAcademicIdentity(firstTeacherUserId, ["example.test"]);
+    const relinkAudit = await pool.query(
+      `SELECT 1 FROM cntxt.academic_admin_audit
+       WHERE action = 'academic_identity_auto_linked' AND actor_user_id = $1`,
+      [firstTeacherUserId]
+    );
+    expect(relinkAudit.rowCount).toBe(2);
   });
 });
