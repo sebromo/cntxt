@@ -136,12 +136,11 @@ test("retries teacher evaluations and results without presenting failures as emp
     throw new Error("The isolated E2E environment must provide synthetic teacher credentials.");
   }
 
-  const failedReads = new Map<string, number>();
-  const failFirstRead = async (route: import("@playwright/test").Route) => {
+  const retryEnabled = new Set<"evaluations" | "results">();
+  const failUntilRetry = async (route: import("@playwright/test").Route) => {
     const url = new URL(route.request().url());
-    const failedCount = failedReads.get(url.pathname) ?? 0;
-    if (route.request().method() === "GET" && failedCount < 2) {
-      failedReads.set(url.pathname, failedCount + 1);
+    const endpoint = url.pathname === "/api/results" ? "results" : "evaluations";
+    if (route.request().method() === "GET" && !retryEnabled.has(endpoint)) {
       await route.fulfill({
         status: 503,
         contentType: "application/json",
@@ -151,8 +150,8 @@ test("retries teacher evaluations and results without presenting failures as emp
     }
     await route.continue();
   };
-  await page.route("**/api/teacher/evaluations/*", failFirstRead);
-  await page.route("**/api/results", failFirstRead);
+  await page.route("**/api/teacher/evaluations/*", failUntilRetry);
+  await page.route("**/api/results", failUntilRetry);
 
   await page.goto("/");
   await page.getByLabel("Correo institucional").fill(teacherEmail);
@@ -164,6 +163,7 @@ test("retries teacher evaluations and results without presenting failures as emp
   await expect(page).toHaveURL(/\/projects\/evaluate$/);
   await expect(page.getByRole("alert")).toContainText("Fallo temporal sintético.");
   await expect(page.getByText("No hay equipos configurados para evaluar.", { exact: true })).toHaveCount(0);
+  retryEnabled.add("evaluations");
   await page.getByRole("button", { name: "Reintentar" }).click();
   await expect
     .poll(
@@ -177,6 +177,7 @@ test("retries teacher evaluations and results without presenting failures as emp
   await expect(page).toHaveURL(/\/results$/);
   await expect(page.getByRole("alert")).toContainText("Fallo temporal sintético.");
   await expect(page.getByText("No hay resultados publicados disponibles.", { exact: true })).toHaveCount(0);
+  retryEnabled.add("results");
   await page.getByRole("button", { name: "Reintentar" }).click();
   await expect
     .poll(
