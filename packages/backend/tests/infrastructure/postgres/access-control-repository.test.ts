@@ -82,6 +82,33 @@ describe("PostgresAccessControlRepository", () => {
     ]);
   });
 
+  it("updates a user's display name with an audit record in one transaction", async () => {
+    const query = vi.fn(async (sql: string) => {
+      if (sql.includes("SELECT name FROM cntxt.")) return { rows: [{ name: "Old Name" }], rowCount: 1 };
+      return { rows: [], rowCount: 1 };
+    });
+    database.withClient.mockImplementation(async (_env: unknown, operation: (client: Client) => Promise<unknown>) =>
+      operation(clientWith(query))
+    );
+
+    await new PostgresAccessControlRepository(env).updateUserName("admin-1", "user-2", "New Name");
+
+    expect(query.mock.calls.map(([sql]) => String(sql).trim().split(/\s+/).slice(0, 3).join(" "))).toEqual([
+      "BEGIN",
+      "SELECT name FROM",
+      'UPDATE cntxt."user" SET',
+      "INSERT INTO cntxt.academic_admin_audit",
+      "COMMIT"
+    ]);
+    expect(query).toHaveBeenCalledWith(expect.stringContaining('SELECT name FROM cntxt."user"'), ["user-2"]);
+    expect(query).toHaveBeenCalledWith(expect.stringContaining("user_name_updated"), [
+      "admin-1",
+      JSON.stringify({ authUserId: "user-2" }),
+      "Old Name",
+      "New Name"
+    ]);
+  });
+
   it("rolls back when removing the final administrator", async () => {
     const query = vi.fn(async (sql: string) => {
       if (sql.includes("user_account")) return { rows: [{ id: "admin-1" }], rowCount: 1 };

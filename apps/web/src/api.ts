@@ -1,4 +1,5 @@
 import type {
+  AdminUserDirectoryResponse,
   AdminAuditResponse,
   AdminAuthSettings,
   AdminEntity,
@@ -48,6 +49,7 @@ import type {
   TeacherLinksResponse,
   UnlinkResponse,
   UpdateResponse,
+  UpdateAdminUserRequest,
   UpdateRolePermissionsRequest,
   UpdateUserRoleRequest,
   WriteAdminRecordRequest,
@@ -61,6 +63,8 @@ import type { ApiErrorBody } from "@cntxt/shared";
 const baseUrl = (import.meta.env.VITE_API_BASE_URL ?? "").replace(/\/$/, "");
 
 export type {
+  AdminUserDirectoryEntry,
+  AdminUserDirectoryResponse,
   AdminAuthSettings,
   AdminEntity,
   AdminImport,
@@ -201,9 +205,18 @@ export const api = {
       body: JSON.stringify({ permissions } satisfies UpdateRolePermissionsRequest)
     }),
   siteAccessOptions: () => request<SiteAccessOptions>("/api/admin/access-options"),
+  adminUserDirectory: (query: string, role: string, limit = 50, offset = 0) =>
+    request<AdminUserDirectoryResponse>(
+      `/api/admin/users?q=${encodeURIComponent(query)}&role=${encodeURIComponent(role)}&limit=${limit}&offset=${offset}`
+    ),
   updateSiteUserRole: (userId: string, role: UpdateUserRoleRequest["role"], assign: boolean) =>
     request<UpdateResponse>(`/api/admin/users/${encodeURIComponent(userId)}/roles/${encodeURIComponent(role)}`, {
       method: assign ? "PUT" : "DELETE"
+    }),
+  updateAdminUserName: (userId: string, name: string) =>
+    request<UpdateResponse>(`/api/admin/users/${encodeURIComponent(userId)}`, {
+      method: "PATCH",
+      body: JSON.stringify({ name } satisfies UpdateAdminUserRequest)
     }),
   linkStudent: (studentId: string, authUserId: string) =>
     request<LinkResponse>("/api/admin/student-links", {

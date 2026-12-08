@@ -6,6 +6,7 @@ import type { SiteAuthorizationPort } from "../ports/site-authorization";
 import {
   hasSitePermission,
   isConfigurableSiteRole,
+  isSiteRole,
   isSitePermission,
   isValidRolePermissionAssignment,
   siteRoleSettings,
@@ -41,6 +42,19 @@ export class AccessControlService implements ProjectPermissionPort, SiteAuthoriz
     return this.repository.siteAccessOptions();
   }
 
+  async userDirectory(actorUserId: string, search: string, role: string, limit: number, offset: number) {
+    await this.requireAdministrator(actorUserId);
+    if (typeof search !== "string" || search.length > 200) {
+      throw new ApplicationError("INVALID_USER_SEARCH", "La búsqueda no puede superar 200 caracteres.");
+    }
+    if (role !== "all" && !isSiteRole(role)) {
+      throw new ApplicationError("INVALID_USER_ROLE_FILTER", "El filtro de rol no es válido.");
+    }
+    const pageLimit = Math.min(Math.max(Number.isInteger(limit) ? limit : 50, 1), 100);
+    const pageOffset = Math.min(Math.max(Number.isInteger(offset) ? offset : 0, 0), 1_000_000);
+    return this.repository.userDirectory(search.trim(), role, pageLimit, pageOffset);
+  }
+
   async updateRolePermissions(actorUserId: string, role: string, permissions: string[]): Promise<void> {
     await this.requireAdministrator(actorUserId);
     if (
@@ -51,6 +65,15 @@ export class AccessControlService implements ProjectPermissionPort, SiteAuthoriz
       throw new ApplicationError("INVALID_ROLE_PERMISSIONS", "El rol o sus permisos no son válidos.");
     }
     await this.repository.updateRolePermissions(actorUserId, role, [...new Set(permissions)].filter(isSitePermission));
+  }
+
+  async updateUserName(actorUserId: string, authUserId: string, name: string): Promise<void> {
+    await this.requireAdministrator(actorUserId);
+    const normalizedName = typeof name === "string" ? name.trim() : "";
+    if (!authUserId || normalizedName.length < 1 || normalizedName.length > 200) {
+      throw new ApplicationError("INVALID_USER_PROFILE", "El nombre debe contener entre 1 y 200 caracteres.");
+    }
+    await this.repository.updateUserName(actorUserId, authUserId, normalizedName);
   }
 
   async updateUserRole(actorUserId: string, authUserId: string, role: string, assign: boolean): Promise<void> {

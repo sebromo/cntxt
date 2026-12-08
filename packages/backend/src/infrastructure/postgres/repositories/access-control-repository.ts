@@ -6,6 +6,7 @@ import type {
   AdministratorIdentity,
   SiteAccessOptions
 } from "../../../application/ports/access-control-repository";
+import type { AdminUserDirectoryResponse } from "@cntxt/shared";
 import {
   resolveSiteAccess,
   type ConfigurableSiteRole,
@@ -188,6 +189,133 @@ export class PostgresAccessControlRepository implements AccessControlRepository 
     });
   }
 
+  async userDirectory(
+    search: string,
+    role: SiteRole | "all",
+    limit: number,
+    offset: number
+  ): Promise<AdminUserDirectoryResponse> {
+    const normalizedSearch = search.normalize("NFD").replace(/\p{M}/gu, "").toLocaleLowerCase();
+    const criterion = `%${normalizedSearch.replace(/[\\%_]/g, "\\$&")}%`;
+    return withClient(this.env, async (client) => {
+      const result = await client.query<{
+        total: number;
+        id: string;
+        auth_user_id: string | null;
+        name: string;
+        email: string;
+        roles: SiteRole[];
+        assigned_roles: SiteRole[];
+        source: "account" | "teacher" | "student";
+        academic_entity: "teacher" | "student" | null;
+        academic_id: string | null;
+        email_verified: boolean | null;
+      }>(
+        `
+          WITH assigned_roles AS (
+            SELECT auth_user_id, role_code::text AS role_code FROM cntxt.site_user_roles
+            UNION ALL SELECT auth_user_id, 'administrator' FROM cntxt.admin_users
+            UNION ALL SELECT auth_user_id, 'teacher' FROM cntxt.teacher_auth_links
+            UNION ALL SELECT auth_user_id, 'student' FROM cntxt.student_auth_links
+          ),
+          manual_roles AS (
+            SELECT auth_user_id, array_agg(DISTINCT role_code::text) AS roles
+            FROM cntxt.site_user_roles GROUP BY auth_user_id
+          ),
+          directory AS (
+            SELECT 'account:' || u.id AS id, u.id AS auth_user_id, u.name, u.email,
+              coalesce(array_agg(DISTINCT assigned_roles.role_code)
+                FILTER (WHERE assigned_roles.role_code IS NOT NULL), ARRAY[]::text[]) AS roles,
+              coalesce(manual_roles.roles, ARRAY[]::text[]) AS assigned_roles,
+              'account'::text AS source,
+              CASE
+                WHEN EXISTS (SELECT 1 FROM cntxt.teacher_auth_links link WHERE link.auth_user_id = u.id)
+                  THEN 'teacher'
+                WHEN EXISTS (SELECT 1 FROM cntxt.student_auth_links link WHERE link.auth_user_id = u.id)
+                  THEN 'student'
+                ELSE NULL
+              END::text AS academic_entity,
+              coalesce(
+                (SELECT link.teacher_id::text FROM cntxt.teacher_auth_links link WHERE link.auth_user_id = u.id),
+                (SELECT link.student_id::text FROM cntxt.student_auth_links link WHERE link.auth_user_id = u.id)
+              ) AS academic_id,
+              u."emailVerified" AS email_verified
+            FROM cntxt."user" u
+            LEFT JOIN assigned_roles ON assigned_roles.auth_user_id = u.id
+            LEFT JOIN manual_roles ON manual_roles.auth_user_id = u.id
+            GROUP BY u.id, u.name, u.email, u."emailVerified", manual_roles.roles
+            UNION ALL
+            SELECT 'teacher:' || t.teacher_id, NULL::text,
+              concat_ws(' ', coalesce(first_name.override_value, t.teacher_first_name),
+                coalesce(last_name.override_value, t.teacher_last_name)),
+              coalesce(email.override_value, t.teacher_email_institutional),
+              ARRAY['teacher']::text[], ARRAY[]::text[], 'teacher'::text, 'teacher'::text, t.teacher_id, NULL::boolean
+            FROM cntxt.teachers t
+            LEFT JOIN cntxt.academic_overrides first_name
+              ON first_name.entity_type = 'teacher' AND first_name.entity_id = t.teacher_id
+              AND first_name.field_name = 'first_name'
+            LEFT JOIN cntxt.academic_overrides last_name
+              ON last_name.entity_type = 'teacher' AND last_name.entity_id = t.teacher_id
+              AND last_name.field_name = 'last_name'
+            LEFT JOIN cntxt.academic_overrides email
+              ON email.entity_type = 'teacher' AND email.entity_id = t.teacher_id
+              AND email.field_name = 'institutional_email'
+            WHERE t.active AND NOT EXISTS (
+              SELECT 1 FROM cntxt.teacher_auth_links link WHERE link.teacher_id = t.teacher_id
+            )
+            UNION ALL
+            SELECT 'student:' || s.student_id, NULL::text,
+              concat_ws(' ', coalesce(first_name.override_value, s.student_first_name),
+                coalesce(last_name.override_value, s.student_last_name)),
+              s.student_email_institutional, ARRAY['student']::text[], ARRAY[]::text[],
+              'student'::text, 'student'::text, s.student_id, NULL::boolean
+            FROM cntxt.students s
+            LEFT JOIN cntxt.academic_overrides first_name
+              ON first_name.entity_type = 'student' AND first_name.entity_id = s.student_id
+              AND first_name.field_name = 'first_name'
+            LEFT JOIN cntxt.academic_overrides last_name
+              ON last_name.entity_type = 'student' AND last_name.entity_id = s.student_id
+              AND last_name.field_name = 'last_name'
+            WHERE NOT EXISTS (
+              SELECT 1 FROM cntxt.student_auth_links link WHERE link.student_id = s.student_id
+            )
+          ),
+          filtered AS (
+            SELECT directory.* FROM directory
+            WHERE ($1 = '' OR
+              translate(lower(coalesce(name, '')), 'áéíóúüñ', 'aeiouun') LIKE $2 ESCAPE '\\' OR
+              translate(lower(coalesce(email, '')), 'áéíóúüñ', 'aeiouun') LIKE $2 ESCAPE '\\' OR
+              translate(lower(coalesce(academic_id, '')), 'áéíóúüñ', 'aeiouun') LIKE $2 ESCAPE '\\')
+              AND ($3 = 'all' OR $3 = ANY(roles))
+          )
+          SELECT count(*) OVER()::integer AS total, id, auth_user_id, name, email, roles, assigned_roles,
+            source, academic_entity, academic_id, email_verified
+          FROM filtered
+          ORDER BY lower(name), lower(email), id
+          LIMIT $4 OFFSET $5
+        `,
+        [normalizedSearch, criterion, role, limit, offset]
+      );
+      return {
+        total: result.rows[0]?.total ?? 0,
+        limit,
+        offset,
+        users: result.rows.map((row) => ({
+          id: row.id,
+          authUserId: row.auth_user_id,
+          name: row.name,
+          email: row.email,
+          roles: row.roles,
+          assignedRoles: row.assigned_roles,
+          source: row.source,
+          academicEntity: row.academic_entity,
+          academicId: row.academic_id,
+          emailVerified: row.email_verified
+        }))
+      };
+    });
+  }
+
   async updateRolePermissions(
     actorUserId: string,
     role: ConfigurableSiteRole,
@@ -207,6 +335,25 @@ export class PostgresAccessControlRepository implements AccessControlRepository 
         VALUES ($1, 'role_permissions_updated', 'role', $2::jsonb, $3)
       `,
         [actorUserId, JSON.stringify({ role }), JSON.stringify(permissions)]
+      );
+    });
+  }
+
+  async updateUserName(actorUserId: string, authUserId: string, name: string): Promise<void> {
+    await inTransaction(this.env, async (client) => {
+      const current = await client.query<{ name: string }>(`SELECT name FROM cntxt."user" WHERE id = $1 FOR UPDATE`, [
+        authUserId
+      ]);
+      const previousName = current.rows[0]?.name;
+      if (previousName === undefined) {
+        throw new ApplicationError("USER_NOT_FOUND", "No se encontró el usuario seleccionado.");
+      }
+      if (previousName === name) return;
+      await client.query(`UPDATE cntxt."user" SET name = $2, "updatedAt" = now() WHERE id = $1`, [authUserId, name]);
+      await client.query(
+        `INSERT INTO cntxt.academic_admin_audit (actor_user_id, action, entity_type, entity_key, old_value, new_value)
+         VALUES ($1, 'user_name_updated', 'user', $2::jsonb, $3, $4)`,
+        [actorUserId, JSON.stringify({ authUserId }), previousName, name]
       );
     });
   }

@@ -1,4 +1,5 @@
 import { useEffect, useState, type FormEvent } from "react";
+import type { TeacherLinksResponse } from "@cntxt/shared";
 import { api, type AdminEntity } from "../../api";
 
 type Row = Record<string, unknown>;
@@ -43,6 +44,307 @@ const valueOf = (row: Row, key: string): string => String(row[key] ?? "");
 const errorMessage = (error: unknown): string =>
   error instanceof Error ? error.message : "No fue posible completar la operación.";
 
+function CourseGroupsWorkspace({
+  course,
+  onClose,
+  onDirtyChange
+}: {
+  course: Row;
+  onClose: () => void;
+  onDirtyChange: (dirty: boolean) => void;
+}) {
+  const courseCode = valueOf(course, "id");
+  const [period, setPeriod] = useState("");
+  const [groups, setGroups] = useState<Row[]>([]);
+  const [total, setTotal] = useState(0);
+  const [offset, setOffset] = useState(0);
+  const [teachers, setTeachers] = useState<TeacherLinksResponse["teachers"]>([]);
+  const [teachersLoaded, setTeachersLoaded] = useState(false);
+  const [selected, setSelected] = useState<Row | null>(null);
+  const [creating, setCreating] = useState(false);
+  const [groupNumber, setGroupNumber] = useState("");
+  const [teacherId, setTeacherId] = useState("");
+  const [schedule, setSchedule] = useState("");
+  const [shift, setShift] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+  const groupId = creating ? `${courseCode}-${groupNumber.trim()}` : valueOf(selected ?? {}, "id");
+  const hasChanges = Boolean(
+    creating
+      ? groupNumber || teacherId || schedule || shift
+      : selected &&
+          (groupNumber !== valueOf(selected, "group_number") ||
+            teacherId !== valueOf(selected, "teacher_id") ||
+            schedule !== valueOf(selected, "schedule") ||
+            shift !== valueOf(selected, "shift"))
+  );
+
+  useEffect(() => {
+    onDirtyChange(hasChanges);
+    return () => onDirtyChange(false);
+  }, [hasChanges, onDirtyChange]);
+
+  useEffect(() => {
+    let active = true;
+    void api
+      .teacherLinks()
+      .then((result) => {
+        if (active) setTeachers(result.teachers);
+      })
+      .catch((reason: unknown) => {
+        if (active) setError(errorMessage(reason));
+      })
+      .finally(() => {
+        if (active) setTeachersLoaded(true);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const loadGroups = async (nextOffset = 0) => {
+    if (!period.trim()) {
+      setError("Indica el período académico para consultar los grupos.");
+      return;
+    }
+    setError("");
+    try {
+      const result = await api.adminRecords("group", courseCode, period.trim(), nextOffset);
+      setGroups(result.records);
+      setTotal(result.total);
+      setOffset(nextOffset);
+    } catch (reason) {
+      setError(errorMessage(reason));
+    }
+  };
+
+  const resetForm = () => {
+    setSelected(null);
+    setCreating(false);
+    setGroupNumber("");
+    setTeacherId("");
+    setSchedule("");
+    setShift("");
+  };
+
+  const createGroup = () => {
+    setSelected(null);
+    setCreating(true);
+    setGroupNumber("");
+    setTeacherId("");
+    setSchedule("");
+    setShift("");
+  };
+
+  const selectGroup = (group: Row) => {
+    setSelected(group);
+    setCreating(false);
+    setGroupNumber(valueOf(group, "group_number"));
+    setTeacherId(valueOf(group, "teacher_id"));
+    setSchedule(valueOf(group, "schedule"));
+    setShift(valueOf(group, "shift"));
+  };
+
+  const save = async (event: FormEvent) => {
+    event.preventDefault();
+    if (!period.trim() || !groupNumber.trim() || !teacherId) {
+      setError("Completa el período, el número de grupo y el docente asignado.");
+      return;
+    }
+    if (creating && groupId.length > 200) {
+      setError("El identificador generado para el grupo supera 200 caracteres.");
+      return;
+    }
+    setBusy(true);
+    setError("");
+    setNotice("");
+    try {
+      const key = { period_id: period.trim(), group_id: groupId };
+      const fields: Record<string, string> = creating
+        ? {
+            course_code: courseCode,
+            group_number: groupNumber.trim(),
+            teacher_id: teacherId,
+            schedule: schedule.trim(),
+            shift: shift.trim()
+          }
+        : { teacher_id: teacherId, schedule: schedule.trim(), shift: shift.trim() };
+      await api.writeAdminRecord("group", key, fields, creating);
+      setNotice(creating ? "Grupo creado para esta asignatura." : "Correcciones del grupo guardadas.");
+      await loadGroups(offset);
+      resetForm();
+    } catch (reason) {
+      setError(errorMessage(reason));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <section className="admin-section course-groups-workspace" aria-labelledby="course-groups-title">
+      <div className="admin-section-title">
+        <div>
+          <span className="eyebrow">ASIGNATURA {courseCode}</span>
+          <h3 id="course-groups-title">Grupos de {valueOf(course, "course_name") || courseCode}</h3>
+        </div>
+        <button className="button subtle" disabled={busy} onClick={onClose}>
+          Volver a asignaturas
+        </button>
+      </div>
+      <p className="admin-muted">
+        Los grupos heredan el código de esta asignatura. Selecciona un docente de la lista de identidades académicas
+        activas.
+      </p>
+      <div className="record-toolbar course-group-toolbar">
+        <label className="field-label">
+          Período académico
+          <input
+            value={period}
+            disabled={busy || creating || Boolean(selected)}
+            onChange={(event) => setPeriod(event.target.value)}
+          />
+        </label>
+        <button className="button subtle" disabled={busy || !period.trim()} onClick={() => void loadGroups()}>
+          Consultar grupos
+        </button>
+        <button className="button primary" disabled={busy || !period.trim() || !teachersLoaded} onClick={createGroup}>
+          Nuevo grupo
+        </button>
+      </div>
+      {error && (
+        <div className="alert error" role="alert">
+          {error}
+        </div>
+      )}
+      {notice && (
+        <div className="alert success" role="status">
+          {notice}
+        </div>
+      )}
+      {!teachersLoaded && (
+        <p className="admin-muted" role="status">
+          Cargando docentes asignables…
+        </p>
+      )}
+      {teachersLoaded && teachers.length === 0 && (
+        <p className="admin-muted" role="alert">
+          No hay docentes activos disponibles para asignar.
+        </p>
+      )}
+      <div className="admin-table-wrap">
+        <table className="admin-table">
+          <thead>
+            <tr>
+              <th scope="col">Grupo</th>
+              <th scope="col">Docente</th>
+              <th scope="col">Horario</th>
+              <th scope="col">Jornada</th>
+              <th scope="col">Estado</th>
+            </tr>
+          </thead>
+          <tbody>
+            {groups.map((group) => (
+              <tr key={`${valueOf(group, "period")}-${valueOf(group, "id")}`}>
+                <td data-label="Grupo">
+                  <button className="admin-record-link" disabled={busy} onClick={() => selectGroup(group)}>
+                    {valueOf(group, "group_number")} · {valueOf(group, "id")}
+                  </button>
+                </td>
+                <td data-label="Docente">{valueOf(group, "teacher_id") || "Sin docente"}</td>
+                <td data-label="Horario">{valueOf(group, "schedule") || "—"}</td>
+                <td data-label="Jornada">{valueOf(group, "shift") || "—"}</td>
+                <td data-label="Estado">{group.active === false ? "Inactivo" : "Activo"}</td>
+              </tr>
+            ))}
+            {period && groups.length === 0 && (
+              <tr>
+                <td className="admin-table-empty" colSpan={5}>
+                  No hay grupos para esta asignatura y período.
+                </td>
+              </tr>
+            )}
+          </tbody>
+        </table>
+      </div>
+      {period && total > 50 && (
+        <div className="admin-pagination">
+          <button className="button subtle" disabled={!offset || busy} onClick={() => void loadGroups(offset - 50)}>
+            Anterior
+          </button>
+          <span>
+            {offset + 1}–{Math.min(offset + groups.length, total)} de {total}
+          </span>
+          <button
+            className="button subtle"
+            disabled={offset + groups.length >= total || busy}
+            onClick={() => void loadGroups(offset + 50)}
+          >
+            Siguiente
+          </button>
+        </div>
+      )}
+      {(creating || selected) && (
+        <form className="admin-record-form group-record-form" onSubmit={(event) => void save(event)}>
+          <div className="admin-section-title">
+            <h4>{creating ? "Crear grupo" : `Editar grupo ${groupNumber}`}</h4>
+            <button type="button" className="button subtle" disabled={busy} onClick={resetForm}>
+              Cerrar
+            </button>
+          </div>
+          <div className="record-form-grid">
+            <label className="field-label">
+              Asignatura
+              <input value={`${courseCode} — ${valueOf(course, "course_name")}`} readOnly />
+            </label>
+            <label className="field-label">
+              Período
+              <input value={period} readOnly />
+            </label>
+            <label className="field-label">
+              Identificador del grupo
+              <input value={groupId} readOnly />
+            </label>
+            <label className="field-label">
+              Número de grupo
+              <input
+                required
+                value={groupNumber}
+                disabled={busy || !creating}
+                onChange={(event) => setGroupNumber(event.target.value)}
+              />
+            </label>
+            <label className="field-label">
+              Docente asignado
+              <select required value={teacherId} disabled={busy} onChange={(event) => setTeacherId(event.target.value)}>
+                <option value="">Selecciona un docente</option>
+                {teachers.map((teacher) => (
+                  <option key={String(teacher.id)} value={String(teacher.id)}>
+                    {String(teacher.last_name ?? "")}, {String(teacher.first_name ?? "")} — {String(teacher.id)}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="field-label">
+              Horario
+              <input value={schedule} disabled={busy} onChange={(event) => setSchedule(event.target.value)} />
+            </label>
+            <label className="field-label">
+              Jornada
+              <input value={shift} disabled={busy} onChange={(event) => setShift(event.target.value)} />
+            </label>
+          </div>
+          <div className="admin-actions">
+            <button className="button primary" type="submit" disabled={busy || !teachers.length}>
+              {creating ? "Crear grupo" : "Guardar correcciones"}
+            </button>
+          </div>
+        </form>
+      )}
+    </section>
+  );
+}
+
 export function AcademicRecordsWorkspace({
   setError,
   setNotice,
@@ -65,6 +367,8 @@ export function AcademicRecordsWorkspace({
   const [newRecordKeyBaseline, setNewRecordKeyBaseline] = useState<Record<string, string>>({});
   const [fields, setFields] = useState<Record<string, string>>({});
   const [creating, setCreating] = useState(false);
+  const [groupCourse, setGroupCourse] = useState<Row | null>(null);
+  const [groupsDirty, setGroupsDirty] = useState(false);
   const [busy, setBusy] = useState(false);
   const definition = recordFields[entity];
   const hasUnsavedChanges = Boolean(
@@ -76,9 +380,9 @@ export function AcademicRecordsWorkspace({
   );
 
   useEffect(() => {
-    onDirtyChange(hasUnsavedChanges);
+    onDirtyChange(hasUnsavedChanges || groupsDirty);
     return () => onDirtyChange(false);
-  }, [hasUnsavedChanges, onDirtyChange]);
+  }, [groupsDirty, hasUnsavedChanges, onDirtyChange]);
 
   const load = async (nextOffset = 0) => {
     setRowsLoaded(false);
@@ -179,6 +483,7 @@ export function AcademicRecordsWorkspace({
     });
   const changeEntity = (nextEntity: AdminEntity) => {
     if (nextEntity === entity || !confirmDiscard()) return;
+    setGroupCourse(null);
     setEntity(nextEntity);
   };
   const closeForm = () => {
@@ -198,11 +503,13 @@ export function AcademicRecordsWorkspace({
               disabled={busy}
               onChange={(event) => changeEntity(event.target.value as AdminEntity)}
             >
-              {Object.entries(entityLabels).map(([value, label]) => (
-                <option key={value} value={value}>
-                  {label}
-                </option>
-              ))}
+              {Object.entries(entityLabels)
+                .filter(([value]) => value !== "group")
+                .map(([value, label]) => (
+                  <option key={value} value={value}>
+                    {label}
+                  </option>
+                ))}
             </select>
           </label>
           <label className="field-label">
@@ -236,6 +543,7 @@ export function AcademicRecordsWorkspace({
                 <th scope="col">Registro</th>
                 <th scope="col">Datos efectivos</th>
                 <th scope="col">Estado</th>
+                {entity === "course" && <th scope="col">Grupos</th>}
               </tr>
             </thead>
             <tbody>
@@ -253,18 +561,29 @@ export function AcademicRecordsWorkspace({
                       .join(" · ")}
                   </td>
                   <td data-label="Estado">{row.active === undefined ? "" : row.active ? "Activo" : "Inactivo"}</td>
+                  {entity === "course" && (
+                    <td data-label="Grupos">
+                      <button className="button subtle" disabled={busy} onClick={() => setGroupCourse(row)}>
+                        Administrar grupos
+                      </button>
+                    </td>
+                  )}
                 </tr>
               ))}
               {rowsLoaded && records.length === 0 && (
                 <tr>
-                  <td className="admin-table-empty" colSpan={3}>
+                  <td className="admin-table-empty" colSpan={entity === "course" ? 4 : 3}>
                     No hay registros con estos criterios.
                   </td>
                 </tr>
               )}
               {!rowsLoaded && (
                 <tr>
-                  <td className="admin-table-empty" colSpan={3} role={rowsLoadFailed ? "alert" : "status"}>
+                  <td
+                    className="admin-table-empty"
+                    colSpan={entity === "course" ? 4 : 3}
+                    role={rowsLoadFailed ? "alert" : "status"}
+                  >
                     {rowsLoadFailed
                       ? "No se pudieron cargar los registros. Intenta buscar nuevamente."
                       : "Cargando registros…"}
@@ -294,6 +613,16 @@ export function AcademicRecordsWorkspace({
           </button>
         </div>
       </section>
+      {groupCourse && (
+        <CourseGroupsWorkspace
+          course={groupCourse}
+          onClose={() => {
+            if (groupsDirty && !window.confirm("Hay cambios en el grupo sin guardar. ¿Descartarlos?")) return;
+            setGroupCourse(null);
+          }}
+          onDirtyChange={setGroupsDirty}
+        />
+      )}
       {(selected || creating) && (
         <form className="admin-section admin-record-form" onSubmit={save}>
           <div className="admin-section-title">

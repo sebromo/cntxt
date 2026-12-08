@@ -6,20 +6,23 @@ import { createAccessControlRouter } from "../src/http/routes/access-control";
 
 const servers: Array<ReturnType<ReturnType<typeof express>["listen"]>> = [];
 const actor = { id: "admin-1", email: "admin@example.test" };
-const protectedRequests: Array<{ method: "GET" | "POST" | "PUT" | "DELETE"; path: string; body?: unknown }> = [
-  { method: "GET", path: "/api/admin/roles" },
-  { method: "PUT", path: "/api/admin/roles/guest", body: { permissions: ["guest.summary"] } },
-  { method: "GET", path: "/api/admin/access-options" },
-  { method: "PUT", path: "/api/admin/users/user-2/roles/guest" },
-  { method: "DELETE", path: "/api/admin/users/user-2/roles/guest" },
-  { method: "POST", path: "/api/admin/student-links", body: { studentId: "student-1", authUserId: "user-2" } },
-  { method: "DELETE", path: "/api/admin/student-links/student-1" },
-  {
-    method: "PUT",
-    path: "/api/admin/guest-access",
-    body: { authUserId: "user-2", projectId: "project-1", assigned: true }
-  }
-];
+const protectedRequests: Array<{ method: "GET" | "POST" | "PUT" | "DELETE" | "PATCH"; path: string; body?: unknown }> =
+  [
+    { method: "GET", path: "/api/admin/roles" },
+    { method: "PUT", path: "/api/admin/roles/guest", body: { permissions: ["guest.summary"] } },
+    { method: "GET", path: "/api/admin/access-options" },
+    { method: "GET", path: "/api/admin/users" },
+    { method: "PATCH", path: "/api/admin/users/user-2", body: { name: "Persona" } },
+    { method: "PUT", path: "/api/admin/users/user-2/roles/guest" },
+    { method: "DELETE", path: "/api/admin/users/user-2/roles/guest" },
+    { method: "POST", path: "/api/admin/student-links", body: { studentId: "student-1", authUserId: "user-2" } },
+    { method: "DELETE", path: "/api/admin/student-links/student-1" },
+    {
+      method: "PUT",
+      path: "/api/admin/guest-access",
+      body: { authUserId: "user-2", projectId: "project-1", assigned: true }
+    }
+  ];
 
 const createService = (isAdministrator = false) => {
   const repository = {
@@ -32,6 +35,8 @@ const createService = (isAdministrator = false) => {
     isAdministrator: vi.fn(async () => isAdministrator),
     configuredRolePermissions: vi.fn(async () => [{ role: "guest" as const, permission: "guest.summary" as const }]),
     siteAccessOptions: vi.fn(async () => ({ users: [], students: [], projects: [] })),
+    userDirectory: vi.fn(async (_query, _role, limit, offset) => ({ total: 0, limit, offset, users: [] })),
+    updateUserName: vi.fn(async () => undefined),
     updateRolePermissions: vi.fn(async () => undefined),
     updateUserRole: vi.fn(async () => undefined),
     updateAdministratorIdentity: vi.fn(async () => undefined),
@@ -106,6 +111,8 @@ describe("Access-control Express routes", () => {
       expect(repository.isAdministrator).toHaveBeenCalledWith(actor.id);
       expect(repository.configuredRolePermissions).not.toHaveBeenCalled();
       expect(repository.siteAccessOptions).not.toHaveBeenCalled();
+      expect(repository.userDirectory).not.toHaveBeenCalled();
+      expect(repository.updateUserName).not.toHaveBeenCalled();
       expect(repository.updateRolePermissions).not.toHaveBeenCalled();
       expect(repository.updateUserRole).not.toHaveBeenCalled();
       expect(repository.linkStudentIdentity).not.toHaveBeenCalled();
@@ -127,6 +134,20 @@ describe("Access-control Express routes", () => {
     const optionsResponse = await fetch(`${baseUrl}/api/admin/access-options`);
     expect(optionsResponse.status).toBe(200);
     await expect(optionsResponse.json()).resolves.toEqual({ users: [], students: [], projects: [] });
+
+    const directoryResponse = await fetch(`${baseUrl}/api/admin/users?q=Sebas&role=student&limit=25&offset=50`);
+    expect(directoryResponse.status).toBe(200);
+    await expect(directoryResponse.json()).resolves.toEqual({ total: 0, limit: 25, offset: 50, users: [] });
+    expect(repository.userDirectory).toHaveBeenCalledWith("Sebas", "student", 25, 50);
+
+    const updateResponse = await fetch(`${baseUrl}/api/admin/users/user-2`, {
+      method: "PATCH",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ name: "Nombre actualizado" })
+    });
+    expect(updateResponse.status).toBe(200);
+    await expect(updateResponse.json()).resolves.toEqual({ updated: true });
+    expect(repository.updateUserName).toHaveBeenCalledWith(actor.id, "user-2", "Nombre actualizado");
 
     const linkResponse = await fetch(`${baseUrl}/api/admin/student-links`, {
       method: "POST",

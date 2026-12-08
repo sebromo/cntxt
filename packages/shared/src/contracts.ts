@@ -48,6 +48,30 @@ export interface SiteAccessOptions {
   }>;
 }
 
+export interface AdminUserDirectoryEntry {
+  id: string;
+  authUserId: string | null;
+  name: string;
+  email: string;
+  roles: SiteRole[];
+  assignedRoles: SiteRole[];
+  source: "account" | "teacher" | "student";
+  academicEntity: "teacher" | "student" | null;
+  academicId: string | null;
+  emailVerified: boolean | null;
+}
+
+export interface AdminUserDirectoryResponse {
+  total: number;
+  limit: number;
+  offset: number;
+  users: AdminUserDirectoryEntry[];
+}
+
+export interface UpdateAdminUserRequest {
+  name: string;
+}
+
 export interface AuthOptions {
   passwordEnabled: boolean;
   googleEnabled: boolean;

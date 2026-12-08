@@ -3,6 +3,51 @@ import { expect, test } from "@playwright/test";
 const adminEmail = process.env.CNTXT_TEST_ADMIN_EMAIL;
 const adminPassword = process.env.CNTXT_TEST_ADMIN_PASSWORD;
 
+test("admin user directory filters, presents, and edits a selected profile", async ({ page }) => {
+  if (!adminEmail || !adminPassword) {
+    throw new Error("The integrated test stack must provide its disposable admin credentials.");
+  }
+
+  await page.goto("/");
+  await page.getByLabel("Correo institucional").fill(adminEmail);
+  await page.getByLabel("Contraseña", { exact: true }).fill(adminPassword);
+  await page.getByRole("button", { name: "Ingresar con correo y contraseña" }).click();
+  await page.getByRole("link", { name: "Administración", exact: true }).click();
+  await page.getByRole("button", { name: "Usuarios", exact: true }).click();
+
+  const search = page.getByRole("searchbox", { name: "Buscar usuario" });
+  const adminLocalPart = adminEmail.split("@")[0] ?? adminEmail;
+  await search.fill(adminLocalPart.slice(0, 5));
+  await page.getByLabel("Filtrar por rol").selectOption("administrator");
+
+  const directory = page.locator(".user-directory-table");
+  await expect(directory.getByText(adminEmail)).toBeVisible();
+  await expect(directory.locator("tbody tr").first()).toBeVisible();
+  await directory.getByRole("button").first().click();
+  const profile = page.locator(".user-profile");
+  await expect(profile).toBeVisible();
+  await expect(profile.getByLabel("Nombre para mostrar")).toBeVisible();
+  await expect(profile.locator(".admin-status")).toHaveText("Correo institucional verificado");
+
+  const name = profile.getByLabel("Nombre para mostrar");
+  const initialName = await name.inputValue();
+  const guestRole = profile.locator(".user-role-editor").getByRole("checkbox", { name: "Invitado" });
+  const initialGuestRole = await guestRole.isChecked();
+  try {
+    await name.fill(`${initialName} editado`);
+    await guestRole.setChecked(!initialGuestRole);
+    await profile.getByRole("button", { name: "Guardar cambios" }).click();
+    await expect(profile.getByRole("heading", { name: `${initialName} editado` })).toBeVisible();
+    await expect(guestRole).toBeChecked({ checked: !initialGuestRole });
+  } finally {
+    await name.fill(initialName);
+    await guestRole.setChecked(initialGuestRole);
+    const save = profile.getByRole("button", { name: "Guardar cambios" });
+    if (await save.isEnabled()) await save.click();
+    await expect(profile.getByRole("heading", { name: initialName })).toBeVisible();
+  }
+});
+
 test("saves changed role permissions together in a compact layout", async ({ page }) => {
   if (!adminEmail || !adminPassword) {
     throw new Error("The integrated test stack must provide its disposable admin credentials.");

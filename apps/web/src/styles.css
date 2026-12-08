@@ -1178,6 +1178,121 @@ button.admin-list-row:hover {
   gap: 10px;
   margin-top: 12px;
 }
+.user-directory-toolbar {
+  display: grid;
+  grid-template-columns: minmax(240px, 2fr) minmax(180px, 1fr);
+  gap: 12px;
+  align-items: end;
+}
+.user-directory-toolbar .field-label {
+  margin: 0;
+}
+.user-directory-table {
+  max-height: min(60vh, 680px);
+  overflow: auto;
+}
+.user-directory-table .admin-table {
+  min-width: 720px;
+}
+.user-directory-selected {
+  background: var(--surface-soft);
+}
+.user-profile-details {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  margin: 16px 0;
+}
+.user-profile-details > div {
+  min-width: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface-soft);
+}
+.user-profile-details dt {
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 700;
+}
+.user-profile-details dd {
+  margin: 4px 0 0;
+  overflow-wrap: anywhere;
+  font-size: 13px;
+}
+.user-role-editor {
+  min-width: 0;
+  margin: 16px 0 0;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+.user-name-field,
+.student-link-editor {
+  max-width: 720px;
+}
+.student-link-editor {
+  display: grid;
+  gap: 8px;
+  margin: 14px 0;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+.student-link-editor .field-label {
+  margin: 0;
+}
+.course-groups-workspace {
+  display: grid;
+  gap: 12px;
+}
+.course-group-toolbar {
+  grid-template-columns: minmax(180px, 1fr) auto auto;
+}
+.course-groups-workspace .admin-table {
+  min-width: 560px;
+}
+.group-record-form {
+  margin-top: 12px;
+  padding: 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+.user-role-editor legend {
+  padding: 0 6px;
+  color: var(--primary-dark);
+  font-size: 13px;
+  font-weight: 700;
+}
+.user-role-options {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px 14px;
+}
+.user-role-option {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  font-size: 12px;
+}
+.user-role-option input {
+  margin: 2px 0 0;
+}
+.user-role-option small {
+  color: var(--muted);
+}
+.user-project-access {
+  display: grid;
+  gap: 8px;
+  margin-top: 16px;
+}
+.user-project-access h4 {
+  margin: 0;
+  color: var(--primary-dark);
+}
 .record-toolbar {
   display: grid;
   grid-template-columns: minmax(140px, 0.8fr) minmax(180px, 1.4fr) minmax(120px, 0.8fr) auto auto;
@@ -1323,6 +1438,16 @@ button.admin-list-row:hover {
   }
   .record-toolbar {
     grid-template-columns: 1fr;
+  }
+  .user-directory-toolbar,
+  .user-profile-details,
+  .user-role-options,
+  .course-group-toolbar {
+    grid-template-columns: 1fr;
+  }
+  .user-directory-table {
+    max-height: none;
+    overflow: visible;
   }
   .record-toolbar .button {
     width: 100%;

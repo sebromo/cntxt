@@ -3,13 +3,14 @@ import type { SitePermission } from "../../api";
 import { AcademicAdminFeature } from "../academic-admin";
 import { BrandingWorkspace } from "../branding";
 import { AuditWorkspace } from "./AuditWorkspace";
+import { AdminUsersWorkspace } from "./AdminUsersWorkspace";
 import { RolePermissionsWorkspace } from "./SiteAccessWorkspace";
 
 const ServerAdminPanel = lazy(() =>
   import("../server-administration/index").then((module) => ({ default: module.ServerAdminPanel }))
 );
 
-type AdminTab = "academic" | "audit" | "roles" | "branding" | "server";
+type AdminTab = "academic" | "users" | "audit" | "roles" | "branding" | "server";
 
 export function AdminPanel({
   onClose,
@@ -41,7 +42,7 @@ export function AdminPanel({
     ...(isSiteAdmin || permissions.includes("academic.import") || permissions.includes("academic.manage")
       ? (["academic"] as const)
       : []),
-    ...(isSiteAdmin ? (["audit", "roles", "branding", "server"] as const) : [])
+    ...(isSiteAdmin ? (["users", "audit", "roles", "branding", "server"] as const) : [])
   ];
   useEffect(() => {
     if (!tabs.includes(tab)) setTab(tabs[0] ?? "academic");
@@ -81,13 +82,15 @@ export function AdminPanel({
           >
             {item === "academic"
               ? "Datos académicos"
-              : item === "audit"
-                ? "Auditoría"
-                : item === "roles"
-                  ? "Roles y accesos"
-                  : item === "branding"
-                    ? "Marca del sitio"
-                    : "Servidor"}
+              : item === "users"
+                ? "Usuarios"
+                : item === "audit"
+                  ? "Auditoría"
+                  : item === "roles"
+                    ? "Roles y accesos"
+                    : item === "branding"
+                      ? "Marca del sitio"
+                      : "Servidor"}
           </button>
         ))}
       </nav>
@@ -104,8 +107,9 @@ export function AdminPanel({
       {tab === "academic" && (
         <AcademicAdminFeature isSiteAdmin={isSiteAdmin} permissions={permissions} onDirtyChange={reportDirty} />
       )}
+      {tab === "users" && <AdminUsersWorkspace onDirtyChange={reportDirty} />}
       {tab === "audit" && <AuditWorkspace setError={setError} />}
-      {tab === "roles" && <RolePermissionsWorkspace onDirtyChange={reportDirty} />}
+      {tab === "roles" && <RolePermissionsWorkspace onDirtyChange={reportDirty} view="roles" />}
       {tab === "branding" && <BrandingWorkspace onBannerUrlChange={onBannerUrlChange} onDirtyChange={reportDirty} />}
       {tab === "server" && (
         <Suspense
