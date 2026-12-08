@@ -28,6 +28,7 @@ const createService = (isAdministrator = false) => {
       roles: ["guest" as const],
       permissions: ["guest.summary" as const]
     })),
+    reconcileAcademicIdentity: vi.fn(async () => undefined),
     isAdministrator: vi.fn(async () => isAdministrator),
     configuredRolePermissions: vi.fn(async () => [{ role: "guest" as const, permission: "guest.summary" as const }]),
     siteAccessOptions: vi.fn(async () => ({ users: [], students: [], projects: [] })),

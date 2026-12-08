@@ -22,7 +22,11 @@ Identity management is deliberately not a single persistence module: Better
 Auth in the API authenticates users and manages sessions; teacher-to-account
 links belong to academic administration, student-to-account links belong to
 access control, and team/evaluation workflows consume those established
-identities. Email equality alone is not an identity link.
+identities. The shared PostgreSQL identity-reconciliation adapter creates links
+only for verified, allowlisted accounts with a unique exact match to an
+actively assigned imported academic identity. It runs from authenticated
+access-control requests and within the academic-import application transaction;
+ambiguous or conflicting claims are audited rather than assigned arbitrarily.
 
 For each application module, the feature service owns use-case sequencing and
 business authorization; domain policies own pure rules; application ports

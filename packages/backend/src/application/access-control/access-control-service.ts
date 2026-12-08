@@ -20,6 +20,10 @@ export class AccessControlService implements ProjectPermissionPort, SiteAuthoriz
     return this.repository.siteAccessForUser(authUserId);
   }
 
+  reconcileAcademicIdentity(authUserId: string, allowedDomains: readonly string[]): Promise<void> {
+    return this.repository.reconcileAcademicIdentity(authUserId, allowedDomains);
+  }
+
   async hasPermission(authUserId: string, permission: SitePermission): Promise<boolean> {
     return hasSitePermission(await this.repository.siteAccessForUser(authUserId), permission);
   }

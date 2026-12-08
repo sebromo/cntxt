@@ -95,7 +95,7 @@ run_interactive_wizard() {
   export CNTXT_ADMIN_EMAIL=admin@institution.example
   export CNTXT_ADMIN_NAME="CNTXT Administrator"
   unset CNTXT_INSTALL_CONFIRM CNTXT_COMPOSE_FILE CNTXT_DATABASE_URL
-  export -f docker
+  declare -f docker >"$root/fake-docker.sh"
   local answers
   answers=$'https://cntxt.example.test\nadmin@institution.example\nCNTXT Administrator\nnot-a-real-test-password\nnot-a-real-test-password\n'
   if [[ "$database_choice" == 2 ]]; then
@@ -109,7 +109,7 @@ run_interactive_wizard() {
     printf '%s\n' "$answer"
     sleep 0.1
   done < <(printf '%s' "$answers") |
-    script -qefc "bash -c 'source \"$SCRIPT_DIR/install.sh\"; ROOT_DIR=\"\$TEST_ROOT_DIR\"; INSTALL_MARKER=\"\$ROOT_DIR/.cntxt-installation\"; COMPOSE_FILE=\"\$TEST_COMPOSE_FILE\"; require_install_prerequisites() { :; }; resume_interrupted_install() { write_installation_state complete; }; fresh_wizard'" /dev/null \
+    script -qefc "bash -c 'source \"\$TEST_ROOT_DIR/fake-docker.sh\"; source \"$SCRIPT_DIR/install.sh\"; ROOT_DIR=\"\$TEST_ROOT_DIR\"; INSTALL_MARKER=\"\$ROOT_DIR/.cntxt-installation\"; COMPOSE_FILE=\"\$TEST_COMPOSE_FILE\"; require_install_prerequisites() { :; }; resume_interrupted_install() { write_installation_state complete; }; fresh_wizard'" /dev/null \
       >"$root/interactive-output.log" 2>&1; then
     :
   else

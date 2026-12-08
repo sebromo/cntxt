@@ -9,6 +9,7 @@ const access: SiteAccess = { isAdmin: false, roles: ["guest"], permissions: ["gu
 const repositoryMock = (administrator = false) => {
   const repository = {
     siteAccessForUser: vi.fn(async () => access),
+    reconcileAcademicIdentity: vi.fn(async () => undefined),
     isAdministrator: vi.fn(async (authUserId: string) => Boolean(administrator && authUserId)),
     configuredRolePermissions: vi.fn(async () => [{ role: "guest" as const, permission: "guest.summary" as const }]),
     siteAccessOptions: vi.fn(async () => ({ users: [], students: [], projects: [] })),

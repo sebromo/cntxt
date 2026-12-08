@@ -89,7 +89,7 @@ export function AdminPanel({
             {item === "academic"
               ? "Datos académicos"
               : item === "identities"
-                ? "Vínculos docentes"
+                ? "Identidades académicas"
                 : item === "audit"
                   ? "Auditoría"
                   : item === "roles"

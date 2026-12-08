@@ -10,6 +10,14 @@ interface PortalHomeProps {
   onNavigate: (view: PortalView) => void;
 }
 
+const roleLabels: Record<string, string> = {
+  administrator: "Administrador",
+  administrative: "Gestor",
+  teacher: "Docente",
+  student: "Estudiante",
+  guest: "Invitado"
+};
+
 export function PortalHome({ bannerUrl, userName, roles, navItems, onNavigate }: PortalHomeProps) {
   const [bannerUnavailable, setBannerUnavailable] = useState(false);
 
@@ -17,7 +25,10 @@ export function PortalHome({ bannerUrl, userName, roles, navItems, onNavigate }:
     <section className="portal-home" aria-labelledby="portal-home-title">
       <span className="eyebrow">CNTXT · ESPACIO DE TRABAJO</span>
       <h1 id="portal-home-title">Bienvenido{userName ? `, ${userName}` : ""}</h1>
-      <p>Accede a las herramientas disponibles para tus roles: {roles.join(", ") || "sin rol asignado"}.</p>
+      <p>
+        Accede a las herramientas disponibles para tus roles:{" "}
+        {roles.map((role) => roleLabels[role] ?? role).join(", ") || "sin rol asignado"}.
+      </p>
       {bannerUnavailable ? (
         <div
           className="institution-banner institution-banner-fallback"

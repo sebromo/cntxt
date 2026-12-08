@@ -15,6 +15,7 @@ import {
 } from "../../../domain/access-control/policy";
 import type { BackendEnv } from "../../../env";
 import { withClient } from "../../../db/postgres";
+import { reconcileAcademicIdentities } from "./academic-identity-reconciliation";
 
 type TransactionClient = Pick<Client, "query">;
 
@@ -81,6 +82,12 @@ export class PostgresAccessControlRepository implements AccessControlRepository 
         roles.rows.map((row) => row.role_code),
         permissions.rows.map((row) => row.permission_code)
       );
+    });
+  }
+
+  async reconcileAcademicIdentity(authUserId: string, allowedDomains: readonly string[]): Promise<void> {
+    await inTransaction(this.env, async (client) => {
+      await reconcileAcademicIdentities(client, authUserId, allowedDomains, authUserId);
     });
   }
 

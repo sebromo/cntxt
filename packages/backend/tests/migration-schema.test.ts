@@ -56,6 +56,10 @@ const serverAdministrationSql = readFile(
   new URL("../src/db/migrations/016_server_administration.sql", import.meta.url),
   "utf8"
 );
+const academicIdentityLinkSourceSql = readFile(
+  new URL("../src/db/migrations/017_academic_identity_link_source.sql", import.meta.url),
+  "utf8"
+);
 
 describe("initial CNTXT PostgreSQL migration", () => {
   it("creates the relational entities in the isolated schema", async () => {
@@ -232,6 +236,15 @@ describe("initial CNTXT PostgreSQL migration", () => {
     expect(sql).toContain("session_lifetime_minutes");
     expect(sql).toContain("maintenance_enabled");
     expect(sql).not.toMatch(/\b(TRUNCATE|DELETE FROM)\b/i);
+  });
+
+  it("tracks automatic and administrator-managed academic identity links without changing existing links", async () => {
+    const sql = await academicIdentityLinkSourceSql;
+    expect(sql).toContain("ALTER TABLE cntxt.teacher_auth_links");
+    expect(sql).toContain("ALTER TABLE cntxt.student_auth_links");
+    expect(sql).toContain("link_source text NOT NULL DEFAULT 'manual'");
+    expect(sql).toContain("link_source IN ('manual', 'automatic')");
+    expect(sql).not.toMatch(/\b(DROP|TRUNCATE|DELETE)\b/i);
   });
 
   it("adds institutional student email without changing existing identifiers", async () => {

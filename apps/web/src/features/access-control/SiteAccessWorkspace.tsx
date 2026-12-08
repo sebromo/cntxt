@@ -16,9 +16,17 @@ const permissionLabels: Record<SitePermission, string> = {
 
 const roleOptions: Array<{ code: "administrator" | "administrative" | "guest"; label: string }> = [
   { code: "administrator", label: "Administrador" },
-  { code: "administrative", label: "Administrativo" },
+  { code: "administrative", label: "Gestor" },
   { code: "guest", label: "Invitado" }
 ];
+
+const roleLabels: Record<string, string> = {
+  administrator: "Administrador",
+  administrative: "Gestor",
+  teacher: "Docente",
+  student: "Estudiante",
+  guest: "Invitado"
+};
 
 const errorText = (error: unknown): string =>
   error instanceof Error ? error.message : "No fue posible completar la operación.";
@@ -235,7 +243,10 @@ export function RolePermissionsWorkspace({ onDirtyChange }: { onDirtyChange: (di
             {access ? `${access.users.length} cuentas` : accessLoaded ? "No disponible" : "Cargando…"}
           </span>
         </div>
-        <p>Docentes se habilitan con su vínculo docente; estudiantes requieren un vínculo académico explícito.</p>
+        <p>
+          Docentes y estudiantes se reconocen automáticamente cuando su correo institucional verificado coincide de
+          forma única con una identidad académica importada. Los demás roles se administran por separado.
+        </p>
         <div className="record-form-grid">
           <label className="field-label">
             Cuenta verificada
@@ -299,7 +310,9 @@ export function RolePermissionsWorkspace({ onDirtyChange }: { onDirtyChange: (di
                     <br />
                     <small>{user.email}</small>
                   </td>
-                  <td data-label="Roles">{user.roles.join(", ") || "Sin rol"}</td>
+                  <td data-label="Roles">
+                    {user.roles.map((role) => roleLabels[role] ?? role).join(", ") || "Sin rol"}
+                  </td>
                   <td data-label="Acciones">
                     <div className="button-row compact">
                       {roleOptions
@@ -354,43 +367,46 @@ export function RolePermissionsWorkspace({ onDirtyChange }: { onDirtyChange: (di
 
       <section className="admin-section" aria-labelledby="student-link-heading">
         <div className="admin-section-title">
-          <h3 id="student-link-heading">Vinculación manual de estudiantes</h3>
+          <h3 id="student-link-heading">Identidades estudiantiles</h3>
         </div>
-        <p>Verifica la identidad académica antes de vincular; no se realizan asociaciones automáticas por correo.</p>
-        <div className="record-form-grid">
-          <label className="field-label">
-            Cuenta institucional verificada
-            <select value={studentUserId} disabled={busy} onChange={(event) => setStudentUserId(event.target.value)}>
-              <option value="">Selecciona una cuenta</option>
-              {unlinkedUsers.map((user) => (
-                <option key={user.id} value={user.id}>
-                  {user.name} — {user.email}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className="field-label">
-            Registro académico
-            <select value={studentId} disabled={busy} onChange={(event) => setStudentId(event.target.value)}>
-              <option value="">Selecciona un estudiante</option>
-              {unlinkedStudents.map((student) => (
-                <option key={student.id} value={student.id}>
-                  {student.lastName}, {student.firstName} — {student.id}
-                  {student.institutionalEmail ? ` · ${student.institutionalEmail}` : ""}
-                </option>
-              ))}
-            </select>
-          </label>
-          <div className="button-row">
-            <button
-              className="button primary"
-              disabled={busy || !studentUserId || !studentId}
-              onClick={() => void linkStudent()}
-            >
-              Vincular cuenta
-            </button>
+        <p>Los vínculos se crean automáticamente al ingresar la cuenta o aplicar una importación académica.</p>
+        <details className="admin-subsection">
+          <summary>Resolver una excepción de vinculación</summary>
+          <div className="record-form-grid">
+            <label className="field-label">
+              Cuenta institucional verificada
+              <select value={studentUserId} disabled={busy} onChange={(event) => setStudentUserId(event.target.value)}>
+                <option value="">Selecciona una cuenta</option>
+                {unlinkedUsers.map((user) => (
+                  <option key={user.id} value={user.id}>
+                    {user.name} — {user.email}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="field-label">
+              Registro académico
+              <select value={studentId} disabled={busy} onChange={(event) => setStudentId(event.target.value)}>
+                <option value="">Selecciona un estudiante</option>
+                {unlinkedStudents.map((student) => (
+                  <option key={student.id} value={student.id}>
+                    {student.lastName}, {student.firstName} — {student.id}
+                    {student.institutionalEmail ? ` · ${student.institutionalEmail}` : ""}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <div className="button-row">
+              <button
+                className="button primary"
+                disabled={busy || !studentUserId || !studentId}
+                onClick={() => void linkStudent()}
+              >
+                Vincular cuenta
+              </button>
+            </div>
           </div>
-        </div>
+        </details>
         <div className="admin-table-wrap">
           <table className="admin-table">
             <thead>

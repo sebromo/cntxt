@@ -5,8 +5,9 @@ This document records CNTXT's domain rules and product behavior. Runtime enforce
 ## 1. Identity and Group Access
 
 - Node authenticates users through Better Auth sessions and enforces configured institutional email domains. When Google OAuth is enabled, the provider must return a verified institutional email.
-- A teacher account must be explicitly linked by an administrator to an academic teacher ID. The link uses a Better Auth user ID and verified provider identity; email equality alone never grants group access.
-- Student accounts are linked manually by a site administrator to an existing student identification. No email match automatically grants student access.
+- A teacher account is linked to an imported teacher identity only when a verified Better Auth account's normalized email belongs to an allowed institutional domain and matches that identity exactly and uniquely. The teacher must have an active academic group assignment; resource access still checks the specific period and group.
+- Student accounts are linked automatically under the same verified-domain, exact-and-unique email rule when the imported student has an active enrollment. Resource access still checks the specific period, group, enrollment, and team membership.
+- Identity reconciliation runs both for authenticated API users and inside academic-import application transactions, so either event may happen first. It is idempotent; ambiguous matches and identities claimed by another account are not linked and are recorded for administrator review. Administrators may manually resolve verified exceptions.
 - Administrators retain full site control. The administrator panel can assign administrative-data or guest roles and edit the supported permissions for teacher, student, administrative, and guest roles. Server routes enforce those permissions; navigation visibility is not an authorization boundary.
 - Administrative users may import and manage academic records and consult published results, but cannot administer site security. Guests see only assigned project summaries, without student identities, team submissions, or evaluations.
 - Groups and enrollments are retrieved for the configured academic period.
@@ -62,7 +63,7 @@ This document records CNTXT's domain rules and product behavior. Runtime enforce
 
 ## 4. Migration and Data Handling
 
-- Administrative record creation, local overrides, teacher identity links, import confirmation, and allowlist changes are auditable. Admin access is granted by verified Better Auth user ID, not email.
+- Administrative record creation, local overrides, automatic and manual academic identity links, import confirmation, and allowlist changes are auditable. Admin access is granted by verified Better Auth user ID, not email.
 - Site-role, role-permission, student-link, and guest-project changes are audited. The final site administrator cannot be removed.
 - Historical data provisioning is managed separately from this application's runtime and source-data flow.
 - The pre-import inspection reports counts and conflicts only. It must not expose personal data or write database records.

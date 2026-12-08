@@ -33,7 +33,8 @@ export interface AppDependencies {
   serverAdministration: Parameters<typeof createServerAdministrationRouter>[0];
   projects: Parameters<typeof createProjectRouter>[0];
   academicAdministration: Parameters<typeof createAcademicAdminRouter>[0];
-  accessControl: Parameters<typeof createAccessControlRouter>[0] & Pick<AccessControlService, "isAdministrator">;
+  accessControl: Parameters<typeof createAccessControlRouter>[0] &
+    Pick<AccessControlService, "isAdministrator" | "reconcileAcademicIdentity">;
   academicData: Parameters<typeof createAcademicDataRouter>[0];
   databaseHealth: DatabaseHealthPort;
   academicImports: Parameters<typeof createAcademicImportsRouter>[0];
@@ -98,6 +99,7 @@ export const createApp = (dependencies: AppDependencies) => {
       });
       return null;
     }
+    await accessControl.reconcileAcademicIdentity(user.id, snapshot.allowedDomains);
     return { id: user.id, email: user.email, name: user.name };
   };
   const requireMutationOrigin: RequestHandler = (request, response, next) => {

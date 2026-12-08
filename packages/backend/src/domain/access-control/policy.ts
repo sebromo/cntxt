@@ -10,7 +10,7 @@ const roleLabels: Record<SiteRole, string> = {
   administrator: "Administrador",
   teacher: "Docente",
   student: "Estudiante",
-  administrative: "Administrativo",
+  administrative: "Gestor",
   guest: "Invitado"
 };
 
