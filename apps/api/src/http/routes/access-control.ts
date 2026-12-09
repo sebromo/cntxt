@@ -44,6 +44,8 @@ const statusFor = (code: string): number => {
   if (
     [
       "INVALID_ROLE",
+      "INVALID_ROLE_LIST",
+      "PROTECTED_ROLE",
       "INVALID_ROLE_PERMISSIONS",
       "INVALID_STUDENT_LINK",
       "INVALID_GUEST_ACCESS",
@@ -88,6 +90,7 @@ export const createAccessControlRouter = (
     | "userDirectory"
     | "updateUserName"
     | "updateUserRole"
+    | "updateUserRoles"
     | "guestProjectOptions"
     | "updateGuestProjectAccess"
   >,
@@ -177,6 +180,19 @@ export const createAccessControlRouter = (
         academic: isAcademicDirectoryFilter(academic) ? academic : "all"
       };
       sendJson(response, await service.userDirectory(actor.id, search, role, limit, offset, filters));
+    })
+  );
+  router.put(
+    "/api/admin/users/:authUserId/roles",
+    execute(resolveActor, async (request, response, actor) => {
+      const authUserId = singleParam(request, "authUserId");
+      const roles = isRecord(request.body) ? request.body.roles : null;
+      if (!authUserId || !Array.isArray(roles) || !roles.every((role): role is string => typeof role === "string")) {
+        sendJson(response, { error: { code: "INVALID_ROLE_LIST", message: "La lista de roles no es válida." } }, 422);
+        return;
+      }
+      await service.updateUserRoles(actor.id, authUserId, roles);
+      sendJson(response, { updated: true });
     })
   );
   router.put(

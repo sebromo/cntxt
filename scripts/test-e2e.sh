@@ -208,6 +208,9 @@ test_origin="$web_origin"
 printf 'Running the academic-import PostgreSQL integration suite on an isolated database.\n'
 env -u AUTH_TEST_DATABASE_URL -u CNTXT_IMPORT_TEST_DATABASE_URL \
   DATABASE_URL="$import_database_url" \
+  npm run db:migrate-auth -w @cntxt/api
+env -u AUTH_TEST_DATABASE_URL -u CNTXT_IMPORT_TEST_DATABASE_URL \
+  DATABASE_URL="$import_database_url" \
   npm run db:migrate -w @cntxt/api
 env -u AUTH_TEST_DATABASE_URL \
   -u CNTXT_IMPORT_TEST_DATABASE_URL \

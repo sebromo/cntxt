@@ -18,6 +18,9 @@ import academicIdentityLinkSource from "./migrations/017_academic_identity_link_
 import assignableAcademicRoles from "./migrations/018_assignable_academic_roles.sql";
 import derivedAcademicRoles from "./migrations/019_derived_academic_roles.sql";
 import studentEmailOverrides from "./migrations/020_student_email_overrides.sql";
+import accountManagedAcademicRoles from "./migrations/021_account_managed_academic_roles.sql";
+import normalizedAccountEmails from "./migrations/022_normalized_account_emails.sql";
+import legacyIdentityEmailReport from "./migrations/023_legacy_identity_email_report.sql";
 import type { BackendEnv } from "../env";
 import { assertPostgres19, withClient } from "./postgres";
 import { validateAppliedMigrationHistory, type AppliedMigration } from "./migration-history";
@@ -42,7 +45,10 @@ const migrations = [
   { version: 17, name: "academic_identity_link_source", sql: academicIdentityLinkSource },
   { version: 18, name: "assignable_academic_roles", sql: assignableAcademicRoles },
   { version: 19, name: "derived_academic_roles", sql: derivedAcademicRoles },
-  { version: 20, name: "student_email_overrides", sql: studentEmailOverrides }
+  { version: 20, name: "student_email_overrides", sql: studentEmailOverrides },
+  { version: 21, name: "account_managed_academic_roles", sql: accountManagedAcademicRoles },
+  { version: 22, name: "normalized_account_emails", sql: normalizedAccountEmails },
+  { version: 23, name: "legacy_identity_email_report", sql: legacyIdentityEmailReport }
 ] as const;
 
 interface DatabaseInspection {
@@ -89,6 +95,19 @@ const inspectWithClient = async (client: import("pg").Client): Promise<DatabaseI
           SELECT c.relname AS name, c.relkind::text AS kind
           FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
           WHERE n.nspname = 'cntxt'
+            AND NOT (
+              (c.relkind IN ('r', 'p') AND c.relname IN ('user', 'session', 'account', 'verification'))
+              OR (
+                c.relkind = 'i' AND EXISTS (
+                  SELECT 1
+                  FROM pg_index auth_index
+                  JOIN pg_class auth_table ON auth_table.oid = auth_index.indrelid
+                  WHERE auth_index.indexrelid = c.oid
+                    AND auth_table.relnamespace = n.oid
+                    AND auth_table.relname IN ('user', 'session', 'account', 'verification')
+                )
+              )
+            )
           UNION ALL
           SELECT p.proname, 'function'
           FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
@@ -97,6 +116,12 @@ const inspectWithClient = async (client: import("pg").Client): Promise<DatabaseI
           SELECT t.typname, 'type'
           FROM pg_type t JOIN pg_namespace n ON n.oid = t.typnamespace
           WHERE n.nspname = 'cntxt'
+            AND NOT EXISTS (
+              SELECT 1 FROM pg_class auth_table
+              WHERE auth_table.relnamespace = n.oid
+                AND auth_table.relname IN ('user', 'session', 'account', 'verification')
+                AND (auth_table.reltype = t.oid OR auth_table.reltype = t.typelem)
+            )
         ) objects
       ), '[]'::json) AS cntxt_objects,
       EXISTS (SELECT 1 FROM pg_namespace WHERE nspname = 'cntxt') AS cntxt_schema_exists,

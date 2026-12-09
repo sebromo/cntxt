@@ -19,11 +19,6 @@ import {
   type AcademicFields
 } from "../../domain/academic-admin/policy";
 
-const affectsAcademicIdentityReconciliation = (entity: AcademicEntity, field: string): boolean =>
-  ((entity === "teacher" || entity === "student") && field === "institutional_email") ||
-  (entity === "group" && field === "teacher_id") ||
-  (entity === "enrollment" && field === "course_status");
-
 export class AcademicAdminService {
   constructor(
     private readonly repository: AcademicAdminRepository,
@@ -64,19 +59,12 @@ export class AcademicAdminService {
             newValue: fields
           });
         });
-        if (
-          Object.keys(fields).some((field) => affectsAcademicIdentityReconciliation(entity, field)) &&
-          this.access.reconcileAcademicIdentities
-        ) {
-          await this.access.reconcileAcademicIdentities(actorId);
-        }
         return;
       }
 
       const auditKey = academicKeyForAudit(entity, key);
       const entries = validateAcademicOverrideFields(entity, fields);
       for (const [field, value] of entries) validateAcademicOverrideValue(entity, field, value);
-      let reconcileAfterWrite = false;
       await this.repository.transaction(async (transaction) => {
         for (const [field, value] of entries) {
           if (entity === "group" && field === "teacher_id" && value && !(await transaction.teacherExists(value))) {
@@ -86,9 +74,6 @@ export class AcademicAdminService {
           const previousValue = (await transaction.overrideValue(entity, auditKey, field)) ?? oldValue;
           if (previousValue === value) continue;
           await transaction.setOverride(actorId, entity, auditKey, field, value);
-          if (affectsAcademicIdentityReconciliation(entity, field)) {
-            reconcileAfterWrite = true;
-          }
           await transaction.recordAudit({
             actorId,
             action: "override_set",
@@ -100,9 +85,6 @@ export class AcademicAdminService {
           });
         }
       });
-      if (reconcileAfterWrite && this.access.reconcileAcademicIdentities) {
-        await this.access.reconcileAcademicIdentities(actorId);
-      }
     });
   }
 
@@ -125,9 +107,6 @@ export class AcademicAdminService {
           oldValue
         });
       });
-      if (affectsAcademicIdentityReconciliation(entity, field) && this.access.reconcileAcademicIdentities) {
-        await this.access.reconcileAcademicIdentities(actorId);
-      }
     });
   }
 

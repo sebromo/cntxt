@@ -21,8 +21,6 @@ export interface AdministratorIdentity {
 
 export interface AccessControlRepository {
   siteAccessForUser(authUserId: string): Promise<SiteAccess>;
-  reconcileAcademicIdentity(authUserId: string, allowedDomains: readonly string[]): Promise<void>;
-  reconcileAcademicIdentities(actorUserId: string, allowedDomains: readonly string[]): Promise<void>;
   isAdministrator(authUserId: string): Promise<boolean>;
   configuredRolePermissions(): Promise<Array<{ role: ConfigurableSiteRole; permission: SitePermission }>>;
   siteAccessOptions(): Promise<SiteAccessOptions>;
@@ -36,6 +34,7 @@ export interface AccessControlRepository {
   ): Promise<AdminPersonDirectoryResponse>;
   updateUserName(actorUserId: string, authUserId: string, name: string): Promise<void>;
   updateRolePermissions(actorUserId: string, role: ConfigurableSiteRole, permissions: SitePermission[]): Promise<void>;
+  updateUserRoles(actorUserId: string, authUserId: string, roles: AssignableSiteRole[]): Promise<void>;
   updateUserRole(actorUserId: string, authUserId: string, role: AssignableSiteRole, assign: boolean): Promise<void>;
   updateAdministratorRole(actorUserId: string, authUserId: string, assign: boolean): Promise<void>;
   updateAdministratorIdentity(

@@ -5,14 +5,17 @@ export const normalizeEmailDomains = (domains: string | readonly string[]): stri
   return [...new Set(values.map((domain) => domain.trim().replace(/^@/, "").toLowerCase()).filter(Boolean))];
 };
 
+export const normalizeInstitutionalEmail = (email: string): string => email.trim().toLowerCase();
+
 export const isEmailInAllowedDomains = (
   email: string | null | undefined,
   domains: string | readonly string[]
 ): boolean => {
   if (!email) return false;
-  const at = email.lastIndexOf("@");
+  const normalizedEmail = normalizeInstitutionalEmail(email);
+  const at = normalizedEmail.lastIndexOf("@");
   if (at < 1) return false;
-  return normalizeEmailDomains(domains).includes(email.slice(at + 1).toLowerCase());
+  return normalizeEmailDomains(domains).includes(normalizedEmail.slice(at + 1));
 };
 
 export type SiteBrandingThemeParseResult =

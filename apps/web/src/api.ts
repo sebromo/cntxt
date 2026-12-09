@@ -47,6 +47,7 @@ import type {
   TeacherEvaluationsResponse,
   UpdateResponse,
   UpdateAdminUserRequest,
+  UpdateUserRolesRequest,
   UpdateRolePermissionsRequest,
   UpdateUserRoleRequest,
   WriteAdminRecordRequest,
@@ -213,6 +214,11 @@ export const api = {
   updateSiteUserRole: (userId: string, role: UpdateUserRoleRequest["role"], assign: boolean) =>
     request<UpdateResponse>(`/api/admin/users/${encodeURIComponent(userId)}/roles/${encodeURIComponent(role)}`, {
       method: assign ? "PUT" : "DELETE"
+    }),
+  updateSiteUserRoles: (userId: string, roles: UpdateUserRolesRequest["roles"]) =>
+    request<UpdateResponse>(`/api/admin/users/${encodeURIComponent(userId)}/roles`, {
+      method: "PUT",
+      body: JSON.stringify({ roles } satisfies UpdateUserRolesRequest)
     }),
   updateAdminUserName: (userId: string, name: string) =>
     request<UpdateResponse>(`/api/admin/users/${encodeURIComponent(userId)}`, {

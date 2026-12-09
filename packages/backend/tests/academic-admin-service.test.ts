@@ -22,8 +22,7 @@ const makeService = (isManager = true, isAdmin = true) => {
   };
   const access = {
     hasAcademicManagePermission: vi.fn(async () => isManager),
-    isAdministrator: vi.fn(async () => isAdmin),
-    reconcileAcademicIdentities: vi.fn(async () => undefined)
+    isAdministrator: vi.fn(async () => isAdmin)
   };
   return { service: new AcademicAdminService(repository, access), repository, transaction, access };
 };
@@ -62,8 +61,8 @@ describe("academic administration application service", () => {
     });
   });
 
-  it("reconciles academic accounts after an institutional email correction commits", async () => {
-    const { service, access } = makeService();
+  it("applies academic email corrections without coupling them to account roles", async () => {
+    const { service, transaction } = makeService();
 
     await service.writeRecord(
       "actor-1",
@@ -72,8 +71,13 @@ describe("academic administration application service", () => {
       { institutional_email: "student@example.test" },
       false
     );
-
-    expect(access.reconcileAcademicIdentities).toHaveBeenCalledWith("actor-1");
+    expect(transaction.setOverride).toHaveBeenCalledWith(
+      "actor-1",
+      "student",
+      { student_id: "S-1" },
+      "institutional_email",
+      "student@example.test"
+    );
   });
 
   it("creates records and removes overrides with attributable audit entries", async () => {

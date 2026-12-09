@@ -58,6 +58,7 @@ If implementation changes affect Compose services, migration execution, database
 - Update the relevant scripts and `TESTING.md`.
 - Preserve test database isolation and automatic cleanup.
 - Ensure migrations complete successfully before dependent services and acceptance tests start.
+- Run Better Auth schema migrations before application SQL migrations, which depend on `cntxt."user"`.
 - Verify that cleanup can remove only resources created by the current isolated run.
 - Verify that no test environment can connect accidentally to institutional or production databases.
 

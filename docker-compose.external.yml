@@ -16,7 +16,7 @@ services:
       PUBLIC_URL: ${PUBLIC_URL:-}
       ALLOWED_ORIGIN: ${ALLOWED_ORIGIN:-http://localhost:8080}
       BETTER_AUTH_URL: ${BETTER_AUTH_URL:-http://localhost:8080}
-    command: ["sh", "-c", "node apps/api/dist/migrate.js && node apps/api/dist/migrate-auth.js"]
+    command: ["sh", "-c", "node apps/api/dist/migrate-auth.js && node apps/api/dist/migrate.js"]
     extra_hosts:
       - "host.docker.internal:host-gateway"
     restart: "no"

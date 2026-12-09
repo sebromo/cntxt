@@ -109,8 +109,8 @@ Preserve Better Auth and database-backed sessions unless a specific, demonstrate
 - Verify institutional email identity and domain independently.
 - Never treat an OAuth hosted-domain hint as proof of authorization.
 - Do not allow unrestricted public registration.
-- Do not automatically link an application account to a teacher record merely because email addresses match.
-- Require explicit and authorized identity linking.
+- Keep the Better Auth account as the authoritative user identity; use exact normalized institutional-email matches only to resolve supplementary academic records.
+- Never infer or change site roles from academic records, imports, email matches, or legacy identity-link tables; administrators assign ordinary roles explicitly.
 - Enforce teacher access to assigned groups and projects on the server.
 - Enforce administrative privileges on the server.
 - Do not rely on hidden buttons or frontend route guards as authorization.

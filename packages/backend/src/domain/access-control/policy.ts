@@ -42,8 +42,7 @@ export const isSiteRole = (role: string): role is SiteRole => Object.hasOwn(role
 export const isConfigurableSiteRole = (role: string): role is ConfigurableSiteRole =>
   Object.hasOwn(rolePermissions, role);
 
-export const isAssignableSiteRole = (role: string): role is AssignableSiteRole =>
-  role === "administrative" || role === "guest";
+export const isAssignableSiteRole = (role: string): role is AssignableSiteRole => isConfigurableSiteRole(role);
 
 export const availablePermissionsForRole = (role: ConfigurableSiteRole): readonly SitePermission[] =>
   rolePermissions[role];
@@ -56,15 +55,16 @@ export const resolveSiteAccess = (
   roles: readonly SiteRole[],
   permissions: readonly SitePermission[]
 ): SiteAccess => {
-  if (isAdmin) {
-    return { isAdmin: true, roles: ["administrator"], permissions: [...SITE_PERMISSIONS] };
-  }
   const assignedRoles = new Set(roles);
+  const ordinaryRoles = (Object.keys(roleLabels) as SiteRole[]).filter(
+    (role) => role !== "administrator" && assignedRoles.has(role)
+  );
+  if (isAdmin) {
+    return { isAdmin: true, roles: ["administrator", ...ordinaryRoles], permissions: [...SITE_PERMISSIONS] };
+  }
   return {
     isAdmin: false,
-    roles: (Object.keys(roleLabels) as SiteRole[]).filter(
-      (role) => role !== "administrator" && assignedRoles.has(role)
-    ),
+    roles: ordinaryRoles,
     permissions: [...permissions]
   };
 };

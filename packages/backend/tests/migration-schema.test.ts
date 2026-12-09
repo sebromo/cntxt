@@ -68,6 +68,18 @@ const studentEmailOverridesSql = readFile(
   new URL("../src/db/migrations/020_student_email_overrides.sql", import.meta.url),
   "utf8"
 );
+const accountManagedAcademicRolesSql = readFile(
+  new URL("../src/db/migrations/021_account_managed_academic_roles.sql", import.meta.url),
+  "utf8"
+);
+const normalizedAccountEmailsSql = readFile(
+  new URL("../src/db/migrations/022_normalized_account_emails.sql", import.meta.url),
+  "utf8"
+);
+const legacyIdentityEmailReportSql = readFile(
+  new URL("../src/db/migrations/023_legacy_identity_email_report.sql", import.meta.url),
+  "utf8"
+);
 
 describe("initial CNTXT PostgreSQL migration", () => {
   it("creates the relational entities in the isolated schema", async () => {
@@ -237,6 +249,40 @@ describe("initial CNTXT PostgreSQL migration", () => {
     expect(sql).toContain("role_code IN ('teacher', 'student')");
     expect(sql).toContain("CHECK (role_code IN ('administrative', 'guest'))");
     expect(sql).not.toContain("DROP TABLE");
+  });
+
+  it("restores only explicitly archived teacher and student role assignments", async () => {
+    const sql = await accountManagedAcademicRolesSql;
+
+    expect(sql).toContain("CHECK (role_code IN ('teacher', 'student', 'administrative', 'guest'))");
+    expect(sql).toContain("legacy_academic_role_assignment_archived");
+    expect(sql).toContain('JOIN cntxt."user" account');
+    expect(sql).toContain("audit.field_name IN ('teacher', 'student')");
+    expect(sql).toContain("audit.old_value");
+    expect(sql).toContain("ON CONFLICT (auth_user_id, role_code) DO NOTHING");
+    expect(sql).not.toMatch(/teacher_auth_links|student_auth_links/);
+    expect(sql).not.toMatch(/\b(DROP TABLE|TRUNCATE)\b/i);
+  });
+
+  it("preflights normalized account-email uniqueness without merging accounts", async () => {
+    const sql = await normalizedAccountEmailsSql;
+
+    expect(sql).toContain("GROUP BY lower(btrim(email))");
+    expect(sql).toContain("HAVING count(*) > 1");
+    expect(sql).toContain("RAISE EXCEPTION");
+    expect(sql).toContain("CREATE UNIQUE INDEX cntxt_user_normalized_email_unique_idx");
+    expect(sql).not.toMatch(/\b(UPDATE|DELETE FROM|DROP TABLE|TRUNCATE)\b/i);
+  });
+
+  it("records legacy link mismatches and ambiguous academic email matches", async () => {
+    const sql = await legacyIdentityEmailReportSql;
+
+    expect(sql).toContain("'legacy_identity_email_match_report'");
+    expect(sql).toContain("'academic_email_match_ambiguous'");
+    expect(sql).toContain("count(DISTINCT teacher.teacher_id) > 1");
+    expect(sql).toContain("count(DISTINCT student.student_id) > 1");
+    expect(sql).toContain("Legacy identity link retained for compatibility");
+    expect(sql).not.toMatch(/\b(DROP TABLE|TRUNCATE)\b/i);
   });
 
   it("allows audited student institutional-email overrides for identity correction", async () => {

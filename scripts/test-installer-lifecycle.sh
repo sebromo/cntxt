@@ -156,7 +156,7 @@ verify_internal_installation() {
 new_project "$MIGRATION_PROJECT" docker-compose.yml
 migration_dir="$NEW_PROJECT_DIR"
 cp "$migration_dir/docker-compose.yml" "$TMP_DIR/migration-compose.yml"
-sed -i 's|node apps/api/dist/migrate.js && node apps/api/dist/migrate-auth.js|exit 1|' \
+sed -i 's|node apps/api/dist/migrate-auth.js && node apps/api/dist/migrate.js|exit 1|' \
   "$migration_dir/docker-compose.yml"
 if run_installer "$MIGRATION_PROJECT" "$migration_dir" docker-compose.yml install >"$MIGRATION_LOG" 2>&1; then
   fail "The expected migration failure was not observed."

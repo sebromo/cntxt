@@ -9,6 +9,8 @@ import {
 
 const pageSize = 50;
 const roleOptions: Array<{ code: AssignableSiteRole; label: string }> = [
+  { code: "teacher", label: "Docente" },
+  { code: "student", label: "Estudiante" },
   { code: "administrative", label: "Gestor" },
   { code: "guest", label: "Invitado" }
 ];
@@ -22,16 +24,18 @@ const roleLabels: Record<SiteRole, string> = {
 const errorText = (error: unknown): string =>
   error instanceof Error ? error.message : "No fue posible completar la operación.";
 
-const accountLabel = (person: AdminUserDirectoryEntry): string => {
-  if (!person.account) return "Sin cuenta de acceso";
-  if (!person.account.emailVerified) return "Pendiente de verificación";
-  return person.academicIdentities.length ? "Cuenta de acceso vinculada" : "Cuenta de acceso disponible";
-};
-
 const participationLabel = (person: AdminUserDirectoryEntry): string =>
-  person.academicRoles.length
-    ? person.academicRoles.map((role) => roleLabels[role]).join(" y ")
-    : "Sin participación académica registrada";
+  person.participations.length
+    ? [...new Set(person.participations.map((participation) => roleLabels[participation.role]))].join(" y ")
+    : person.academicIdentities.length
+      ? "Información académica importada"
+      : "Sin información académica importada";
+
+const assignedRoleLabels = (person: AdminUserDirectoryEntry): string =>
+  [
+    ...(person.isAdministrator ? [roleLabels.administrator] : []),
+    ...person.assignedRoles.map((assignedRole) => roleLabels[assignedRole])
+  ].join(", ") || "Sin roles asignados";
 
 export function AdminUsersWorkspace({ onDirtyChange }: { onDirtyChange: (dirty: boolean) => void }) {
   const [query, setQuery] = useState("");
@@ -132,8 +136,8 @@ export function AdminUsersWorkspace({ onDirtyChange }: { onDirtyChange: (dirty: 
         await api.updateAdminUserName(selected.account.id, accountNameDraft);
         updated += 1;
       }
-      for (const changedRole of changedRoles) {
-        await api.updateSiteUserRole(selected.account.id, changedRole, pendingRoles.includes(changedRole));
+      if (changedRoles.length > 0) {
+        await api.updateSiteUserRoles(selected.account.id, pendingRoles);
         updated += 1;
       }
       setNotice("Cambios guardados.");
@@ -233,9 +237,8 @@ export function AdminUsersWorkspace({ onDirtyChange }: { onDirtyChange: (dirty: 
             <thead>
               <tr>
                 <th scope="col">Persona</th>
-                <th scope="col">Identificación</th>
                 <th scope="col">Participación académica</th>
-                <th scope="col">Cuenta de acceso</th>
+                <th scope="col">Roles CNTXT</th>
                 <th scope="col">Estado</th>
               </tr>
             </thead>
@@ -247,38 +250,35 @@ export function AdminUsersWorkspace({ onDirtyChange }: { onDirtyChange: (dirty: 
                       {person.name || "Sin nombre"}
                     </button>
                     <br />
-                    <small>
-                      {person.academicRoles.map((academicRole) => roleLabels[academicRole]).join(", ") ||
-                        person.assignedRoles.map((assignedRole) => roleLabels[assignedRole]).join(", ") ||
-                        (person.isAdministrator ? "Administrador" : "Sin participación académica registrada")}
-                    </small>
+                    <small>{person.account?.email ?? person.institutionalEmail ?? "Correo no disponible"}</small>
                   </td>
-                  <td data-label="Identificación">{person.institutionalIdentifiers.join(", ") || "—"}</td>
                   <td data-label="Participación académica">
                     {person.participations.length
                       ? [...new Set(person.participations.map((item) => item.periodId))].join(", ")
                       : participationLabel(person)}
                   </td>
-                  <td data-label="Cuenta de acceso">{accountLabel(person)}</td>
+                  <td data-label="Roles CNTXT">{assignedRoleLabels(person)}</td>
                   <td data-label="Estado">
                     {person.participations.some((item) => item.active)
                       ? "Activa"
                       : person.participations.length
                         ? "Sin participación vigente"
-                        : "Sin participación académica"}
+                        : person.account
+                          ? "Sin información académica importada"
+                          : "Registro académico importado"}
                   </td>
                 </tr>
               ))}
               {loaded && people.length === 0 && (
                 <tr>
-                  <td className="admin-table-empty" colSpan={5}>
+                  <td className="admin-table-empty" colSpan={4}>
                     No hay personas para estos criterios.
                   </td>
                 </tr>
               )}
               {!loaded && (
                 <tr>
-                  <td className="admin-table-empty" colSpan={5} role="status">
+                  <td className="admin-table-empty" colSpan={4} role="status">
                     Cargando personas…
                   </td>
                 </tr>
@@ -313,51 +313,47 @@ export function AdminUsersWorkspace({ onDirtyChange }: { onDirtyChange: (dirty: 
         <section className="admin-section user-profile" aria-labelledby="person-profile-title">
           <div className="admin-section-title">
             <div>
-              <span className="eyebrow">PERFIL DE PERSONA</span>
+              <span className="eyebrow">{selected.account ? "PERFIL DE USUARIO" : "REGISTRO ACADÉMICO"}</span>
               <h3 id="person-profile-title">{selected.name || "Sin nombre"}</h3>
             </div>
-            <span className="admin-status">{accountLabel(selected)}</span>
+            {selected.account && (
+              <span className="admin-status">
+                {selected.account.emailVerified ? "Correo verificado" : "Pendiente de verificación"}
+              </span>
+            )}
           </div>
           <dl className="user-profile-details">
             <div>
-              <dt>{selected.academicIdentities.length ? "Nombre institucional" : "Nombre de la cuenta"}</dt>
-              <dd>{selected.name || "No registrado"}</dd>
-            </div>
-            <div>
-              <dt>Identificación institucional</dt>
-              <dd>{selected.institutionalIdentifiers.join(", ") || "No registrada"}</dd>
+              <dt>Nombre</dt>
+              <dd>
+                {selected.account ? (
+                  <label className="field-label user-name-field">
+                    Nombre
+                    <input
+                      value={accountNameDraft}
+                      disabled={busy}
+                      onChange={(event) => setAccountNameDraft(event.target.value)}
+                    />
+                  </label>
+                ) : (
+                  selected.name || "No registrado"
+                )}
+              </dd>
             </div>
             <div>
               <dt>Correo institucional</dt>
-              <dd>
-                {selected.academicIdentities
-                  .map((identity) => identity.institutionalEmail)
-                  .filter(Boolean)
-                  .join(", ") || "No registrado"}
-              </dd>
+              <dd>{selected.account?.email ?? selected.institutionalEmail ?? "No disponible"}</dd>
             </div>
-            <div>
-              <dt>Funciones académicas</dt>
-              <dd>
-                {selected.academicIdentities.length
-                  ? selected.academicIdentities.map((identity) => roleLabels[identity.type]).join(", ")
-                  : "Sin participación académica registrada"}
-              </dd>
-            </div>
-            <div>
-              <dt>Estado del registro</dt>
-              <dd>
-                {selected.academicIdentities.length
-                  ? selected.academicIdentities
-                      .map((identity) => `${roleLabels[identity.type]}: ${identity.active ? "activa" : "inactiva"}`)
-                      .join(" · ")
-                  : "Sin registro académico"}
-              </dd>
-            </div>
+            {!selected.account && selected.institutionalIdentifiers.length > 0 && (
+              <div>
+                <dt>Identificación académica</dt>
+                <dd>{selected.institutionalIdentifiers.join(", ")}</dd>
+              </div>
+            )}
           </dl>
 
           <section aria-labelledby="person-participation-title">
-            <h4 id="person-participation-title">Participación académica</h4>
+            <h4 id="person-participation-title">Información académica</h4>
             {participationsByPeriod.length ? (
               participationsByPeriod.map(([periodId, participations]) => (
                 <div className="person-period" key={periodId}>
@@ -376,50 +372,19 @@ export function AdminUsersWorkspace({ onDirtyChange }: { onDirtyChange: (dirty: 
                   </ul>
                 </div>
               ))
+            ) : selected.academicIdentities.length ? (
+              <p className="admin-muted">Hay registros académicos importados, sin participaciones en grupos.</p>
             ) : (
-              <p className="admin-muted">Sin participación académica registrada.</p>
-            )}
-          </section>
-
-          <section className="person-account" aria-labelledby="person-account-title">
-            <h4 id="person-account-title">Cuenta de acceso</h4>
-            {selected.account ? (
-              <dl className="user-profile-details">
-                <div>
-                  <dt>Correo de acceso</dt>
-                  <dd>{selected.account.email}</dd>
-                </div>
-                <div>
-                  <dt>Verificación</dt>
-                  <dd>{selected.account.emailVerified ? "Correo verificado" : "Pendiente de verificación"}</dd>
-                </div>
-                <div>
-                  <dt>Nombre de cuenta</dt>
-                  <dd>
-                    <label className="field-label user-name-field">
-                      Nombre para mostrar al iniciar sesión
-                      <input
-                        value={accountNameDraft}
-                        disabled={busy}
-                        onChange={(event) => setAccountNameDraft(event.target.value)}
-                      />
-                    </label>
-                  </dd>
-                </div>
-              </dl>
-            ) : (
-              <p className="admin-muted">
-                Sin cuenta de acceso. La participación académica no requiere iniciar sesión.
-              </p>
+              <p className="admin-muted">No hay información académica importada disponible para esta cuenta.</p>
             )}
           </section>
 
           {selected.account && (
             <section aria-labelledby="person-access-title">
-              <h4 id="person-access-title">Acceso administrativo</h4>
+              <h4 id="person-access-title">Roles asignados</h4>
               {selected.isAdministrator && <p className="admin-muted">Administrador — provisión controlada.</p>}
-              <fieldset className="user-role-editor" disabled={busy || !selected.account.emailVerified}>
-                <legend>Roles asignables</legend>
+              <fieldset className="user-role-editor" disabled={busy}>
+                <legend>Roles CNTXT</legend>
                 <div className="user-role-options">
                   {roleOptions.map(({ code, label }) => (
                     <label key={code} className="user-role-option">
@@ -439,18 +404,10 @@ export function AdminUsersWorkspace({ onDirtyChange }: { onDirtyChange: (dirty: 
                   ))}
                 </div>
               </fieldset>
-              {!selected.account.emailVerified && (
-                <p className="admin-muted">Los roles Gestor e Invitado requieren una cuenta verificada.</p>
-              )}
               <div className="admin-actions">
                 <button
                   className="button primary"
-                  disabled={
-                    busy ||
-                    (!nameChanged && changedRoles.length === 0) ||
-                    !accountNameDraft.trim() ||
-                    !selected.account.emailVerified
-                  }
+                  disabled={busy || (!nameChanged && changedRoles.length === 0) || !accountNameDraft.trim()}
                   onClick={() => void saveChanges()}
                 >
                   {busy ? "Guardando…" : "Guardar cambios"}
@@ -466,9 +423,6 @@ export function AdminUsersWorkspace({ onDirtyChange }: { onDirtyChange: (dirty: 
                   Descartar
                 </button>
               </div>
-              <p className="admin-muted">
-                Los permisos de Docente y Estudiante se derivan de sus identidades y participaciones académicas.
-              </p>
             </section>
           )}
 

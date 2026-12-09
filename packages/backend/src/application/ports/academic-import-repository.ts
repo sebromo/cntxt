@@ -35,8 +35,7 @@ export interface AcademicImportRepository {
   apply(
     importId: string,
     actorUserId: string,
-    summarize: (current: AcademicLoadSummary, comparison: AcademicLoadComparison) => AcademicLoadSummary,
-    allowedDomains: readonly string[]
+    summarize: (current: AcademicLoadSummary, comparison: AcademicLoadComparison) => AcademicLoadSummary
   ): Promise<AcademicImportApplyResult>;
 }
 

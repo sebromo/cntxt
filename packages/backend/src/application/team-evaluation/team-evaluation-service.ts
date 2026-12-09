@@ -95,7 +95,6 @@ export class TeamEvaluationService {
   }
 
   private async requireAssignedGroup(actor: TeamEvaluationActor, groupId: string): Promise<void> {
-    if (await this.authorization.isAdministrator(actor.id)) return;
     await this.groups.assertGroupAssigned(groupId, userFor(actor), this.enrollmentPeriod);
   }
 

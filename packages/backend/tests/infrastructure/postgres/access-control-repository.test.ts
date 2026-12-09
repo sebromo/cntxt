@@ -35,15 +35,19 @@ describe("PostgresAccessControlRepository", () => {
     });
   });
 
-  it("preserves administrator access independently of editable role permissions", async () => {
-    const query = vi.fn(async () => ({ rows: [{ auth_user_id: "admin-account" }], rowCount: 1 }));
+  it("preserves administrator access and returns independently assigned ordinary roles", async () => {
+    const query = vi.fn(async (sql: string) => {
+      if (sql.includes("FROM cntxt.admin_users")) return { rows: [{ auth_user_id: "admin-account" }], rowCount: 1 };
+      if (sql.includes("FROM cntxt.site_user_roles")) return { rows: [{ role_code: "teacher" }], rowCount: 1 };
+      throw new Error(`Unexpected access-control query: ${sql}`);
+    });
     database.withClient.mockImplementation(async (_env: unknown, operation: (client: Client) => Promise<unknown>) =>
       operation(clientWith(query))
     );
 
     await expect(new PostgresAccessControlRepository(env).siteAccessForUser("admin-account")).resolves.toEqual({
       isAdmin: true,
-      roles: ["administrator"],
+      roles: ["administrator", "teacher"],
       permissions: [
         "academic.import",
         "academic.manage",
@@ -57,7 +61,7 @@ describe("PostgresAccessControlRepository", () => {
         "guest.summary"
       ]
     });
-    expect(query).toHaveBeenCalledOnce();
+    expect(query).toHaveBeenCalledTimes(2);
   });
 
   it("writes role permissions and audit attribution in one transaction", async () => {
@@ -109,7 +113,7 @@ describe("PostgresAccessControlRepository", () => {
     ]);
   });
 
-  it("returns all linked academic identities and their period participation in one paged query", async () => {
+  it("returns account and matching academic identities with period participation in one paged query", async () => {
     const rows = [
       {
         total: 1,
@@ -117,6 +121,7 @@ describe("PostgresAccessControlRepository", () => {
         id: "account:account-1",
         name: "Nombre institucional",
         institutional_identifiers: ["T-1", "S-1"],
+        institutional_email: null,
         account: {
           id: "account-1",
           displayName: "Nombre de cuenta",
@@ -124,8 +129,8 @@ describe("PostgresAccessControlRepository", () => {
           emailVerified: true
         },
         academic_identities: [
-          { type: "teacher", academicId: "T-1", institutionalEmail: "person@example.test", active: true },
-          { type: "student", academicId: "S-1", institutionalEmail: "person@example.test", active: true }
+          { type: "teacher", academicId: "T-1", active: true },
+          { type: "student", academicId: "S-1", active: true }
         ],
         participations: [
           {
@@ -147,7 +152,6 @@ describe("PostgresAccessControlRepository", () => {
             active: true
           }
         ],
-        academic_roles: ["student", "teacher"],
         assigned_roles: ["guest"],
         is_administrator: false
       }
@@ -179,10 +183,10 @@ describe("PostgresAccessControlRepository", () => {
         id: row.id,
         name: row.name,
         institutionalIdentifiers: row.institutional_identifiers,
+        institutionalEmail: row.institutional_email,
         account: row.account,
         academicIdentities: row.academic_identities,
         participations: row.participations,
-        academicRoles: row.academic_roles,
         assignedRoles: row.assigned_roles,
         isAdministrator: row.is_administrator
       }))

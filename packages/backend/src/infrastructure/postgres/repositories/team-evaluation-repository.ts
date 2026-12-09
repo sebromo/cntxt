@@ -17,6 +17,26 @@ const acquireTeamLock = async (client: import("pg").Client, projectId: string, t
   await client.query("SELECT pg_advisory_xact_lock(hashtext($1), $2)", [projectId, teamNumber]);
 };
 
+const matchingStudentCte = `
+  WITH matching_students AS (
+    SELECT DISTINCT student.student_id
+    FROM cntxt."user" account
+    JOIN cntxt.students student ON true
+    LEFT JOIN cntxt.academic_overrides email_override
+      ON email_override.entity_type = 'student'
+      AND email_override.entity_id = student.student_id
+      AND email_override.field_name = 'institutional_email'
+    WHERE account.id = $1 AND account."emailVerified" = true
+      AND btrim(account.email) <> ''
+      AND lower(btrim(coalesce(email_override.override_value, student.student_email_institutional)))
+        = lower(btrim(account.email))
+  ),
+  safe_students AS (
+    SELECT student_id FROM matching_students
+    WHERE (SELECT count(*) FROM matching_students) = 1
+  )
+`;
+
 export const studentTeamOptions = async (
   env: BackendEnv,
   authUserId: string
@@ -48,12 +68,13 @@ export const studentTeamOptions = async (
       published_at: Date | null;
     }>(
       `
+      ${matchingStudentCte}
       SELECT project.project_id, project.project_title, project.project_statement,
         project.group_id, coalesce(course.course_name, project.course_code) AS course,
         academic_group.group_number, team.team_number, team.team_title,
         membership.team_number AS selected_team_number, evaluation.published_at
-      FROM cntxt.student_auth_links link
-      JOIN cntxt.enrollments enrollment ON enrollment.student_id = link.student_id
+      FROM safe_students matched
+      JOIN cntxt.enrollments enrollment ON enrollment.student_id = matched.student_id
       JOIN cntxt.classroom_projects project
         ON project.enrollment_period_id = enrollment.period_id
         AND project.group_id = enrollment.group_id
@@ -61,9 +82,11 @@ export const studentTeamOptions = async (
       JOIN cntxt.academic_groups academic_group
         ON academic_group.period_id = enrollment.period_id
         AND academic_group.group_id = enrollment.group_id
+        AND academic_group.active
+      JOIN cntxt.periods period ON period.period_id = enrollment.period_id AND period.active
       LEFT JOIN cntxt.courses course ON course.course_code = project.course_code
       LEFT JOIN cntxt.project_team_memberships membership
-        ON membership.project_id = project.project_id AND membership.student_id = link.student_id
+        ON membership.project_id = project.project_id AND membership.student_id = matched.student_id
       LEFT JOIN cntxt.team_evaluations evaluation
         ON evaluation.project_id = team.project_id AND evaluation.team_number = team.team_number
       LEFT JOIN cntxt.academic_overrides status_override ON status_override.entity_type = 'enrollment'
@@ -71,7 +94,7 @@ export const studentTeamOptions = async (
         AND status_override.entity_id = enrollment.group_id
         AND status_override.related_id = enrollment.student_id
         AND status_override.field_name = 'course_status'
-      WHERE link.auth_user_id = $1 AND enrollment.period_id = $2
+      WHERE enrollment.period_id = $2
         AND coalesce(nullif(status_override.override_value, ''), nullif(enrollment.course_status, ''),
           CASE WHEN enrollment.active THEN 'matriculada' ELSE 'cancelada' END) = 'matriculada'
       ORDER BY course.course_name, academic_group.group_number, project.project_title, team.team_number
@@ -103,23 +126,29 @@ export const selectStudentTeam = async (
     try {
       const eligibility = await client.query<{ student_id: string }>(
         `
-        SELECT link.student_id
-        FROM cntxt.student_auth_links link
+        ${matchingStudentCte}
+        SELECT matched.student_id
+        FROM safe_students matched
         JOIN cntxt.project_teams team ON team.project_id = $2 AND team.team_number = $3
         JOIN cntxt.classroom_projects project ON project.project_id = team.project_id
         JOIN cntxt.enrollments enrollment
           ON enrollment.period_id = project.enrollment_period_id
           AND enrollment.group_id = project.group_id
-          AND enrollment.student_id = link.student_id
+          AND enrollment.student_id = matched.student_id
+        JOIN cntxt.academic_groups academic_group
+          ON academic_group.period_id = enrollment.period_id
+          AND academic_group.group_id = enrollment.group_id
+          AND academic_group.active
+        JOIN cntxt.periods period ON period.period_id = enrollment.period_id AND period.active
         LEFT JOIN cntxt.academic_overrides status_override ON status_override.entity_type = 'enrollment'
           AND status_override.period_id = enrollment.period_id
           AND status_override.entity_id = enrollment.group_id
           AND status_override.related_id = enrollment.student_id
           AND status_override.field_name = 'course_status'
-        WHERE link.auth_user_id = $1 AND enrollment.period_id = $4
+        WHERE enrollment.period_id = $4
           AND coalesce(nullif(status_override.override_value, ''), nullif(enrollment.course_status, ''),
             CASE WHEN enrollment.active THEN 'matriculada' ELSE 'cancelada' END) = 'matriculada'
-        FOR UPDATE OF link
+        FOR UPDATE OF enrollment
       `,
         [authUserId, projectId, teamNumber, env.PERIODO_MATRICULAS]
       );
@@ -215,23 +244,26 @@ export const studentTeamSubmission = async (
       published_at: Date | null;
     }>(
       `
+      ${matchingStudentCte}
       SELECT project.project_id, project.project_title, project.group_id,
         coalesce(course.course_name, project.course_code) AS course, academic_group.group_number,
         team.team_number, team.team_title,
         submission.title AS submission_title, submission.summary, submission.conclusions,
         evaluation.alignment_score, evaluation.context_score, evaluation.feasibility_score,
         evaluation.evidence_score, evaluation.observations, evaluation.published_at
-      FROM cntxt.student_auth_links link
-      JOIN cntxt.project_team_memberships membership ON membership.student_id = link.student_id
+      FROM safe_students matched
+      JOIN cntxt.project_team_memberships membership ON membership.student_id = matched.student_id
       JOIN cntxt.project_teams team
         ON team.project_id = membership.project_id AND team.team_number = membership.team_number
       JOIN cntxt.classroom_projects project ON project.project_id = team.project_id
       JOIN cntxt.academic_groups academic_group
         ON academic_group.period_id = project.enrollment_period_id AND academic_group.group_id = project.group_id
+        AND academic_group.active
+      JOIN cntxt.periods period ON period.period_id = project.enrollment_period_id AND period.active
       JOIN cntxt.enrollments enrollment
         ON enrollment.period_id = project.enrollment_period_id
         AND enrollment.group_id = project.group_id
-        AND enrollment.student_id = link.student_id
+        AND enrollment.student_id = matched.student_id
       LEFT JOIN cntxt.academic_overrides status_override ON status_override.entity_type = 'enrollment'
         AND status_override.period_id = enrollment.period_id
         AND status_override.entity_id = enrollment.group_id
@@ -243,8 +275,7 @@ export const studentTeamSubmission = async (
       LEFT JOIN cntxt.team_evaluations evaluation
         ON evaluation.project_id = team.project_id AND evaluation.team_number = team.team_number
         AND evaluation.published_at IS NOT NULL
-      WHERE link.auth_user_id = $1
-        AND coalesce(nullif(status_override.override_value, ''), nullif(enrollment.course_status, ''),
+      WHERE coalesce(nullif(status_override.override_value, ''), nullif(enrollment.course_status, ''),
           CASE WHEN enrollment.active THEN 'matriculada' ELSE 'cancelada' END) = 'matriculada'
       ORDER BY project.project_title, team.team_number
     `,
@@ -395,20 +426,25 @@ export const saveStudentTeamSubmission = async (
     try {
       const membership = await client.query<{ team_number: number }>(
         `
+        ${matchingStudentCte}
         SELECT membership.team_number
-        FROM cntxt.student_auth_links link
-        JOIN cntxt.project_team_memberships membership ON membership.student_id = link.student_id
+        FROM safe_students matched
+        JOIN cntxt.project_team_memberships membership ON membership.student_id = matched.student_id
         JOIN cntxt.classroom_projects project ON project.project_id = membership.project_id
+        JOIN cntxt.academic_groups academic_group
+          ON academic_group.period_id = project.enrollment_period_id AND academic_group.group_id = project.group_id
+          AND academic_group.active
+        JOIN cntxt.periods period ON period.period_id = project.enrollment_period_id AND period.active
         JOIN cntxt.enrollments enrollment
           ON enrollment.period_id = project.enrollment_period_id
           AND enrollment.group_id = project.group_id
-          AND enrollment.student_id = link.student_id
+          AND enrollment.student_id = matched.student_id
         LEFT JOIN cntxt.academic_overrides status_override ON status_override.entity_type = 'enrollment'
           AND status_override.period_id = enrollment.period_id
           AND status_override.entity_id = enrollment.group_id
           AND status_override.related_id = enrollment.student_id
           AND status_override.field_name = 'course_status'
-        WHERE link.auth_user_id = $1 AND membership.project_id = $2
+        WHERE membership.project_id = $2
           AND coalesce(nullif(status_override.override_value, ''), nullif(enrollment.course_status, ''),
             CASE WHEN enrollment.active THEN 'matriculada' ELSE 'cancelada' END) = 'matriculada'
         FOR UPDATE OF membership, enrollment

@@ -51,5 +51,4 @@ export interface AcademicAdminRepository {
 export interface AcademicAdminAccessPort {
   hasAcademicManagePermission(actorId: string): Promise<boolean>;
   isAdministrator(actorId: string): Promise<boolean>;
-  reconcileAcademicIdentities?(actorId: string): Promise<void>;
 }
