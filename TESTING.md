@@ -215,7 +215,8 @@ separate fresh databases for academic-import integration, authentication
 integration, and browser acceptance. Passwords and the Better Auth secret are
 generated for that run and are not printed.
 
-The runner then applies migrations, runs the academic-import and API
+The runner applies Better Auth migrations before application SQL migrations
+in each database, then runs the academic-import and API
 authentication/authorization PostgreSQL suites, prepares synthetic browser
 fixtures, starts the API and Vite, and runs all three Playwright workflows. It
 installs Chromium if needed.

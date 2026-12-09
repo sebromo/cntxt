@@ -66,6 +66,41 @@ describe.skipIf(!databaseUrl)("Better Auth Express sessions", () => {
   let baseUrl: string;
   let userId: string;
   let maintenanceEnabled = false;
+  const configureStudentActor = async (studentId: string): Promise<{ hadRole: boolean; previousEmail: string }> => {
+    const [accountResult, studentResult, roleResult] = await Promise.all([
+      pool.query<{ email: string }>('SELECT email FROM cntxt."user" WHERE id = $1', [userId]),
+      pool.query<{ student_email_institutional: string }>(
+        "SELECT student_email_institutional FROM cntxt.students WHERE student_id = $1",
+        [studentId]
+      ),
+      pool.query("SELECT 1 FROM cntxt.site_user_roles WHERE auth_user_id = $1 AND role_code = 'student'", [userId])
+    ]);
+    const account = accountResult.rows[0];
+    const student = studentResult.rows[0];
+    if (!account || !student) throw new Error("Expected the synthetic student account and academic record.");
+    await pool.query("UPDATE cntxt.students SET student_email_institutional = $2 WHERE student_id = $1", [
+      studentId,
+      account.email
+    ]);
+    await pool.query(
+      `INSERT INTO cntxt.site_user_roles (auth_user_id, role_code, granted_by)
+       VALUES ($1, 'student', $1) ON CONFLICT (auth_user_id, role_code) DO NOTHING`,
+      [userId]
+    );
+    return { hadRole: roleResult.rowCount !== 0, previousEmail: student.student_email_institutional };
+  };
+  const restoreStudentActor = async (
+    studentId: string,
+    actor: { hadRole: boolean; previousEmail: string }
+  ): Promise<void> => {
+    await pool.query("UPDATE cntxt.students SET student_email_institutional = $2 WHERE student_id = $1", [
+      studentId,
+      actor.previousEmail
+    ]);
+    if (!actor.hadRole) {
+      await pool.query("DELETE FROM cntxt.site_user_roles WHERE auth_user_id = $1 AND role_code = 'student'", [userId]);
+    }
+  };
 
   beforeAll(async () => {
     const context = await auth.$context;
@@ -286,23 +321,17 @@ describe.skipIf(!databaseUrl)("Better Auth Express sessions", () => {
     expect(signUpResponse.status).not.toBe(200);
   });
 
-  it("scopes draft access to active teacher links and assigned groups", async () => {
+  it("scopes draft access by unique institutional email and active assigned groups", async () => {
     const teacher = fixtureTeachers[0];
     const otherTeacher = fixtureTeachers[1];
     if (!teacher || !otherTeacher) throw new Error("Expected both synthetic teacher fixtures.");
 
-    const linkResult = await pool.query<{
-      auth_user_id: string;
-      provider_issuer: string;
-      provider_subject: string;
-      linked_by: string;
-    }>(
-      `SELECT auth_user_id, provider_issuer, provider_subject, linked_by
-       FROM cntxt.teacher_auth_links WHERE teacher_id = $1`,
-      [teacher.id]
+    const userResult = await pool.query<{ id: string }>(
+      'SELECT id FROM cntxt."user" WHERE lower(btrim(email)) = lower(btrim($1))',
+      [teacher.email]
     );
-    const link = linkResult.rows[0];
-    if (!link) throw new Error("Expected the first synthetic teacher to have an identity link.");
+    const teacherUser = userResult.rows[0];
+    if (!teacherUser) throw new Error("Expected the first synthetic teacher account.");
     const teacherEmailResult = await pool.query<{ teacher_email_institutional: string }>(
       "SELECT teacher_email_institutional FROM cntxt.teachers WHERE teacher_id = $1",
       [otherTeacher.id]
@@ -337,10 +366,13 @@ describe.skipIf(!databaseUrl)("Better Auth Express sessions", () => {
     try {
       await seedDraft(teacher, projectIds[0] ?? crypto.randomUUID());
       await seedDraft(otherTeacher, projectIds[1] ?? crypto.randomUUID());
-      await pool.query("UPDATE cntxt.teachers SET teacher_email_institutional = $2 WHERE teacher_id = $1", [
-        otherTeacher.id,
-        teacher.email
-      ]);
+      await pool.query(
+        `INSERT INTO cntxt.teacher_auth_links
+          (teacher_id, auth_user_id, provider_issuer, provider_subject, linked_by)
+         VALUES ($1, $2, 'urn:cntxt:legacy-test', $3, 'test')
+         ON CONFLICT (teacher_id) DO UPDATE SET auth_user_id = EXCLUDED.auth_user_id`,
+        [otherTeacher.id, teacherUser.id, teacherUser.id]
+      );
 
       const signIn = async (email: string): Promise<Headers> => {
         const response = await fetch(`${baseUrl}/api/auth/sign-in/email`, {
@@ -358,6 +390,17 @@ describe.skipIf(!databaseUrl)("Better Auth Express sessions", () => {
       expect(teacherDrafts.status).toBe(200);
       await expect(teacherDrafts.json()).resolves.toEqual([
         expect.objectContaining({ idGrupo: teacher.groupId, titulo: `Borrador ${teacher.lastName}` })
+      ]);
+      await pool.query("UPDATE cntxt.teachers SET teacher_email_institutional = $2 WHERE teacher_id = $1", [
+        otherTeacher.id,
+        teacher.email
+      ]);
+      const ambiguousTeacherDrafts = await fetch(`${baseUrl}/api/proyectos/borradores`, { headers: teacherHeaders });
+      expect(ambiguousTeacherDrafts.status).toBe(200);
+      await expect(ambiguousTeacherDrafts.json()).resolves.toEqual([]);
+      await pool.query("UPDATE cntxt.teachers SET teacher_email_institutional = $2 WHERE teacher_id = $1", [
+        otherTeacher.id,
+        originalOtherTeacherEmail
       ]);
 
       const otherTeacherHeaders = await signIn(otherTeacher.email);
@@ -382,14 +425,21 @@ describe.skipIf(!databaseUrl)("Better Auth Express sessions", () => {
         originalGroupActive
       ]);
 
-      await pool.query("DELETE FROM cntxt.teacher_auth_links WHERE teacher_id = $1", [teacher.id]);
-      const unlinkedDrafts = await fetch(`${baseUrl}/api/proyectos/borradores`, { headers: teacherHeaders });
-      expect(unlinkedDrafts.status).toBe(403);
+      await pool.query("DELETE FROM cntxt.teacher_auth_links WHERE teacher_id = $1", [otherTeacher.id]);
+      const draftsAfterLegacyLinkRemoval = await fetch(`${baseUrl}/api/proyectos/borradores`, {
+        headers: teacherHeaders
+      });
+      expect(draftsAfterLegacyLinkRemoval.status).toBe(200);
+      await expect(draftsAfterLegacyLinkRemoval.json()).resolves.toEqual([
+        expect.objectContaining({ idGrupo: teacher.groupId, titulo: `Borrador ${teacher.lastName}` })
+      ]);
       const repositoryDrafts = await new PostgresProjectRepository(authEnv).projectDraftsForUser({
-        id: link.auth_user_id,
+        id: teacherUser.id,
         email: teacher.email
       });
-      expect(repositoryDrafts).toEqual([]);
+      expect(repositoryDrafts).toEqual([
+        expect.objectContaining({ idGrupo: teacher.groupId, titulo: `Borrador ${teacher.lastName}` })
+      ]);
     } finally {
       await pool.query("UPDATE cntxt.teachers SET teacher_email_institutional = $2 WHERE teacher_id = $1", [
         otherTeacher.id,
@@ -400,13 +450,7 @@ describe.skipIf(!databaseUrl)("Better Auth Express sessions", () => {
         teacher.groupId,
         originalGroupActive
       ]);
-      await pool.query("DELETE FROM cntxt.teacher_auth_links WHERE teacher_id = $1", [teacher.id]);
-      await pool.query(
-        `INSERT INTO cntxt.teacher_auth_links
-          (teacher_id, auth_user_id, provider_issuer, provider_subject, linked_by)
-         VALUES ($1, $2, $3, $4, $5)`,
-        [teacher.id, link.auth_user_id, link.provider_issuer, link.provider_subject, link.linked_by]
-      );
+      await pool.query("DELETE FROM cntxt.teacher_auth_links WHERE auth_user_id = $1", [teacherUser.id]);
       await pool.query("DELETE FROM cntxt.project_drafts WHERE project_id = ANY($1::text[])", [projectIds]);
     }
   });
@@ -525,6 +569,7 @@ describe.skipIf(!databaseUrl)("Better Auth Express sessions", () => {
   it("denies former team members after cancellation but respects an enrollment override", async () => {
     const student = fixtureTeachers[0];
     if (!student) throw new Error("Expected the first synthetic student fixture.");
+    const studentActor = await configureStudentActor(student.studentId);
     const login = await (await test).test.login({ userId });
     const headers = new Headers(login.headers);
     headers.set("origin", allowedOrigin);
@@ -535,10 +580,6 @@ describe.skipIf(!databaseUrl)("Better Auth Express sessions", () => {
        ON CONFLICT (project_id, team_number) DO UPDATE SET team_title = EXCLUDED.team_title`,
       [student.projectId]
     );
-    await pool.query("INSERT INTO cntxt.student_auth_links (auth_user_id, student_id, linked_by) VALUES ($1, $2, $1)", [
-      userId,
-      student.studentId
-    ]);
     await pool.query(
       `INSERT INTO cntxt.project_team_memberships (project_id, team_number, student_id, selected_by)
        VALUES ($1, 1, $2, $3)`,
@@ -600,7 +641,6 @@ describe.skipIf(!databaseUrl)("Better Auth Express sessions", () => {
       expect(overrideWrite.status).toBe(200);
     } finally {
       await pool.query("DELETE FROM cntxt.project_teams WHERE project_id = $1", [student.projectId]);
-      await pool.query("DELETE FROM cntxt.student_auth_links WHERE auth_user_id = $1", [userId]);
       await pool.query(
         `DELETE FROM cntxt.academic_overrides
          WHERE entity_type = 'enrollment' AND period_id = $1 AND entity_id = $2 AND related_id = $3
@@ -612,6 +652,7 @@ describe.skipIf(!databaseUrl)("Better Auth Express sessions", () => {
          WHERE period_id = $1 AND group_id = $2 AND student_id = $3`,
         [periodId, student.groupId, student.studentId, originalEnrollment.active, originalEnrollment.course_status]
       );
+      await restoreStudentActor(student.studentId, studentActor);
     }
   });
 
@@ -619,6 +660,7 @@ describe.skipIf(!databaseUrl)("Better Auth Express sessions", () => {
     const student = fixtureTeachers[0];
     const otherTeacher = fixtureTeachers[1];
     if (!student || !otherTeacher) throw new Error("Expected both synthetic teacher fixtures.");
+    const studentActor = await configureStudentActor(student.studentId);
 
     const studentLogin = await (await test).test.login({ userId });
     const studentHeaders = new Headers(studentLogin.headers);
@@ -632,13 +674,6 @@ describe.skipIf(!databaseUrl)("Better Auth Express sessions", () => {
        ON CONFLICT (project_id, team_number) DO UPDATE SET team_title = EXCLUDED.team_title`,
       [student.projectId, teamTitle]
     );
-    await pool.query(
-      `INSERT INTO cntxt.student_auth_links (auth_user_id, student_id, linked_by)
-       VALUES ($1, $2, $1)
-       ON CONFLICT (auth_user_id) DO UPDATE SET student_id = EXCLUDED.student_id`,
-      [userId, student.studentId]
-    );
-
     try {
       const optionsResponse = await fetch(`${baseUrl}/api/student/teams`, { headers: studentHeaders });
       expect(optionsResponse.status).toBe(200);
@@ -873,7 +908,7 @@ describe.skipIf(!databaseUrl)("Better Auth Express sessions", () => {
         student.projectId,
         teamNumbers
       ]);
-      await pool.query("DELETE FROM cntxt.student_auth_links WHERE auth_user_id = $1", [userId]);
+      await restoreStudentActor(student.studentId, studentActor);
     }
   });
 
@@ -929,7 +964,7 @@ describe.skipIf(!databaseUrl)("Better Auth Express sessions", () => {
     }
   });
 
-  it("persists administrative roles and permission configuration while rejecting manual academic roles", async () => {
+  it("persists all ordinary account roles atomically without requiring academic records", async () => {
     const login = await (await test).test.login({ userId });
     const headers = new Headers(login.headers);
     headers.set("origin", allowedOrigin);
@@ -952,17 +987,33 @@ describe.skipIf(!databaseUrl)("Better Auth Express sessions", () => {
       expect(access.status).toBe(200);
       await expect(access.json()).resolves.toMatchObject({ isAdmin: true });
 
-      const roleUpdate = await fetch(`${baseUrl}/api/admin/users/${userId}/roles/guest`, {
+      const roleUpdate = await fetch(`${baseUrl}/api/admin/users/${userId}/roles`, {
         method: "PUT",
         headers,
-        body: "{}"
+        body: JSON.stringify({ roles: ["teacher", "student", "administrative", "guest"] })
       });
       expect(roleUpdate.status).toBe(200);
       await expect(
-        pool.query("SELECT role_code FROM cntxt.site_user_roles WHERE auth_user_id = $1 AND role_code = 'guest'", [
-          userId
-        ])
-      ).resolves.toMatchObject({ rowCount: 1 });
+        pool.query("SELECT role_code FROM cntxt.site_user_roles WHERE auth_user_id = $1 ORDER BY role_code", [userId])
+      ).resolves.toMatchObject({
+        rows: [
+          { role_code: "administrative" },
+          { role_code: "guest" },
+          { role_code: "student" },
+          { role_code: "teacher" }
+        ]
+      });
+
+      const teacherRoleRemoved = await fetch(`${baseUrl}/api/admin/users/${userId}/roles/teacher`, {
+        method: "DELETE",
+        headers
+      });
+      expect(teacherRoleRemoved.status).toBe(200);
+      await expect(
+        pool.query("SELECT role_code FROM cntxt.site_user_roles WHERE auth_user_id = $1 ORDER BY role_code", [userId])
+      ).resolves.toMatchObject({
+        rows: [{ role_code: "administrative" }, { role_code: "guest" }, { role_code: "student" }]
+      });
 
       const permissionsUpdate = await fetch(`${baseUrl}/api/admin/roles/guest`, {
         method: "PUT",
@@ -1004,21 +1055,15 @@ describe.skipIf(!databaseUrl)("Better Auth Express sessions", () => {
         ])
       ).resolves.toMatchObject({ rowCount: 0 });
 
-      for (const role of ["teacher", "student"]) {
-        const academicRole = await fetch(`${baseUrl}/api/admin/users/${userId}/roles/${role}`, {
-          method: "PUT",
-          headers,
-          body: "{}"
-        });
-        expect(academicRole.status).toBe(422);
-        await expect(academicRole.json()).resolves.toMatchObject({ error: { code: "INVALID_ROLE" } });
-      }
-      await expect(
-        pool.query(
-          "SELECT 1 FROM cntxt.site_user_roles WHERE auth_user_id = $1 AND role_code IN ('teacher', 'student')",
-          [userId]
-        )
-      ).resolves.toMatchObject({ rowCount: 0 });
+      const protectedAdministratorRole = await fetch(`${baseUrl}/api/admin/users/${userId}/roles`, {
+        method: "PUT",
+        headers,
+        body: JSON.stringify({ roles: ["administrator"] })
+      });
+      expect(protectedAdministratorRole.status).toBe(422);
+      await expect(protectedAdministratorRole.json()).resolves.toMatchObject({
+        error: { code: "PROTECTED_ROLE" }
+      });
 
       const audit = await pool.query<{ action: string; actor_user_id: string }>(
         `SELECT action, actor_user_id FROM cntxt.academic_admin_audit
@@ -1026,7 +1071,8 @@ describe.skipIf(!databaseUrl)("Better Auth Express sessions", () => {
         [userId, auditStartId]
       );
       expect(audit.rows.map((row) => row.action)).toEqual([
-        "site_role_assigned",
+        "site_roles_updated",
+        "site_role_removed",
         "role_permissions_updated",
         "guest_project_assigned",
         "guest_project_removed"
@@ -1035,7 +1081,7 @@ describe.skipIf(!databaseUrl)("Better Auth Express sessions", () => {
     } finally {
       await pool.query("DELETE FROM cntxt.guest_project_access WHERE auth_user_id = $1", [userId]);
       await pool.query("DELETE FROM cntxt.admin_users WHERE auth_user_id = $1", [userId]);
-      await pool.query("DELETE FROM cntxt.site_user_roles WHERE auth_user_id = $1 AND role_code = 'guest'", [userId]);
+      await pool.query("DELETE FROM cntxt.site_user_roles WHERE auth_user_id = $1", [userId]);
       await pool.query("DELETE FROM cntxt.academic_admin_audit WHERE actor_user_id = $1 AND audit_id > $2", [
         userId,
         auditStartId
@@ -1238,10 +1284,9 @@ describe("Express API adapter", () => {
       roles: ["guest" as const],
       permissions: ["guest.summary" as const]
     }));
-    const reconcileAcademicIdentity = vi.fn(async () => undefined);
     const baseUrl = await startServer({
       auth: authRuntime,
-      accessControl: { siteAccessForUser, reconcileAcademicIdentity }
+      accessControl: { siteAccessForUser }
     });
 
     const response = await fetch(`${baseUrl}/api/admin/access`, { headers: { origin: env.ALLOWED_ORIGIN } });
@@ -1252,7 +1297,7 @@ describe("Express API adapter", () => {
       roles: ["guest"],
       permissions: ["guest.summary"]
     });
-    expect(reconcileAcademicIdentity).toHaveBeenCalledWith("guest-user", ["example.test"]);
+    expect(siteAccessForUser).toHaveBeenCalledWith("guest-user");
   });
 
   it("does not grant access to an external verified account without an explicit guest role", async () => {
@@ -1274,17 +1319,16 @@ describe("Express API adapter", () => {
       })
     };
     const siteAccessForUser = vi.fn(async () => ({ isAdmin: false, roles: [], permissions: [] }));
-    const reconcileAcademicIdentity = vi.fn(async () => undefined);
     const baseUrl = await startServer({
       auth: authRuntime,
-      accessControl: { siteAccessForUser, reconcileAcademicIdentity }
+      accessControl: { siteAccessForUser }
     });
 
     const response = await fetch(`${baseUrl}/api/admin/access`, { headers: { origin: env.ALLOWED_ORIGIN } });
 
     expect(response.status).toBe(401);
     await expect(response.json()).resolves.toMatchObject({ error: { code: "AUTH_REQUIRED" } });
-    expect(reconcileAcademicIdentity).not.toHaveBeenCalled();
+    expect(siteAccessForUser).toHaveBeenCalledWith("unprovisioned-user");
   });
 
   it("rejects unapproved browser origins", async () => {

@@ -23,9 +23,9 @@ describe("team submissions and evaluation", () => {
     );
   });
 
-  it("creates a team membership only for an actively enrolled linked student", async () => {
+  it("creates a team membership only for an actively enrolled email-matched student", async () => {
     const query = vi.fn(async (sql: string) => {
-      if (sql.includes("SELECT link.student_id")) return { rows: [{ student_id: "student-1" }], rowCount: 1 };
+      if (sql.includes("SELECT matched.student_id")) return { rows: [{ student_id: "student-1" }], rowCount: 1 };
       return { rows: [], rowCount: 0 };
     });
     database.withClient.mockImplementation(async (_env: unknown, operation: (client: Client) => Promise<unknown>) =>
@@ -44,7 +44,7 @@ describe("team submissions and evaluation", () => {
 
   it("prevents changing teams after an evaluation has been published", async () => {
     const query = vi.fn(async (sql: string) => {
-      if (sql.includes("SELECT link.student_id")) return { rows: [{ student_id: "student-1" }], rowCount: 1 };
+      if (sql.includes("SELECT matched.student_id")) return { rows: [{ student_id: "student-1" }], rowCount: 1 };
       if (sql.includes("SELECT team_number FROM cntxt.team_evaluations")) {
         return { rows: [{ team_number: 2 }], rowCount: 1 };
       }

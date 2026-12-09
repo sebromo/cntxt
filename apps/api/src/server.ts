@@ -70,9 +70,7 @@ const projectService = new ProjectService(projectRepository, accessControlServic
 const academicAdminRepository = new PostgresAcademicAdminRepository(config.env);
 const academicAdminService = new AcademicAdminService(academicAdminRepository, {
   hasAcademicManagePermission: (actorId) => accessControlService.hasPermission(actorId, "academic.manage"),
-  isAdministrator: (actorId) => accessControlService.isAdministrator(actorId),
-  reconcileAcademicIdentities: (actorId) =>
-    accessControlService.reconcileAcademicIdentities(actorId, authRuntime.snapshot().allowedDomains)
+  isAdministrator: (actorId) => accessControlService.isAdministrator(actorId)
 });
 const academicGroupRepository = new PostgresAcademicGroupRepository(config.env);
 const academicDataService = new AcademicDataService(
@@ -100,8 +98,7 @@ const activeImportLease = new PostgresActiveImportLease(databaseUrl);
 const academicImportService = new AcademicImportService(
   academicImportRepository,
   accessControlService,
-  activeImportLease,
-  () => authRuntime.snapshot().allowedDomains
+  activeImportLease
 );
 await academicImportService.recoverInterrupted();
 const app = createApp({

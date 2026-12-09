@@ -34,15 +34,15 @@ describe("PostgreSQL repositories", () => {
     vi.clearAllMocks();
   });
 
-  it("resolves groups through the authenticated user's explicit teacher link", async () => {
+  it("resolves groups through the authenticated account's verified institutional email", async () => {
     const query = vi.fn(async (sql: string) =>
-      sql.includes("teacher_auth_links") ? { rows: [{ teacher_id: "DOCENTE-1" }] } : { rows: [groupRow] }
+      sql.includes('FROM cntxt."user"') ? { rows: [{ teacher_id: "DOCENTE-1" }] } : { rows: [groupRow] }
     );
     withClient.mockImplementation(async (_env, operation) => operation({ query } as unknown as Client));
 
     const groups = await new PostgresAcademicGroupRepository(env).groupsForUser(user, "20262");
 
-    expect(query).toHaveBeenCalledWith(expect.stringContaining("teacher_auth_links"), [user.subject, "20262"]);
+    expect(query).toHaveBeenCalledWith(expect.stringContaining('FROM cntxt."user"'), [user.subject, "20262"]);
     expect(groups[0]).toMatchObject({
       idGrupo: "ME0017-001",
       emailDocenteInstitucional: "ana@example.test"
@@ -50,9 +50,9 @@ describe("PostgreSQL repositories", () => {
     expect(groups[0]).not.toHaveProperty("emailDocente");
   });
 
-  it("rejects group access without a stable identity link even when email matches", async () => {
+  it("rejects group access when no unique verified account email match exists", async () => {
     const query = vi.fn(async (sql: string) =>
-      sql.includes("teacher_auth_links") ? { rows: [] } : { rows: [groupRow] }
+      sql.includes('FROM cntxt."user"') ? { rows: [] } : { rows: [groupRow] }
     );
     withClient.mockImplementation(async (_env, operation) => operation({ query } as unknown as Client));
 
@@ -102,7 +102,7 @@ describe("PostgreSQL repositories", () => {
   it("lists only drafts linked to the authenticated teacher in the current periods", async () => {
     const updatedAt = new Date("2026-10-15T02:00:00.000Z");
     const query = vi.fn(async (sql: string) =>
-      sql.includes("teacher_auth_links")
+      sql.includes('FROM cntxt."user"')
         ? { rows: [{ teacher_id: "DOCENTE-1" }] }
         : { rows: [{ id_grupo: "ME0017-001", titulo: "Proyecto parcial", updated_at: updatedAt }] }
     );
@@ -110,7 +110,7 @@ describe("PostgreSQL repositories", () => {
 
     const drafts = await new PostgresProjectRepository(env).projectDraftsForUser(projectActor);
 
-    expect(query).toHaveBeenCalledWith(expect.stringContaining("teacher_auth_links"), [projectActor.id, "20262"]);
+    expect(query).toHaveBeenCalledWith(expect.stringContaining('FROM cntxt."user"'), [projectActor.id, "20262"]);
     expect(query).toHaveBeenCalledWith(expect.stringContaining("ANY($3::text[])"), ["20262", "20262", ["DOCENTE-1"]]);
     expect(drafts).toEqual([
       {
@@ -121,7 +121,7 @@ describe("PostgreSQL repositories", () => {
     ]);
   });
 
-  it("does not list email-matched drafts when the authenticated teacher has no explicit link", async () => {
+  it("does not list drafts when the authenticated account has no unique academic email match", async () => {
     const query = vi.fn(async () => ({ rows: [] }));
     withClient.mockImplementation(async (_env, operation) => operation({ query } as unknown as Client));
 
@@ -129,7 +129,7 @@ describe("PostgreSQL repositories", () => {
 
     expect(drafts).toEqual([]);
     expect(query).toHaveBeenCalledOnce();
-    expect(query).toHaveBeenCalledWith(expect.stringContaining("teacher_auth_links"), [projectActor.id, "20262"]);
+    expect(query).toHaveBeenCalledWith(expect.stringContaining('FROM cntxt."user"'), [projectActor.id, "20262"]);
   });
 
   it("deletes the draft in the same transaction when the project is finalized", async () => {
@@ -157,7 +157,7 @@ describe("PostgreSQL repositories", () => {
       ]
     };
     const query = vi.fn(async (sql: string) => {
-      if (sql.includes("teacher_auth_links")) return { rows: [{ teacher_id: "DOCENTE-1" }] };
+      if (sql.includes('FROM cntxt."user"')) return { rows: [{ teacher_id: "DOCENTE-1" }] };
       if (sql.includes("FROM cntxt.academic_groups g") && sql.includes("FOR SHARE OF g")) {
         return { rows: [groupRow] };
       }

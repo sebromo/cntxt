@@ -3,7 +3,7 @@ import { expect, test } from "@playwright/test";
 const adminEmail = process.env.CNTXT_TEST_ADMIN_EMAIL;
 const adminPassword = process.env.CNTXT_TEST_ADMIN_PASSWORD;
 
-test("Personas presents access as secondary information and only assigns Gestor or Invitado", async ({ page }) => {
+test("Personas presents the account as primary and assigns academic roles without imported data", async ({ page }) => {
   if (!adminEmail || !adminPassword) {
     throw new Error("The integrated test stack must provide its disposable admin credentials.");
   }
@@ -27,15 +27,18 @@ test("Personas presents access as secondary information and only assigns Gestor 
   const profile = page.locator(".user-profile");
   await expect(profile).toBeVisible();
   await expect(profile.getByText(adminEmail)).toBeVisible();
-  await expect(profile.locator(".admin-status")).toHaveText("Cuenta de acceso disponible");
-  await expect(profile.getByText("Sin participación académica registrada.", { exact: true })).toBeVisible();
+  await expect(profile.locator(".admin-status")).toHaveText("Correo verificado");
+  await expect(
+    profile.getByText("No hay información académica importada disponible para esta cuenta.", { exact: true })
+  ).toBeVisible();
   await expect(profile.getByText(/Better Auth|Tipo de registro|Sin vínculo académico/)).toHaveCount(0);
 
-  const name = profile.getByLabel("Nombre para mostrar al iniciar sesión");
-  const initialName = await name.inputValue();
-  const guestRole = profile.locator(".user-role-editor").getByRole("checkbox", { name: "Invitado" });
-  await expect(profile.locator(".user-role-editor").getByRole("checkbox")).toHaveCount(2);
-  const initialGuestRole = await guestRole.isChecked();
+  const roleEditor = profile.locator(".user-role-editor");
+  const teacherRole = roleEditor.getByRole("checkbox", { name: "Docente" });
+  const studentRole = roleEditor.getByRole("checkbox", { name: "Estudiante" });
+  await expect(roleEditor.getByRole("checkbox")).toHaveCount(4);
+  const initialTeacherRole = await teacherRole.isChecked();
+  const initialStudentRole = await studentRole.isChecked();
   await page.setViewportSize({ width: 390, height: 844 });
   const pageLayout = await page.evaluate(() => ({
     viewport: window.innerWidth,
@@ -43,17 +46,38 @@ test("Personas presents access as secondary information and only assigns Gestor 
   }));
   expect(pageLayout.document).toBeLessThanOrEqual(pageLayout.viewport);
   try {
-    await name.fill(`${initialName} editado`);
-    await guestRole.setChecked(!initialGuestRole);
+    await teacherRole.setChecked(true);
+    await studentRole.setChecked(true);
+    const roleUpdate = page.waitForResponse(
+      (response) =>
+        response.url().includes("/api/admin/users/") &&
+        response.url().endsWith("/roles") &&
+        response.request().method() === "PUT"
+    );
     await profile.getByRole("button", { name: "Guardar cambios" }).click();
-    await expect(name).toHaveValue(`${initialName} editado`);
-    await expect(guestRole).toBeChecked({ checked: !initialGuestRole });
+    const response = await roleUpdate;
+    expect(response.ok()).toBe(true);
+    expect(response.request().postDataJSON()).toEqual({ roles: ["teacher", "student"] });
+    await expect(roleEditor).toBeEnabled();
+    await expect(teacherRole).toBeChecked();
+    await expect(studentRole).toBeChecked();
   } finally {
-    await name.fill(initialName);
-    await guestRole.setChecked(initialGuestRole);
+    await teacherRole.setChecked(initialTeacherRole);
+    await studentRole.setChecked(initialStudentRole);
     const save = profile.getByRole("button", { name: "Guardar cambios" });
-    if (await save.isEnabled()) await save.click();
-    await expect(name).toHaveValue(initialName);
+    if (await save.isEnabled()) {
+      const restore = page.waitForResponse(
+        (response) =>
+          response.url().includes("/api/admin/users/") &&
+          response.url().endsWith("/roles") &&
+          response.request().method() === "PUT"
+      );
+      await save.click();
+      await restore;
+      await expect(roleEditor).toBeEnabled();
+    }
+    await expect(teacherRole).toBeChecked({ checked: initialTeacherRole });
+    await expect(studentRole).toBeChecked({ checked: initialStudentRole });
   }
 });
 

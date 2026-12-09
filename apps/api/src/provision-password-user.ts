@@ -70,14 +70,6 @@ try {
     allowedDomain,
     allowPasswordSignUp: true
   });
-  const teacher = await pool.query(
-    `SELECT 1 FROM cntxt.teachers
-     WHERE lower(teacher_email_institutional) = lower($1) AND active`,
-    [email]
-  );
-  if (!teacher.rowCount) {
-    throw new Error("No active CNTXT teacher has this institutional email; provision the teacher assignment first.");
-  }
   const context = await auth.$context;
   const existing = await context.internalAdapter.findUserByEmail(email);
   if (existing?.user) {

@@ -25,6 +25,7 @@ const auth = createAuth(pool, {
 let lockClient: import("pg").PoolClient | undefined;
 try {
   await assertPostgres19(pool);
+  await pool.query("CREATE SCHEMA IF NOT EXISTS cntxt");
   lockClient = await pool.connect();
   await lockClient.query("SELECT pg_advisory_lock(hashtext('cntxt-schema-migrations'))");
   const migrations = await getMigrations(auth.options);

@@ -15,8 +15,8 @@ export const SITE_PERMISSIONS = [
 
 export type SitePermission = (typeof SITE_PERMISSIONS)[number];
 export type SiteRole = "administrator" | "teacher" | "student" | "administrative" | "guest";
-export type ConfigurableSiteRole = "teacher" | "student" | "administrative" | "guest";
-export type AssignableSiteRole = "administrative" | "guest";
+export type ConfigurableSiteRole = Exclude<SiteRole, "administrator">;
+export type AssignableSiteRole = Exclude<SiteRole, "administrator">;
 
 export interface SiteAccess {
   isAdmin: boolean;
@@ -49,7 +49,6 @@ export interface GuestProjectAccessOptions {
 export interface AcademicIdentitySummary {
   type: "teacher" | "student";
   academicId: string;
-  institutionalEmail: string | null;
   active: boolean;
 }
 
@@ -74,10 +73,10 @@ export interface AdminPersonDirectoryEntry {
   id: string;
   name: string;
   institutionalIdentifiers: string[];
+  institutionalEmail: string | null;
   account: AccountSummary | null;
   academicIdentities: AcademicIdentitySummary[];
   participations: AcademicParticipationSummary[];
-  academicRoles: Array<"teacher" | "student">;
   assignedRoles: AssignableSiteRole[];
   isAdministrator: boolean;
 }
@@ -349,6 +348,10 @@ export interface UpdateRolePermissionsRequest {
 export interface UpdateUserRoleRequest {
   role: AssignableSiteRole;
   assign: boolean;
+}
+
+export interface UpdateUserRolesRequest {
+  roles: AssignableSiteRole[];
 }
 
 export interface GuestProjectAccessRequest {

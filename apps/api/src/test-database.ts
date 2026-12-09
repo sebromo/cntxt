@@ -4,6 +4,7 @@ import type { BackendEnv } from "@cntxt/backend";
 import { createAuth } from "./auth";
 import { assertDedicatedDatabaseUrl, type DedicatedDatabasePurpose } from "./database-safety";
 import { applyMigrations } from "@cntxt/backend";
+import { assertPostgres19 } from "@cntxt/backend/database";
 
 export const fixturePassword = "cntxt-local-2026";
 const fixtureOperationalPeriodId =
@@ -58,7 +59,8 @@ export const setupTestDatabase = async (options: SetupTestDatabaseOptions): Prom
       PERIODO_MATRICULAS: options.periodId,
       PERIODO_OPERATIVO: options.operationalPeriodId
     };
-    await applyMigrations(env);
+    await assertPostgres19(pool);
+    await pool.query("CREATE SCHEMA IF NOT EXISTS cntxt");
 
     const auth = createAuth(pool, {
       mode: "password",
@@ -70,6 +72,7 @@ export const setupTestDatabase = async (options: SetupTestDatabaseOptions): Prom
     });
     const authMigrations = await getMigrations(auth.options);
     await authMigrations.runMigrations();
+    await applyMigrations(env);
     await seedAcademicFixtures(pool, options.periodId, options.operationalPeriodId);
     await seedFixtureAccounts(pool, auth, options);
   } finally {
@@ -242,29 +245,13 @@ const seedFixtureAccounts = async (
         })
       ).user.id;
     await context.internalAdapter.updateUser(userId, { emailVerified: true });
-    const account = await pool.query<{ provider_id: string; provider_subject: string }>(
-      `
-      SELECT "providerId" AS provider_id, "accountId" AS provider_subject
-      FROM cntxt.account WHERE "userId" = $1 AND "providerId" = 'credential'
-      LIMIT 1
-    `,
-      [userId]
-    );
-    const identity = account.rows[0];
-    if (!identity) throw new Error(`Synthetic identity missing for ${teacher.id}.`);
     await pool.query(
       `
-      INSERT INTO cntxt.teacher_auth_links
-        (teacher_id, auth_user_id, provider_issuer, provider_subject, linked_by)
-      VALUES ($1, $2, 'urn:cntxt:better-auth', $3, 'synthetic-fixture-setup')
-      ON CONFLICT (teacher_id) DO UPDATE SET
-        auth_user_id = EXCLUDED.auth_user_id,
-        provider_issuer = EXCLUDED.provider_issuer,
-        provider_subject = EXCLUDED.provider_subject,
-        linked_by = EXCLUDED.linked_by,
-        linked_at = now()
+      INSERT INTO cntxt.site_user_roles (auth_user_id, role_code, granted_by)
+      VALUES ($1, 'teacher', 'synthetic-fixture-setup')
+      ON CONFLICT (auth_user_id, role_code) DO NOTHING
     `,
-      [teacher.id, userId, identity.provider_subject]
+      [userId]
     );
   }
   if (options.studentEmail) {
@@ -282,12 +269,19 @@ const seedFixtureAccounts = async (
     await context.internalAdapter.updateUser(studentUserId, { emailVerified: true });
     await pool.query(
       `
-      INSERT INTO cntxt.student_auth_links (auth_user_id, student_id, linked_by)
-      VALUES ($1, $2, 'synthetic-fixture-setup')
-      ON CONFLICT (student_id) DO UPDATE SET auth_user_id = EXCLUDED.auth_user_id,
-        linked_by = EXCLUDED.linked_by, linked_at = now()
+      UPDATE cntxt.students
+      SET student_email_institutional = $1
+      WHERE student_id = $2
     `,
-      [studentUserId, fixtureTeachers[0].studentId]
+      [studentEmail, fixtureTeachers[0].studentId]
+    );
+    await pool.query(
+      `
+      INSERT INTO cntxt.site_user_roles (auth_user_id, role_code, granted_by)
+      VALUES ($1, 'student', 'synthetic-fixture-setup')
+      ON CONFLICT (auth_user_id, role_code) DO NOTHING
+    `,
+      [studentUserId]
     );
   }
   const studentFixtureSummary = options.studentEmail ? " and 1 student" : "";

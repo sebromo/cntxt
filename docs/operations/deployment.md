@@ -135,8 +135,10 @@ The PostgreSQL 19 volume is mounted at `/var/lib/postgresql`; the image's
 `PGDATA` is `/var/lib/postgresql/19/docker`. This is the official image layout
 for PostgreSQL 18 and later. A new empty `cntxt-postgres` volume initializes a
 fresh PostgreSQL 19 cluster and database. The one-shot deployment migration
-service then applies CNTXT's existing application SQL migrations and Better
-Auth schema migrations using the configured `DATABASE_URL`. CNTXT has no
+service creates the `cntxt` schema, applies Better Auth schema migrations, then
+applies CNTXT's existing application SQL migrations using the configured
+`DATABASE_URL`. Application migrations depend on the Better Auth user table
+for role restoration and normalized account-email uniqueness. CNTXT has no
 automatic major-version data migration. Before initialization, the image
 checks the mounted PostgreSQL data root for a cluster outside the configured
 PostgreSQL 19 data directory and refuses to start if one is found. In
@@ -174,8 +176,10 @@ applied to PostgreSQL itself.
 Versioned application migrations live in
 `packages/backend/src/db/migrations/`; Better Auth manages its versioned
 schema through its existing migration framework. At deployment, Compose waits
-for PostgreSQL's health check, then runs the one-shot `migrate` service. Both
-migration mechanisms use `DATABASE_URL` and a PostgreSQL advisory lock. The
+for PostgreSQL's health check, then runs the one-shot `migrate` service.
+Better Auth migrations run before application SQL migrations because the
+application migration history references `cntxt."user"`. Both migration
+mechanisms use `DATABASE_URL` and a PostgreSQL advisory lock. The
 API and frontend start only after migrations complete successfully. A
 migration error is reported by the `migrate` service and prevents API startup.
 Migrations are not run from HTTP requests or by each API replica.

@@ -34,7 +34,7 @@ describe("Docker PostgreSQL configuration", () => {
 
     expect(compose.match(/DATABASE_URL: \$\{DATABASE_URL:\?Set DATABASE_URL in \.env\}/g)).toHaveLength(3);
     expect(compose).toContain("condition: service_completed_successfully");
-    expect(compose).toContain("node apps/api/dist/migrate.js && node apps/api/dist/migrate-auth.js");
+    expect(compose).toContain("node apps/api/dist/migrate-auth.js && node apps/api/dist/migrate.js");
     expect(compose).toContain("condition: service_healthy");
   });
 });

@@ -146,22 +146,36 @@ export const teacherIdsForUserWithClient = async (
 ): Promise<Set<string>> => {
   const result = await client.query<{ teacher_id: string }>(
     `
-    WITH linked_teachers AS (
-      SELECT t.teacher_id
-      FROM cntxt.teacher_auth_links link
-      JOIN cntxt.teachers t ON t.teacher_id = link.teacher_id AND t.active
-      WHERE link.auth_user_id = $1
+    WITH account_email AS (
+      SELECT lower(btrim(email)) AS normalized_email
+      FROM cntxt."user"
+      WHERE id = $1 AND "emailVerified" = true
+    ),
+    matching_teachers AS (
+      SELECT DISTINCT teacher.teacher_id
+      FROM account_email account
+      JOIN cntxt.teachers teacher ON true
+      LEFT JOIN cntxt.academic_overrides email_override
+        ON email_override.entity_type = 'teacher'
+        AND email_override.entity_id = teacher.teacher_id
+        AND email_override.field_name = 'institutional_email'
+      WHERE account.normalized_email <> ''
+        AND lower(btrim(coalesce(email_override.override_value, teacher.teacher_email_institutional)))
+          = account.normalized_email
     )
-    SELECT lt.teacher_id
-    FROM linked_teachers lt
-    WHERE EXISTS (
+    SELECT matching.teacher_id
+    FROM matching_teachers matching
+    JOIN cntxt.teachers teacher ON teacher.teacher_id = matching.teacher_id AND teacher.active
+    WHERE (SELECT count(*) FROM matching_teachers) = 1
+      AND EXISTS (
         SELECT 1
         FROM cntxt.academic_groups g
+        JOIN cntxt.periods period ON period.period_id = g.period_id AND period.active
         LEFT JOIN cntxt.academic_overrides go_teacher ON go_teacher.entity_type = 'group'
           AND go_teacher.period_id = g.period_id
           AND go_teacher.entity_id = g.group_id
           AND go_teacher.field_name = 'teacher_id'
-        WHERE COALESCE(go_teacher.override_value, g.teacher_id) = lt.teacher_id
+        WHERE COALESCE(go_teacher.override_value, g.teacher_id) = matching.teacher_id
           AND g.period_id = $2 AND g.active
       )
   `,

@@ -14,6 +14,7 @@ const protectedRequests: Array<{ method: "GET" | "POST" | "PUT" | "DELETE" | "PA
     { method: "GET", path: "/api/admin/guest-projects" },
     { method: "GET", path: "/api/admin/users" },
     { method: "PATCH", path: "/api/admin/users/user-2", body: { name: "Persona" } },
+    { method: "PUT", path: "/api/admin/users/user-2/roles", body: { roles: ["teacher", "student"] } },
     { method: "PUT", path: "/api/admin/users/user-2/roles/guest" },
     { method: "DELETE", path: "/api/admin/users/user-2/roles/guest" },
     {
@@ -30,8 +31,6 @@ const createService = (isAdministrator = false) => {
       roles: ["guest" as const],
       permissions: ["guest.summary" as const]
     })),
-    reconcileAcademicIdentity: vi.fn(async () => undefined),
-    reconcileAcademicIdentities: vi.fn(async () => undefined),
     isAdministrator: vi.fn(async () => isAdministrator),
     configuredRolePermissions: vi.fn(async () => [{ role: "guest" as const, permission: "guest.summary" as const }]),
     siteAccessOptions: vi.fn(async () => ({ users: [], projects: [] })),
@@ -45,6 +44,7 @@ const createService = (isAdministrator = false) => {
     })),
     updateUserName: vi.fn(async () => undefined),
     updateRolePermissions: vi.fn(async () => undefined),
+    updateUserRoles: vi.fn(async () => undefined),
     updateUserRole: vi.fn(async () => undefined),
     updateAdministratorRole: vi.fn(async () => undefined),
     updateAdministratorIdentity: vi.fn(async () => undefined),
@@ -121,6 +121,7 @@ describe("Access-control Express routes", () => {
       expect(repository.userDirectory).not.toHaveBeenCalled();
       expect(repository.updateUserName).not.toHaveBeenCalled();
       expect(repository.updateRolePermissions).not.toHaveBeenCalled();
+      expect(repository.updateUserRoles).not.toHaveBeenCalled();
       expect(repository.updateUserRole).not.toHaveBeenCalled();
       expect(repository.updateGuestProjectAccess).not.toHaveBeenCalled();
     }
@@ -172,15 +173,49 @@ describe("Access-control Express routes", () => {
     expect(repository.updateUserName).toHaveBeenCalledWith(actor.id, "user-2", "Nombre actualizado");
   });
 
-  it.each(["teacher", "student"])("rejects manual %s role assignment through the API", async (role) => {
+  it.each(["teacher", "student"])("allows administrator assignment of %s through the API", async (role) => {
     const { service, repository } = createService(true);
     const baseUrl = await startServer(service);
 
     const response = await fetch(`${baseUrl}/api/admin/users/user-2/roles/${role}`, { method: "PUT" });
 
+    expect(response.status).toBe(200);
+    expect(repository.updateUserRole).toHaveBeenCalledWith(actor.id, "user-2", role, true);
+  });
+
+  it("atomically accepts a complete ordinary role set and rejects administrator assignment", async () => {
+    const { service, repository } = createService(true);
+    const baseUrl = await startServer(service);
+    const response = await fetch(`${baseUrl}/api/admin/users/user-2/roles`, {
+      method: "PUT",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ roles: ["teacher", "student", "guest"] })
+    });
+
+    expect(response.status).toBe(200);
+    expect(repository.updateUserRoles).toHaveBeenCalledWith(actor.id, "user-2", ["teacher", "student", "guest"]);
+
+    const protectedRole = await fetch(`${baseUrl}/api/admin/users/user-2/roles`, {
+      method: "PUT",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ roles: ["administrator"] })
+    });
+    expect(protectedRole.status).toBe(422);
+    await expect(protectedRole.json()).resolves.toMatchObject({ error: { code: "PROTECTED_ROLE" } });
+  });
+
+  it("rejects malformed atomic role sets", async () => {
+    const { service, repository } = createService(true);
+    const baseUrl = await startServer(service);
+    const response = await fetch(`${baseUrl}/api/admin/users/user-2/roles`, {
+      method: "PUT",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ roles: ["teacher", 4] })
+    });
+
     expect(response.status).toBe(422);
-    await expect(response.json()).resolves.toMatchObject({ error: { code: "INVALID_ROLE" } });
-    expect(repository.updateUserRole).not.toHaveBeenCalled();
+    await expect(response.json()).resolves.toMatchObject({ error: { code: "INVALID_ROLE_LIST" } });
+    expect(repository.updateUserRoles).not.toHaveBeenCalled();
   });
 
   it("rejects malformed role permission payloads", async () => {

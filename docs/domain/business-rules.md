@@ -5,15 +5,15 @@ This document records CNTXT's domain rules and product behavior. Runtime enforce
 ## 1. Identity and Group Access
 
 - Node authenticates users through Better Auth sessions and enforces configured institutional email domains. When Google OAuth is enabled, the provider must return a verified institutional email.
-- Academic teacher and student profiles and access accounts have independent lifecycles. CNTXT builds the Personas directory from these existing profiles and account links; it does not merge teacher and student records by name, email, or similar identifiers.
-- A teacher account is linked to an imported teacher identity only when a verified account's normalized email belongs to an allowed institutional domain and matches that identity exactly and uniquely. The teacher must have an active academic group assignment; resource access still checks the specific period and group.
-- Student accounts are linked automatically under the same verified-domain, exact-and-unique email rule when the imported student has an active enrollment. Resource access still checks the specific period, group, enrollment, and team membership.
-- Identity reconciliation runs for authenticated API users, inside academic-import application transactions, and after an administrator corrects or removes a teacher/student institutional-email override. Either the account or academic data may arrive first. Ambiguous matches and identities claimed by another account are not linked and are recorded for diagnosis; administrators correct source records rather than manually linking accounts.
-- Only `administrative` and `guest` are manually assignable. `teacher` and `student` access roles derive from academic identity links; their permission configuration remains separate. Legacy manual academic-role assignments are archived in the audit history before migration 019 removes them.
-- Administrators retain full site control. The administrator panel can assign administrative-data or guest roles and edit the supported permissions for teacher, student, administrative, and guest roles. Server routes enforce those permissions; navigation visibility is not an authorization boundary.
+- A Better Auth account is the authoritative user identity, name, institutional email, and verification state. Academic teacher and student records can exist before or without an account; imports never create accounts or overwrite account data.
+- The People directory presents an account and supplementary academic records together only through exact, normalized institutional-email matches. Names, partial matches, and legacy identity-link rows never associate people; ambiguous academic email matches are excluded from resource authorization and reported for correction.
+- Administrators independently assign `teacher`, `student`, `administrative`, and `guest` roles. These roles may coexist and do not require academic records. Academic imports, participation changes, and email matches never assign, remove, or alter site roles; `administrator` remains operator-provisioned through `admin_users`.
+- A teacher's academic resources require a verified account with one exact, normalized teacher-email match and an active assignment to the requested group and period. Student resources require a verified account with one exact, normalized student-email match, an active enrollment, and the relevant team/resource membership.
+- There is no routine account-to-academic linking workflow or reconciliation job. Legacy link tables remain compatibility/audit data only. Import previews report account/source name or email discrepancies without changing account data or site roles.
+- Administrators retain full site control. They can assign the four ordinary roles and configure each role's supported permissions independently. Server routes enforce permissions and resource scope; navigation visibility is not an authorization boundary.
 - Administrative users may import and manage academic records and consult published results, but cannot administer site security. Guests see only assigned project summaries, without student identities, team submissions, or evaluations.
 - Groups and enrollments are retrieved for the configured academic period.
-- Teacher reads and writes must verify that the linked teacher is assigned to the relevant group. Student reads and writes must verify an explicit student link, active enrollment, and current team membership as appropriate. Local teacher/group corrections affect effective authorization while persisted foreign keys retain imported identifiers.
+- Teacher reads and writes must verify that the uniquely email-matched teacher is assigned to the relevant group. Student reads and writes must verify the uniquely email-matched student, active enrollment, and current team membership as appropriate. Local teacher/group corrections affect effective authorization while persisted foreign keys retain imported identifiers.
 - A teacher without assigned groups receives an empty group list and cannot access group-scoped data. The application must not fall back to a general, unrestricted query.
 
 ## 2. Classroom Projects
@@ -60,12 +60,12 @@ This document records CNTXT's domain rules and product behavior. Runtime enforce
 
 - Import is idempotent. Missing source rows do not cause deactivation; only explicit enrollment status changes update enrollment activity.
 - Duplicate or contradictory rows, mixed periods, unknown enrollment states, and conflicting teacher assignments are surfaced as row errors and cannot be applied.
-- Local corrections are stored separately from imported values, audited, applied as effective values in workflows, and retained across later imports. Correcting a teacher/student institutional email triggers identity reconciliation; preview identifies when the incoming file differs from a local correction.
+- Local corrections are stored separately from imported values, audited, applied as effective values in workflows, and retained across later imports. Import preview reports differences from local corrections and from account-authoritative names/emails; it never reconciles links or changes account data.
 - Classroom student responses include only identification, first name, and last name. Institutional email is retained for academic administration and account recognition, not exposed by student-list workflows.
 
 ## 4. Migration and Data Handling
 
-- Administrative record creation, local overrides, automatic and manual academic identity links, import confirmation, and allowlist changes are auditable. Admin access is granted by verified Better Auth user ID, not email.
+- Administrative record creation, local overrides, role assignment, import confirmation, and allowlist changes are auditable. Legacy identity links are retained and migration 023 records their email-match status and duplicate academic email conflicts; they do not grant roles or resource access. Admin access is granted by verified Better Auth user ID, not email.
 - Site-role, role-permission, student-link, and guest-project changes are audited. The final site administrator cannot be removed.
 - Historical data provisioning is managed separately from this application's runtime and source-data flow.
 - The pre-import inspection reports counts and conflicts only. It must not expose personal data or write database records.

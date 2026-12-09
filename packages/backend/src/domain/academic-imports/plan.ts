@@ -1,3 +1,5 @@
+import { normalizeInstitutionalEmail } from "@cntxt/shared";
+
 export type InstitutionalCsvRecord = Record<string, string>;
 
 export type AcademicLoadSeverity = "error" | "warning";
@@ -188,7 +190,7 @@ const normalizeRow = (
   const periodId = normalized(record, headers.period);
   const studentId = normalized(record, headers.studentId);
   const studentCode = normalized(record, headers.studentCode);
-  const studentEmail = normalized(record, headers.studentEmail).toLowerCase();
+  const studentEmail = normalizeInstitutionalEmail(normalized(record, headers.studentEmail));
   const program = normalized(record, headers.program);
   const department = normalized(record, headers.department);
   const internalCode = normalized(record, headers.internalCode);
@@ -197,7 +199,7 @@ const normalizeRow = (
   const groupNumber = normalized(record, headers.groupNumber);
   const courseCode = internalCode;
   const teacherId = normalized(record, headers.teacherId);
-  const teacherEmail = normalized(record, headers.teacherEmail).toLowerCase();
+  const teacherEmail = normalizeInstitutionalEmail(normalized(record, headers.teacherEmail));
   const status = normalizedLabel(normalized(record, headers.courseStatus));
   const problems: RowProblem[] = [];
 

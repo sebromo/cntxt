@@ -23,7 +23,6 @@ import {
 } from "../../../domain/access-control/policy";
 import type { BackendEnv } from "../../../env";
 import { withClient } from "../../../db/postgres";
-import { reconcileAcademicIdentities } from "./academic-identity-reconciliation";
 
 type TransactionClient = Pick<Client, "query">;
 
@@ -83,37 +82,25 @@ export class PostgresAccessControlRepository implements AccessControlRepository 
 
   async siteAccessForUser(authUserId: string): Promise<SiteAccess> {
     return withClient(this.env, async (client) => {
-      const admin = await client.query("SELECT 1 FROM cntxt.admin_users WHERE auth_user_id = $1", [authUserId]);
-      if (admin.rowCount) return resolveSiteAccess(true, [], []);
-
-      const roles = await client.query<{ role_code: SiteRole }>(
-        `
-          SELECT role_code FROM cntxt.site_user_roles WHERE auth_user_id = $1
-          UNION
-          SELECT 'teacher'::text WHERE EXISTS (
-            SELECT 1 FROM cntxt.teacher_auth_links WHERE auth_user_id = $1
-          )
-          UNION
-          SELECT 'student'::text WHERE EXISTS (
-            SELECT 1 FROM cntxt.student_auth_links WHERE auth_user_id = $1
-          )
-        `,
-        [authUserId]
-      );
+      const [admin, roles] = await Promise.all([
+        client.query("SELECT 1 FROM cntxt.admin_users WHERE auth_user_id = $1", [authUserId]),
+        client.query<{ role_code: SiteRole }>("SELECT role_code FROM cntxt.site_user_roles WHERE auth_user_id = $1", [
+          authUserId
+        ])
+      ]);
+      if (admin.rowCount) {
+        return resolveSiteAccess(
+          true,
+          roles.rows.map((row) => row.role_code),
+          []
+        );
+      }
       const permissions = await client.query<{ permission_code: SitePermission }>(
         `
           SELECT DISTINCT permission.permission_code
           FROM cntxt.site_role_permissions permission
           WHERE permission.role_code IN (
             SELECT role_code FROM cntxt.site_user_roles WHERE auth_user_id = $1
-            UNION
-            SELECT 'teacher' WHERE EXISTS (
-              SELECT 1 FROM cntxt.teacher_auth_links WHERE auth_user_id = $1
-            )
-            UNION
-            SELECT 'student' WHERE EXISTS (
-              SELECT 1 FROM cntxt.student_auth_links WHERE auth_user_id = $1
-            )
           )
         `,
         [authUserId]
@@ -123,18 +110,6 @@ export class PostgresAccessControlRepository implements AccessControlRepository 
         roles.rows.map((row) => row.role_code),
         permissions.rows.map((row) => row.permission_code)
       );
-    });
-  }
-
-  async reconcileAcademicIdentity(authUserId: string, allowedDomains: readonly string[]): Promise<void> {
-    await inTransaction(this.env, async (client) => {
-      await reconcileAcademicIdentities(client, authUserId, allowedDomains, authUserId);
-    });
-  }
-
-  async reconcileAcademicIdentities(actorUserId: string, allowedDomains: readonly string[]): Promise<void> {
-    await inTransaction(this.env, async (client) => {
-      await reconcileAcademicIdentities(client, actorUserId, allowedDomains);
     });
   }
 
@@ -162,8 +137,6 @@ export class PostgresAccessControlRepository implements AccessControlRepository 
           WITH assigned_roles AS (
             SELECT auth_user_id, role_code::text AS role_code FROM cntxt.site_user_roles
             UNION ALL SELECT auth_user_id, 'administrator' FROM cntxt.admin_users
-            UNION ALL SELECT auth_user_id, 'teacher' FROM cntxt.teacher_auth_links
-            UNION ALL SELECT auth_user_id, 'student' FROM cntxt.student_auth_links
           )
           SELECT user_record.id, user_record.email, user_record.name,
             coalesce(array_agg(DISTINCT assigned_roles.role_code)
@@ -205,70 +178,22 @@ export class PostgresAccessControlRepository implements AccessControlRepository 
         id: string | null;
         name: string;
         institutional_identifiers: string[];
+        institutional_email: string | null;
         account: AccountSummary | null;
         academic_identities: AcademicIdentitySummary[];
         participations: AcademicParticipationSummary[];
-        academic_roles: Array<"teacher" | "student">;
         assigned_roles: AssignableSiteRole[];
         is_administrator: boolean;
       }>(
         `
-          WITH identity_rows AS (
-            SELECT 'account:' || link.auth_user_id AS person_id,
-              'teacher'::text AS identity_type, teacher.teacher_id AS academic_id,
-              coalesce(email.override_value, teacher.teacher_email_institutional) AS institutional_email,
-              teacher.active AS active,
+          WITH raw_identities AS (
+            SELECT 'teacher'::text AS identity_type, teacher.teacher_id AS academic_id,
+              nullif(btrim(coalesce(email.override_value, teacher.teacher_email_institutional)), '') AS source_email,
+              lower(btrim(coalesce(email.override_value, teacher.teacher_email_institutional))) AS normalized_email,
               concat_ws(' ', coalesce(first_name.override_value, teacher.teacher_first_name),
                 coalesce(last_name.override_value, teacher.teacher_last_name)) AS name,
-              link.auth_user_id
-            FROM cntxt.teacher_auth_links link
-            JOIN cntxt.teachers teacher ON teacher.teacher_id = link.teacher_id
-            LEFT JOIN cntxt.academic_overrides first_name
-              ON first_name.entity_type = 'teacher' AND first_name.entity_id = teacher.teacher_id
-              AND first_name.field_name = 'first_name'
-            LEFT JOIN cntxt.academic_overrides last_name
-              ON last_name.entity_type = 'teacher' AND last_name.entity_id = teacher.teacher_id
-              AND last_name.field_name = 'last_name'
-            LEFT JOIN cntxt.academic_overrides email
-              ON email.entity_type = 'teacher' AND email.entity_id = teacher.teacher_id
-              AND email.field_name = 'institutional_email'
-            UNION ALL
-            SELECT 'account:' || link.auth_user_id,
-              'student'::text, student.student_id,
-              coalesce(email.override_value, student.student_email_institutional),
-              EXISTS (
-                SELECT 1 FROM cntxt.enrollments enrollment
-                JOIN cntxt.academic_groups academic_group
-                  ON academic_group.period_id = enrollment.period_id
-                  AND academic_group.group_id = enrollment.group_id
-                JOIN cntxt.periods period ON period.period_id = enrollment.period_id
-                WHERE enrollment.student_id = student.student_id
-                  AND enrollment.active AND academic_group.active AND period.active
-              ),
-              concat_ws(' ', coalesce(first_name.override_value, student.student_first_name),
-                coalesce(last_name.override_value, student.student_last_name)),
-              link.auth_user_id
-            FROM cntxt.student_auth_links link
-            JOIN cntxt.students student ON student.student_id = link.student_id
-            LEFT JOIN cntxt.academic_overrides first_name
-              ON first_name.entity_type = 'student' AND first_name.entity_id = student.student_id
-              AND first_name.field_name = 'first_name'
-            LEFT JOIN cntxt.academic_overrides last_name
-              ON last_name.entity_type = 'student' AND last_name.entity_id = student.student_id
-              AND last_name.field_name = 'last_name'
-            LEFT JOIN cntxt.academic_overrides email
-              ON email.entity_type = 'student' AND email.entity_id = student.student_id
-              AND email.field_name = 'institutional_email'
-            UNION ALL
-            SELECT 'teacher:' || teacher.teacher_id,
-              'teacher'::text, teacher.teacher_id,
-              coalesce(email.override_value, teacher.teacher_email_institutional),
-              teacher.active,
-              concat_ws(' ', coalesce(first_name.override_value, teacher.teacher_first_name),
-                coalesce(last_name.override_value, teacher.teacher_last_name)),
-              NULL::text
+              teacher.active AS active
             FROM cntxt.teachers teacher
-            LEFT JOIN cntxt.teacher_auth_links link ON link.teacher_id = teacher.teacher_id
             LEFT JOIN cntxt.academic_overrides first_name
               ON first_name.entity_type = 'teacher' AND first_name.entity_id = teacher.teacher_id
               AND first_name.field_name = 'first_name'
@@ -278,11 +203,12 @@ export class PostgresAccessControlRepository implements AccessControlRepository 
             LEFT JOIN cntxt.academic_overrides email
               ON email.entity_type = 'teacher' AND email.entity_id = teacher.teacher_id
               AND email.field_name = 'institutional_email'
-            WHERE link.teacher_id IS NULL
             UNION ALL
-            SELECT 'student:' || student.student_id,
-              'student'::text, student.student_id,
-              coalesce(email.override_value, student.student_email_institutional),
+            SELECT 'student', student.student_id,
+              nullif(btrim(coalesce(email.override_value, student.student_email_institutional)), ''),
+              lower(btrim(coalesce(email.override_value, student.student_email_institutional))),
+              concat_ws(' ', coalesce(first_name.override_value, student.student_first_name),
+                coalesce(last_name.override_value, student.student_last_name)),
               EXISTS (
                 SELECT 1 FROM cntxt.enrollments enrollment
                 JOIN cntxt.academic_groups academic_group
@@ -291,12 +217,8 @@ export class PostgresAccessControlRepository implements AccessControlRepository 
                 JOIN cntxt.periods period ON period.period_id = enrollment.period_id
                 WHERE enrollment.student_id = student.student_id
                   AND enrollment.active AND academic_group.active AND period.active
-              ),
-              concat_ws(' ', coalesce(first_name.override_value, student.student_first_name),
-                coalesce(last_name.override_value, student.student_last_name)),
-              NULL::text
+              )
             FROM cntxt.students student
-            LEFT JOIN cntxt.student_auth_links link ON link.student_id = student.student_id
             LEFT JOIN cntxt.academic_overrides first_name
               ON first_name.entity_type = 'student' AND first_name.entity_id = student.student_id
               AND first_name.field_name = 'first_name'
@@ -306,26 +228,84 @@ export class PostgresAccessControlRepository implements AccessControlRepository 
             LEFT JOIN cntxt.academic_overrides email
               ON email.entity_type = 'student' AND email.entity_id = student.student_id
               AND email.field_name = 'institutional_email'
-            WHERE link.student_id IS NULL
+          ),
+          identity_rows AS (
+            SELECT CASE
+                WHEN account.id IS NOT NULL THEN 'account:' || account.id
+                WHEN raw.normalized_email <> '' THEN 'email:' || raw.normalized_email
+                ELSE raw.identity_type || ':' || raw.academic_id
+              END AS person_id,
+              raw.identity_type, raw.academic_id, raw.source_email, raw.normalized_email, raw.name, raw.active,
+              account.id AS auth_user_id
+            FROM raw_identities raw
+            LEFT JOIN cntxt."user" account
+              ON raw.normalized_email <> '' AND lower(btrim(account.email)) = raw.normalized_email
+          ),
+          participation_rows AS (
+            SELECT academic_identity.person_id, group_record.period_id, group_record.course_code,
+              coalesce(course_name_override.override_value, course.course_name) AS course_name,
+              group_record.group_id, group_record.group_number, 'teacher'::text AS role,
+              (teacher.active AND group_record.active AND period.active) AS active
+            FROM identity_rows academic_identity
+            JOIN cntxt.teachers teacher
+              ON academic_identity.identity_type = 'teacher'
+              AND teacher.teacher_id = academic_identity.academic_id
+            JOIN cntxt.academic_groups group_record
+              ON coalesce((
+                SELECT override.override_value FROM cntxt.academic_overrides override
+                WHERE override.entity_type = 'group' AND override.period_id = group_record.period_id
+                  AND override.entity_id = group_record.group_id AND override.field_name = 'teacher_id'
+              ), group_record.teacher_id) = teacher.teacher_id
+            JOIN cntxt.periods period ON period.period_id = group_record.period_id
+            JOIN cntxt.courses course ON course.course_code = group_record.course_code
+            LEFT JOIN cntxt.academic_overrides course_name_override
+              ON course_name_override.entity_type = 'course' AND course_name_override.entity_id = course.course_code
+                AND course_name_override.field_name = 'course_name'
+            UNION ALL
+            SELECT academic_identity.person_id, enrollment.period_id, group_record.course_code,
+              coalesce(course_name_override.override_value, course.course_name),
+              group_record.group_id, group_record.group_number, 'student',
+              (coalesce(nullif(status_override.override_value, ''), nullif(enrollment.course_status, ''),
+                CASE WHEN enrollment.active THEN 'matriculada' ELSE 'cancelada' END) = 'matriculada'
+                AND group_record.active AND period.active)
+            FROM identity_rows academic_identity
+            JOIN cntxt.enrollments enrollment
+              ON academic_identity.identity_type = 'student'
+              AND enrollment.student_id = academic_identity.academic_id
+            JOIN cntxt.academic_groups group_record
+              ON group_record.period_id = enrollment.period_id AND group_record.group_id = enrollment.group_id
+            JOIN cntxt.periods period ON period.period_id = enrollment.period_id
+            JOIN cntxt.courses course ON course.course_code = group_record.course_code
+            LEFT JOIN cntxt.academic_overrides status_override ON status_override.entity_type = 'enrollment'
+              AND status_override.period_id = enrollment.period_id
+              AND status_override.entity_id = enrollment.group_id
+              AND status_override.related_id = enrollment.student_id
+              AND status_override.field_name = 'course_status'
+            LEFT JOIN cntxt.academic_overrides course_name_override
+              ON course_name_override.entity_type = 'course' AND course_name_override.entity_id = course.course_code
+                AND course_name_override.field_name = 'course_name'
           ),
           directory AS (
             SELECT 'account:' || user_record.id AS id, user_record.id AS auth_user_id,
-              coalesce((
-                SELECT identity.name FROM identity_rows identity
-                WHERE identity.person_id = 'account:' || user_record.id
-                ORDER BY CASE identity.identity_type WHEN 'teacher' THEN 0 ELSE 1 END
-                LIMIT 1
-              ), user_record.name) AS name,
+              user_record.name,
               user_record.email AS account_email,
               user_record.name AS account_name,
               user_record."emailVerified" AS account_email_verified,
-              true AS has_account
+              true AS has_account,
+              NULL::text AS institutional_email
             FROM cntxt."user" user_record
             UNION ALL
-            SELECT identity.person_id, NULL::text, identity.name,
-              identity.institutional_email, NULL::text, NULL::boolean, false
-            FROM identity_rows identity
-            WHERE identity.auth_user_id IS NULL
+            SELECT academic_directory.person_id, NULL::text, academic_directory.name,
+              NULL::text, NULL::text, NULL::boolean, false, academic_directory.source_email
+            FROM (
+              SELECT DISTINCT ON (academic_identity.person_id) academic_identity.person_id,
+                academic_identity.name, academic_identity.source_email
+              FROM identity_rows academic_identity
+              WHERE academic_identity.auth_user_id IS NULL
+              ORDER BY academic_identity.person_id,
+                CASE academic_identity.identity_type WHEN 'teacher' THEN 0 ELSE 1 END,
+                academic_identity.academic_id
+            ) academic_directory
           ),
           filtered AS (
             SELECT directory.*
@@ -333,20 +313,16 @@ export class PostgresAccessControlRepository implements AccessControlRepository 
             WHERE ($1 = '' OR
               translate(lower(coalesce(directory.name, '')), 'áéíóúüñ', 'aeiouun') LIKE $2 ESCAPE '\\' OR
               translate(lower(coalesce(directory.account_email, '')), 'áéíóúüñ', 'aeiouun') LIKE $2 ESCAPE '\\' OR
+              translate(lower(coalesce(directory.institutional_email, '')), 'áéíóúüñ', 'aeiouun') LIKE $2 ESCAPE '\\' OR
               directory.id ILIKE $2 ESCAPE '\\' OR EXISTS (
-                SELECT 1 FROM identity_rows identity
-                WHERE identity.person_id = directory.id AND (
-                  translate(lower(coalesce(identity.name, '')), 'áéíóúüñ', 'aeiouun') LIKE $2 ESCAPE '\\' OR
-                  translate(lower(coalesce(identity.institutional_email, '')), 'áéíóúüñ', 'aeiouun') LIKE $2 ESCAPE '\\' OR
-                  translate(lower(identity.academic_id), 'áéíóúüñ', 'aeiouun') LIKE $2 ESCAPE '\\'
+                SELECT 1 FROM identity_rows academic_identity
+                WHERE academic_identity.person_id = directory.id AND (
+                  translate(lower(coalesce(academic_identity.name, '')), 'áéíóúüñ', 'aeiouun') LIKE $2 ESCAPE '\\' OR
+                  translate(lower(academic_identity.academic_id), 'áéíóúüñ', 'aeiouun') LIKE $2 ESCAPE '\\'
                 )
               ))
               AND ($3 = 'all'
-                OR ($3 IN ('teacher', 'student') AND EXISTS (
-                  SELECT 1 FROM identity_rows identity
-                  WHERE identity.person_id = directory.id AND identity.identity_type = $3
-                ))
-                OR ($3 IN ('administrative', 'guest') AND EXISTS (
+                OR ($3 <> 'administrator' AND EXISTS (
                   SELECT 1 FROM cntxt.site_user_roles assigned
                   WHERE assigned.auth_user_id = directory.auth_user_id AND assigned.role_code = $3
                 ))
@@ -354,22 +330,8 @@ export class PostgresAccessControlRepository implements AccessControlRepository 
                   SELECT 1 FROM cntxt.admin_users admin WHERE admin.auth_user_id = directory.auth_user_id
                 )))
               AND ($6 = '' OR EXISTS (
-                SELECT 1 FROM identity_rows identity
-                WHERE identity.person_id = directory.id AND (
-                  (identity.identity_type = 'teacher' AND EXISTS (
-                    SELECT 1 FROM cntxt.academic_groups group_record
-                    WHERE coalesce((
-                      SELECT override.override_value FROM cntxt.academic_overrides override
-                      WHERE override.entity_type = 'group' AND override.period_id = group_record.period_id
-                        AND override.entity_id = group_record.group_id AND override.field_name = 'teacher_id'
-                    ), group_record.teacher_id) = identity.academic_id
-                      AND group_record.period_id = $6
-                  ))
-                  OR (identity.identity_type = 'student' AND EXISTS (
-                    SELECT 1 FROM cntxt.enrollments enrollment
-                    WHERE enrollment.student_id = identity.academic_id AND enrollment.period_id = $6
-                  ))
-                )
+                SELECT 1 FROM participation_rows participation
+                WHERE participation.person_id = directory.id AND participation.period_id = $6
               ))
               AND ($7 = 'all'
                 OR ($7 = 'present' AND directory.has_account)
@@ -377,57 +339,21 @@ export class PostgresAccessControlRepository implements AccessControlRepository 
                 OR ($7 = 'unverified' AND directory.has_account AND NOT directory.account_email_verified))
               AND ($8 = 'all'
                 OR ($8 = 'none' AND NOT EXISTS (
-                  SELECT 1 FROM identity_rows identity WHERE identity.person_id = directory.id
+                  SELECT 1 FROM identity_rows academic_identity
+                  WHERE academic_identity.person_id = directory.id
                 ))
                 OR ($8 = 'active' AND EXISTS (
-                  SELECT 1 FROM identity_rows identity
-                  WHERE identity.person_id = directory.id AND (
-                    (identity.identity_type = 'teacher' AND EXISTS (
-                      SELECT 1 FROM cntxt.academic_groups group_record
-                      JOIN cntxt.periods period ON period.period_id = group_record.period_id
-                      JOIN cntxt.teachers teacher ON teacher.teacher_id = identity.academic_id AND teacher.active
-                      WHERE coalesce((
-                        SELECT override.override_value FROM cntxt.academic_overrides override
-                        WHERE override.entity_type = 'group' AND override.period_id = group_record.period_id
-                          AND override.entity_id = group_record.group_id AND override.field_name = 'teacher_id'
-                      ), group_record.teacher_id) = identity.academic_id
-                        AND group_record.active AND period.active
-                    ))
-                    OR (identity.identity_type = 'student' AND EXISTS (
-                      SELECT 1 FROM cntxt.enrollments enrollment
-                      JOIN cntxt.academic_groups group_record
-                        ON group_record.period_id = enrollment.period_id AND group_record.group_id = enrollment.group_id
-                      JOIN cntxt.periods period ON period.period_id = enrollment.period_id
-                      WHERE enrollment.student_id = identity.academic_id
-                        AND enrollment.active AND group_record.active AND period.active
-                    ))
-                  )
+                  SELECT 1 FROM participation_rows participation
+                  WHERE participation.person_id = directory.id AND participation.active
                 ))
                 OR ($8 = 'inactive'
-                  AND EXISTS (SELECT 1 FROM identity_rows identity WHERE identity.person_id = directory.id)
+                  AND EXISTS (
+                    SELECT 1 FROM identity_rows academic_identity
+                    WHERE academic_identity.person_id = directory.id
+                  )
                   AND NOT EXISTS (
-                    SELECT 1 FROM identity_rows identity
-                    WHERE identity.person_id = directory.id AND (
-                      (identity.identity_type = 'teacher' AND EXISTS (
-                        SELECT 1 FROM cntxt.academic_groups group_record
-                        JOIN cntxt.periods period ON period.period_id = group_record.period_id
-                        JOIN cntxt.teachers teacher ON teacher.teacher_id = identity.academic_id AND teacher.active
-                        WHERE coalesce((
-                          SELECT override.override_value FROM cntxt.academic_overrides override
-                          WHERE override.entity_type = 'group' AND override.period_id = group_record.period_id
-                            AND override.entity_id = group_record.group_id AND override.field_name = 'teacher_id'
-                        ), group_record.teacher_id) = identity.academic_id
-                          AND group_record.active AND period.active
-                      ))
-                      OR (identity.identity_type = 'student' AND EXISTS (
-                        SELECT 1 FROM cntxt.enrollments enrollment
-                        JOIN cntxt.academic_groups group_record
-                          ON group_record.period_id = enrollment.period_id AND group_record.group_id = enrollment.group_id
-                        JOIN cntxt.periods period ON period.period_id = enrollment.period_id
-                        WHERE enrollment.student_id = identity.academic_id
-                          AND enrollment.active AND group_record.active AND period.active
-                      ))
-                    )
+                    SELECT 1 FROM participation_rows participation
+                    WHERE participation.person_id = directory.id AND participation.active
                   )))
           ),
           page AS (
@@ -440,6 +366,7 @@ export class PostgresAccessControlRepository implements AccessControlRepository 
             FROM cntxt.periods
           )
           SELECT (SELECT count(*)::integer FROM filtered) AS total, period_options.period_ids, page.id, page.name,
+            page.institutional_email,
             CASE WHEN page.has_account THEN jsonb_build_object(
               'id', page.auth_user_id,
               'displayName', page.account_name,
@@ -447,10 +374,10 @@ export class PostgresAccessControlRepository implements AccessControlRepository 
               'emailVerified', page.account_email_verified
             ) ELSE NULL END AS account,
             coalesce(identities.identities, '[]'::jsonb) AS academic_identities,
-            coalesce(identities.identifiers, ARRAY[]::text[]) AS institutional_identifiers,
-            coalesce(identities.roles, ARRAY[]::text[]) AS academic_roles,
+            CASE WHEN page.has_account THEN ARRAY[]::text[]
+              ELSE coalesce(identities.identifiers, ARRAY[]::text[]) END AS institutional_identifiers,
             coalesce(participations.items, '[]'::jsonb) AS participations,
-            coalesce(manual.roles, ARRAY[]::text[]) AS assigned_roles,
+            coalesce(assigned.roles, ARRAY[]::text[]) AS assigned_roles,
             EXISTS (
               SELECT 1 FROM cntxt.admin_users admin WHERE admin.auth_user_id = page.auth_user_id
             ) AS is_administrator
@@ -460,15 +387,15 @@ export class PostgresAccessControlRepository implements AccessControlRepository 
           LEFT JOIN LATERAL (
             SELECT
               jsonb_agg(jsonb_build_object(
-                'type', identity.identity_type,
-                'academicId', identity.academic_id,
-                'institutionalEmail', nullif(identity.institutional_email, ''),
-                'active', identity.active
-              ) ORDER BY identity.identity_type, identity.academic_id) AS identities,
-              array_agg(DISTINCT identity.academic_id ORDER BY identity.academic_id) AS identifiers,
-              array_agg(DISTINCT identity.identity_type ORDER BY identity.identity_type) AS roles
-            FROM identity_rows identity
-            WHERE identity.person_id = page.id
+                'type', academic_identity.identity_type,
+                'academicId', academic_identity.academic_id,
+                'active', academic_identity.active
+              ) ORDER BY academic_identity.identity_type, academic_identity.academic_id) AS identities,
+              array_agg(DISTINCT academic_identity.academic_id ORDER BY academic_identity.academic_id)
+                AS identifiers,
+              array_agg(DISTINCT academic_identity.identity_type ORDER BY academic_identity.identity_type) AS roles
+            FROM identity_rows academic_identity
+            WHERE academic_identity.person_id = page.id
           ) identities ON true
           LEFT JOIN LATERAL (
             SELECT jsonb_agg(jsonb_build_object(
@@ -481,49 +408,14 @@ export class PostgresAccessControlRepository implements AccessControlRepository 
               'active', participant.active
             ) ORDER BY participant.period_id DESC, participant.role, participant.course_name, participant.group_number)
               AS items
-            FROM (
-              SELECT group_record.period_id, group_record.course_code,
-                coalesce(course_name_override.override_value, course.course_name) AS course_name,
-                group_record.group_id, group_record.group_number, 'teacher'::text AS role,
-                (teacher.active AND group_record.active AND period.active) AS active
-              FROM identity_rows identity
-              JOIN cntxt.teachers teacher ON identity.identity_type = 'teacher'
-                AND teacher.teacher_id = identity.academic_id
-              JOIN cntxt.academic_groups group_record
-                ON coalesce((
-                  SELECT override.override_value FROM cntxt.academic_overrides override
-                  WHERE override.entity_type = 'group' AND override.period_id = group_record.period_id
-                    AND override.entity_id = group_record.group_id AND override.field_name = 'teacher_id'
-                ), group_record.teacher_id) = teacher.teacher_id
-              JOIN cntxt.periods period ON period.period_id = group_record.period_id
-              JOIN cntxt.courses course ON course.course_code = group_record.course_code
-              LEFT JOIN cntxt.academic_overrides course_name_override
-                ON course_name_override.entity_type = 'course' AND course_name_override.entity_id = course.course_code
-                  AND course_name_override.field_name = 'course_name'
-              WHERE identity.person_id = page.id
-              UNION ALL
-              SELECT enrollment.period_id, group_record.course_code,
-                coalesce(course_name_override.override_value, course.course_name) AS course_name,
-                group_record.group_id, group_record.group_number, 'student'::text AS role,
-                (enrollment.active AND group_record.active AND period.active) AS active
-              FROM identity_rows identity
-              JOIN cntxt.enrollments enrollment ON identity.identity_type = 'student'
-                AND enrollment.student_id = identity.academic_id
-              JOIN cntxt.academic_groups group_record
-                ON group_record.period_id = enrollment.period_id AND group_record.group_id = enrollment.group_id
-              JOIN cntxt.periods period ON period.period_id = enrollment.period_id
-              JOIN cntxt.courses course ON course.course_code = group_record.course_code
-              LEFT JOIN cntxt.academic_overrides course_name_override
-                ON course_name_override.entity_type = 'course' AND course_name_override.entity_id = course.course_code
-                  AND course_name_override.field_name = 'course_name'
-              WHERE identity.person_id = page.id
-            ) participant
+            FROM participation_rows participant
+            WHERE participant.person_id = page.id
           ) participations ON true
           LEFT JOIN LATERAL (
             SELECT array_agg(role_code::text ORDER BY role_code) AS roles
             FROM cntxt.site_user_roles assigned
             WHERE assigned.auth_user_id = page.auth_user_id
-          ) manual ON true
+          ) assigned ON true
         `,
         [normalizedSearch, criterion, role, limit, offset, filters.periodId, filters.account, filters.academic]
       );
@@ -540,10 +432,10 @@ export class PostgresAccessControlRepository implements AccessControlRepository 
                   id: row.id,
                   name: row.name,
                   institutionalIdentifiers: row.institutional_identifiers,
+                  institutionalEmail: row.institutional_email,
                   account: row.account,
                   academicIdentities: row.academic_identities,
                   participations: row.participations,
-                  academicRoles: row.academic_roles,
                   assignedRoles: row.assigned_roles,
                   isAdministrator: row.is_administrator
                 }
@@ -591,6 +483,48 @@ export class PostgresAccessControlRepository implements AccessControlRepository 
         `INSERT INTO cntxt.academic_admin_audit (actor_user_id, action, entity_type, entity_key, old_value, new_value)
          VALUES ($1, 'user_name_updated', 'user', $2::jsonb, $3, $4)`,
         [actorUserId, JSON.stringify({ authUserId }), previousName, name]
+      );
+    });
+  }
+
+  async updateUserRoles(actorUserId: string, authUserId: string, roles: AssignableSiteRole[]): Promise<void> {
+    await inTransaction(this.env, async (client) => {
+      await this.requireVerifiedIdentity(client, authUserId);
+      const current = await client.query<{ role_code: AssignableSiteRole }>(
+        "SELECT role_code FROM cntxt.site_user_roles WHERE auth_user_id = $1 FOR UPDATE",
+        [authUserId]
+      );
+      const previousRoles = current.rows.map((row) => row.role_code).sort();
+      const nextRoles = [...roles].sort();
+      if (
+        previousRoles.length === nextRoles.length &&
+        previousRoles.every((item, index) => item === nextRoles[index])
+      ) {
+        return;
+      }
+
+      await client.query(
+        "DELETE FROM cntxt.site_user_roles WHERE auth_user_id = $1 AND NOT (role_code = ANY($2::text[]))",
+        [authUserId, nextRoles]
+      );
+      if (!nextRoles.includes("guest")) {
+        await client.query("DELETE FROM cntxt.guest_project_access WHERE auth_user_id = $1", [authUserId]);
+      }
+      await client.query(
+        `
+        INSERT INTO cntxt.site_user_roles (auth_user_id, role_code, granted_by)
+        SELECT $1, role_code, $3
+        FROM unnest($2::text[]) AS assigned(role_code)
+        ON CONFLICT (auth_user_id, role_code) DO NOTHING
+      `,
+        [authUserId, nextRoles, actorUserId]
+      );
+      await client.query(
+        `
+        INSERT INTO cntxt.academic_admin_audit (actor_user_id, action, entity_type, entity_key, old_value, new_value)
+        VALUES ($1, 'site_roles_updated', 'user', $2::jsonb, $3, $4)
+      `,
+        [actorUserId, JSON.stringify({ authUserId }), JSON.stringify(previousRoles), JSON.stringify(nextRoles)]
       );
     });
   }
@@ -782,18 +716,21 @@ export class PostgresAccessControlRepository implements AccessControlRepository 
   }
 
   private async requireVerifiedIdentity(client: TransactionClient, authUserId: string): Promise<void> {
-    const identity = await client.query(
+    const identity = await client.query<{ email_verified: boolean }>(
       `
-      SELECT 1
+      SELECT user_account."emailVerified" AS email_verified
       FROM cntxt."user" user_account
       JOIN cntxt.account account ON account."userId" = user_account.id
-      WHERE user_account.id = $1 AND user_account."emailVerified" = true
+      WHERE user_account.id = $1
         AND account."providerId" IN ('google', 'credential')
       LIMIT 1
     `,
       [authUserId]
     );
     if (!identity.rowCount) {
+      throw new ApplicationError("USER_NOT_FOUND", "No se encontró la cuenta seleccionada.");
+    }
+    if (!identity.rows[0]?.email_verified) {
       throw new ApplicationError("VERIFIED_IDENTITY_REQUIRED", "La cuenta debe tener un correo verificado.");
     }
   }

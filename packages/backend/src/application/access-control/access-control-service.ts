@@ -26,14 +26,6 @@ export class AccessControlService implements ProjectPermissionPort, SiteAuthoriz
     return this.repository.siteAccessForUser(authUserId);
   }
 
-  reconcileAcademicIdentity(authUserId: string, allowedDomains: readonly string[]): Promise<void> {
-    return this.repository.reconcileAcademicIdentity(authUserId, allowedDomains);
-  }
-
-  reconcileAcademicIdentities(actorUserId: string, allowedDomains: readonly string[]): Promise<void> {
-    return this.repository.reconcileAcademicIdentities(actorUserId, allowedDomains);
-  }
-
   async hasPermission(authUserId: string, permission: SitePermission): Promise<boolean> {
     return hasSitePermission(await this.repository.siteAccessForUser(authUserId), permission);
   }
@@ -108,10 +100,27 @@ export class AccessControlService implements ProjectPermissionPort, SiteAuthoriz
 
   async updateUserRole(actorUserId: string, authUserId: string, role: string, assign: boolean): Promise<void> {
     await this.requireAdministrator(actorUserId);
+    if (role === "administrator") {
+      throw new ApplicationError("PROTECTED_ROLE", "El rol de administrador requiere provisión controlada.");
+    }
     if (!isAssignableSiteRole(role)) {
       throw new ApplicationError("INVALID_ROLE", "El rol no es asignable.");
     }
     await this.repository.updateUserRole(actorUserId, authUserId, role, assign);
+  }
+
+  async updateUserRoles(actorUserId: string, authUserId: string, roles: readonly string[]): Promise<void> {
+    await this.requireAdministrator(actorUserId);
+    if (!authUserId || !Array.isArray(roles)) {
+      throw new ApplicationError("INVALID_ROLE_LIST", "La lista de roles asignables no es válida.");
+    }
+    if (roles.includes("administrator")) {
+      throw new ApplicationError("PROTECTED_ROLE", "El rol de administrador requiere provisión controlada.");
+    }
+    if (roles.length > 4 || roles.some((role) => !isAssignableSiteRole(role)) || new Set(roles).size !== roles.length) {
+      throw new ApplicationError("INVALID_ROLE_LIST", "La lista de roles asignables no es válida.");
+    }
+    await this.repository.updateUserRoles(actorUserId, authUserId, [...roles]);
   }
 
   async updateAdministratorRole(actorUserId: string, authUserId: string, assign: boolean): Promise<void> {

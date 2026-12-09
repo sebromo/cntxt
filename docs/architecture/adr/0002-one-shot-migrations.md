@@ -13,9 +13,12 @@ connection URL without granting a separate migration credential.
 
 ## Decision
 
-Compose runs application and Better Auth migrations in a dedicated one-shot
-`migrate` service. API startup depends on successful completion. The
-migration service and the long-running API receive the same `DATABASE_URL`.
+Compose runs Better Auth and application migrations in a dedicated one-shot
+`migrate` service. Better Auth schema migrations run first, followed by
+application SQL migrations that reference the account table. The service
+creates the `cntxt` schema before Better Auth runs. API startup depends on
+successful completion. The migration service and the long-running API receive
+the same `DATABASE_URL`.
 Both migration mechanisms use a PostgreSQL advisory lock; versioned SQL
 migrations retain their existing history, checksums, ordering, and ledger.
 

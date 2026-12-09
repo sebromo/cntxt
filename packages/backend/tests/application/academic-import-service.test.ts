@@ -139,7 +139,7 @@ const makeService = (allowed = true, overrides: Partial<AcademicImportRepository
     withExclusiveImportLease: vi.fn(async (operation) => operation())
   };
   return {
-    service: new AcademicImportService(repository, authorization, activeImportLease, () => ["example.test"]),
+    service: new AcademicImportService(repository, authorization, activeImportLease),
     repository,
     authorization,
     activeImportLease
@@ -378,7 +378,7 @@ describe("AcademicImportService", () => {
     });
 
     await expect(service.apply("user-1", importId, true)).rejects.toBe(stale);
-    expect(repository.apply).toHaveBeenCalledWith(importId, "user-1", expect.any(Function), ["example.test"]);
+    expect(repository.apply).toHaveBeenCalledWith(importId, "user-1", expect.any(Function));
   });
 
   it("returns the application result after a confirmed import", async () => {
@@ -387,7 +387,7 @@ describe("AcademicImportService", () => {
 
     expect(result.import.status).toBe("applied");
     expect(result.written.enrollments).toBe(1);
-    expect(repository.apply).toHaveBeenCalledWith(importId, "user-1", expect.any(Function), ["example.test"]);
+    expect(repository.apply).toHaveBeenCalledWith(importId, "user-1", expect.any(Function));
   });
 
   it("preserves application errors from retrieval infrastructure", async () => {

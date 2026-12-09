@@ -23,7 +23,6 @@ import type {
   AcademicLoadView
 } from "../../../application/academic-imports/model";
 import type { AcademicImportRepository } from "../../../application/ports/academic-import-repository";
-import { reconcileAcademicIdentities } from "./academic-identity-reconciliation";
 
 const IMPORT_LOCK_NAMESPACE = "cntxt-academic-import:";
 const IMPORT_APPLY_LOCK = "cntxt-academic-import-apply";
@@ -442,15 +441,18 @@ const compareLoad = async (
         (
           (SELECT count(*) FROM cntxt.academic_load_students s JOIN cntxt.academic_overrides o
             ON o.entity_type = 'student' AND o.entity_id = s.student_id AND o.period_id = ''
-            AND o.related_id = '' AND o.field_name IN ('first_name', 'last_name')
+            AND o.related_id = '' AND o.field_name IN ('first_name', 'last_name', 'institutional_email')
             AND ((o.field_name = 'first_name' AND s.student_first_name <> '' AND o.override_value IS DISTINCT FROM s.student_first_name)
-              OR (o.field_name = 'last_name' AND s.student_last_name <> '' AND o.override_value IS DISTINCT FROM s.student_last_name))
+              OR (o.field_name = 'last_name' AND s.student_last_name <> '' AND o.override_value IS DISTINCT FROM s.student_last_name)
+              OR (o.field_name = 'institutional_email' AND s.student_email_institutional <> ''
+                AND lower(btrim(o.override_value)) IS DISTINCT FROM lower(btrim(s.student_email_institutional))))
             WHERE s.load_id = $1)
           + (SELECT count(*) FROM cntxt.academic_load_teachers s JOIN cntxt.academic_overrides o
             ON o.entity_type = 'teacher' AND o.entity_id = s.teacher_id AND o.period_id = ''
             AND o.related_id = '' AND ((o.field_name = 'first_name' AND s.teacher_first_name <> '' AND o.override_value IS DISTINCT FROM s.teacher_first_name)
               OR (o.field_name = 'last_name' AND s.teacher_last_name <> '' AND o.override_value IS DISTINCT FROM s.teacher_last_name)
-              OR (o.field_name = 'institutional_email' AND s.teacher_email_institutional <> '' AND o.override_value IS DISTINCT FROM s.teacher_email_institutional))
+              OR (o.field_name = 'institutional_email' AND s.teacher_email_institutional <> ''
+                AND lower(btrim(o.override_value)) IS DISTINCT FROM lower(btrim(s.teacher_email_institutional))))
             WHERE s.load_id = $1)
           + (SELECT count(*) FROM cntxt.academic_load_courses s JOIN cntxt.academic_overrides o
             ON o.entity_type = 'course' AND o.entity_id = s.course_code AND o.period_id = ''
@@ -877,14 +879,20 @@ export const listAcademicImportRows = async (
       WITH differences AS (
         SELECT s.first_row_number AS row_number, 'student'::text AS entity_type,
           s.student_id AS entity_id, o.field_name AS field,
-          CASE o.field_name WHEN 'first_name' THEN s.student_first_name ELSE s.student_last_name END AS source_value,
+          CASE o.field_name
+            WHEN 'first_name' THEN s.student_first_name
+            WHEN 'last_name' THEN s.student_last_name
+            ELSE s.student_email_institutional
+          END AS source_value,
           o.override_value AS effective_value
         FROM cntxt.academic_load_students s JOIN cntxt.academic_overrides o
           ON o.entity_type = 'student' AND o.entity_id = s.student_id AND o.period_id = ''
-          AND o.related_id = '' AND o.field_name IN ('first_name', 'last_name')
+          AND o.related_id = '' AND o.field_name IN ('first_name', 'last_name', 'institutional_email')
         WHERE s.load_id = $1 AND
           ((o.field_name = 'first_name' AND s.student_first_name <> '' AND o.override_value IS DISTINCT FROM s.student_first_name)
-          OR (o.field_name = 'last_name' AND s.student_last_name <> '' AND o.override_value IS DISTINCT FROM s.student_last_name))
+          OR (o.field_name = 'last_name' AND s.student_last_name <> '' AND o.override_value IS DISTINCT FROM s.student_last_name)
+          OR (o.field_name = 'institutional_email' AND s.student_email_institutional <> ''
+            AND lower(btrim(o.override_value)) IS DISTINCT FROM lower(btrim(s.student_email_institutional))))
         UNION ALL
         SELECT s.first_row_number, 'teacher', s.teacher_id, o.field_name,
           CASE o.field_name WHEN 'first_name' THEN s.teacher_first_name
@@ -895,7 +903,8 @@ export const listAcademicImportRows = async (
         WHERE s.load_id = $1 AND
           ((o.field_name = 'first_name' AND s.teacher_first_name <> '' AND o.override_value IS DISTINCT FROM s.teacher_first_name)
           OR (o.field_name = 'last_name' AND s.teacher_last_name <> '' AND o.override_value IS DISTINCT FROM s.teacher_last_name)
-          OR (o.field_name = 'institutional_email' AND s.teacher_email_institutional <> '' AND o.override_value IS DISTINCT FROM s.teacher_email_institutional))
+          OR (o.field_name = 'institutional_email' AND s.teacher_email_institutional <> ''
+            AND lower(btrim(o.override_value)) IS DISTINCT FROM lower(btrim(s.teacher_email_institutional))))
         UNION ALL
         SELECT s.first_row_number, 'course', s.course_code, o.field_name,
           CASE o.field_name WHEN 'course_name' THEN s.course_name ELSE s.course_alias END, o.override_value
@@ -921,6 +930,76 @@ export const listAcademicImportRows = async (
           ON o.entity_type = 'enrollment' AND o.period_id = s.period_id
           AND o.entity_id = s.group_id AND o.related_id = s.student_id AND o.field_name = 'course_status'
         WHERE s.load_id = $1 AND o.override_value IS DISTINCT FROM s.course_status
+        UNION ALL
+        SELECT s.first_row_number, 'teacher', s.teacher_id, 'account_name',
+          concat_ws(' ', nullif(btrim(s.teacher_first_name), ''), nullif(btrim(s.teacher_last_name), '')),
+          account.name
+        FROM cntxt.academic_load_teachers s
+        LEFT JOIN cntxt.teachers current ON current.teacher_id = s.teacher_id
+        LEFT JOIN cntxt.academic_overrides email_override
+          ON email_override.entity_type = 'teacher' AND email_override.entity_id = s.teacher_id
+            AND email_override.field_name = 'institutional_email'
+        JOIN cntxt."user" account
+          ON lower(btrim(account.email)) = lower(btrim(s.teacher_email_institutional))
+            OR lower(btrim(account.email)) = lower(btrim(coalesce(
+              nullif(email_override.override_value, ''), current.teacher_email_institutional, ''
+            )))
+        WHERE s.load_id = $1
+          AND (s.teacher_first_name <> '' OR s.teacher_last_name <> '')
+          AND lower(regexp_replace(btrim(account.name), '\\s+', ' ', 'g'))
+            IS DISTINCT FROM lower(regexp_replace(btrim(concat_ws(
+              ' ', nullif(s.teacher_first_name, ''), nullif(s.teacher_last_name, '')
+            )), '\\s+', ' ', 'g'))
+        UNION ALL
+        SELECT s.first_row_number, 'teacher', s.teacher_id, 'account_email',
+          s.teacher_email_institutional, account.email
+        FROM cntxt.academic_load_teachers s
+        LEFT JOIN cntxt.teachers current ON current.teacher_id = s.teacher_id
+        LEFT JOIN cntxt.academic_overrides email_override
+          ON email_override.entity_type = 'teacher' AND email_override.entity_id = s.teacher_id
+            AND email_override.field_name = 'institutional_email'
+        JOIN cntxt."user" account
+          ON lower(btrim(account.email)) = lower(btrim(s.teacher_email_institutional))
+            OR lower(btrim(account.email)) = lower(btrim(coalesce(
+              nullif(email_override.override_value, ''), current.teacher_email_institutional, ''
+            )))
+        WHERE s.load_id = $1 AND nullif(btrim(s.teacher_email_institutional), '') IS NOT NULL
+          AND lower(btrim(account.email)) IS DISTINCT FROM lower(btrim(s.teacher_email_institutional))
+        UNION ALL
+        SELECT s.first_row_number, 'student', s.student_id, 'account_name',
+          concat_ws(' ', nullif(btrim(s.student_first_name), ''), nullif(btrim(s.student_last_name), '')),
+          account.name
+        FROM cntxt.academic_load_students s
+        LEFT JOIN cntxt.students current ON current.student_id = s.student_id
+        LEFT JOIN cntxt.academic_overrides email_override
+          ON email_override.entity_type = 'student' AND email_override.entity_id = s.student_id
+            AND email_override.field_name = 'institutional_email'
+        JOIN cntxt."user" account
+          ON lower(btrim(account.email)) = lower(btrim(s.student_email_institutional))
+            OR lower(btrim(account.email)) = lower(btrim(coalesce(
+              nullif(email_override.override_value, ''), current.student_email_institutional, ''
+            )))
+        WHERE s.load_id = $1
+          AND (s.student_first_name <> '' OR s.student_last_name <> '')
+          AND lower(regexp_replace(btrim(account.name), '\\s+', ' ', 'g'))
+            IS DISTINCT FROM lower(regexp_replace(btrim(concat_ws(
+              ' ', nullif(s.student_first_name, ''), nullif(s.student_last_name, '')
+            )), '\\s+', ' ', 'g'))
+        UNION ALL
+        SELECT s.first_row_number, 'student', s.student_id, 'account_email',
+          s.student_email_institutional, account.email
+        FROM cntxt.academic_load_students s
+        LEFT JOIN cntxt.students current ON current.student_id = s.student_id
+        LEFT JOIN cntxt.academic_overrides email_override
+          ON email_override.entity_type = 'student' AND email_override.entity_id = s.student_id
+            AND email_override.field_name = 'institutional_email'
+        JOIN cntxt."user" account
+          ON lower(btrim(account.email)) = lower(btrim(s.student_email_institutional))
+            OR lower(btrim(account.email)) = lower(btrim(coalesce(
+              nullif(email_override.override_value, ''), current.student_email_institutional, ''
+            )))
+        WHERE s.load_id = $1 AND nullif(btrim(s.student_email_institutional), '') IS NOT NULL
+          AND lower(btrim(account.email)) IS DISTINCT FROM lower(btrim(s.student_email_institutional))
       )
       SELECT count(*) OVER()::text AS total, row_number, entity_type, entity_id,
         field, source_value, effective_value
@@ -947,7 +1026,6 @@ const applyLoad = async (
   client: Client,
   importId: string,
   actorUserId: string,
-  allowedDomains: readonly string[],
   summarize: (current: AcademicLoadSummary, comparison: AcademicLoadComparison) => AcademicLoadSummary
 ): Promise<{
   written: { courses: number; teachers: number; groups: number; students: number; enrollments: number };
@@ -1111,9 +1189,6 @@ const applyLoad = async (
   `,
     [importId]
   );
-  if (allowedDomains.length > 0) {
-    await reconcileAcademicIdentities(client, actorUserId, allowedDomains);
-  }
   await client.query(
     `
     INSERT INTO cntxt.academic_admin_audit
@@ -1146,7 +1221,6 @@ const applyAcademicImport = async (
   env: BackendEnv,
   importId: string,
   actorUserId: string,
-  allowedDomains: readonly string[],
   summarize: (current: AcademicLoadSummary, comparison: AcademicLoadComparison) => AcademicLoadSummary
 ): Promise<{
   import: AcademicLoadView;
@@ -1157,7 +1231,7 @@ const applyAcademicImport = async (
     "SERIALIZABLE",
     importId,
     async (client) => {
-      const { written } = await applyLoad(client, importId, actorUserId, allowedDomains, summarize);
+      const { written } = await applyLoad(client, importId, actorUserId, summarize);
       const load = await getLoadWithClient(client, importId);
       return { import: viewFromRow(load), written };
     },
@@ -1254,9 +1328,8 @@ export class PostgresAcademicImportRepository implements AcademicImportRepositor
   apply(
     importId: string,
     actorUserId: string,
-    summarize: (current: AcademicLoadSummary, comparison: AcademicLoadComparison) => AcademicLoadSummary,
-    allowedDomains: readonly string[]
+    summarize: (current: AcademicLoadSummary, comparison: AcademicLoadComparison) => AcademicLoadSummary
   ): Promise<AcademicImportApplyResult> {
-    return applyAcademicImport(this.env, importId, actorUserId, allowedDomains, summarize);
+    return applyAcademicImport(this.env, importId, actorUserId, summarize);
   }
 }

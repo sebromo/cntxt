@@ -448,6 +448,7 @@ describeWithDatabase("academic load PostgreSQL integration", () => {
   const courseCode = `COURSE-LOAD-${runId}`;
   const teacherId = `TEACHER-LOAD-${runId}`;
   const studentIds = [`STUDENT-LOAD-${runId}-1`, `STUDENT-LOAD-${runId}-2`];
+  const accountId = `ACCOUNT-LOAD-${runId}`;
   const loadIds: string[] = [];
 
   beforeAll(async () => {
@@ -521,6 +522,8 @@ describeWithDatabase("academic load PostgreSQL integration", () => {
     if (loadIds.length > 0) {
       await pool.query("DELETE FROM cntxt.academic_loads WHERE load_id = ANY($1::uuid[])", [loadIds.splice(0)]);
     }
+    await pool.query("DELETE FROM cntxt.site_user_roles WHERE auth_user_id = $1", [accountId]);
+    await pool.query('DELETE FROM cntxt."user" WHERE id = $1', [accountId]);
     await pool.query("DELETE FROM cntxt.academic_admin_audit WHERE actor_user_id = $1", [actorId]);
     await pool.query("DELETE FROM cntxt.project_drafts WHERE enrollment_period_id = ANY($1::text[])", [
       [periodId, secondPeriodId]
@@ -564,6 +567,72 @@ describeWithDatabase("academic load PostgreSQL integration", () => {
     loadIds.push(load.importId);
     return load;
   };
+
+  it("reports source/account discrepancies without changing account identity or assigned roles", async () => {
+    const accountEmail = `teacher-load-${runId}@example.test`;
+    const sourceEmail = `updated-teacher-load-${runId}@example.test`;
+    await pool.query(
+      `INSERT INTO cntxt."user" (id, name, email, "emailVerified", image, "createdAt", "updatedAt")
+       VALUES ($1, 'Canonical Account Name', $2, true, NULL, now(), now())`,
+      [accountId, accountEmail]
+    );
+    await pool.query(
+      `INSERT INTO cntxt.site_user_roles (auth_user_id, role_code, granted_by)
+       VALUES ($1, 'teacher', $2)`,
+      [accountId, actorId]
+    );
+    await pool.query(
+      `INSERT INTO cntxt.teachers
+        (teacher_id, teacher_email_institutional, teacher_first_name, teacher_last_name, active)
+       VALUES ($1, $2, 'Original', 'Source Name', true)`,
+      [teacherId, accountEmail]
+    );
+
+    const load = await prepare([
+      fixture(studentIds[0] ?? "", {
+        NombresDeDocente: "CSV",
+        ApellidosDeDocente: "Name",
+        EmailInstitucionalDocente: sourceEmail
+      })
+    ]);
+    const discrepancies = await importService.rows(actorId, load.importId, "discrepancies");
+    expect(discrepancies.rows).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          entityType: "teacher",
+          entityId: teacherId,
+          field: "account_name",
+          sourceValue: "CSV Name",
+          effectiveValue: "Canonical Account Name"
+        }),
+        expect.objectContaining({
+          entityType: "teacher",
+          entityId: teacherId,
+          field: "account_email",
+          sourceValue: sourceEmail,
+          effectiveValue: accountEmail
+        })
+      ])
+    );
+
+    await importService.apply(actorId, load.importId, true);
+
+    const account = await pool.query<{ name: string; email: string }>(
+      'SELECT name, email FROM cntxt."user" WHERE id = $1',
+      [accountId]
+    );
+    const roles = await pool.query<{ role_code: string }>(
+      "SELECT role_code FROM cntxt.site_user_roles WHERE auth_user_id = $1",
+      [accountId]
+    );
+    const teacher = await pool.query<{ teacher_first_name: string; teacher_last_name: string; email: string }>(
+      "SELECT teacher_first_name, teacher_last_name, teacher_email_institutional AS email FROM cntxt.teachers WHERE teacher_id = $1",
+      [teacherId]
+    );
+    expect(account.rows[0]).toEqual({ name: "Canonical Account Name", email: accountEmail });
+    expect(roles.rows).toEqual([{ role_code: "teacher" }]);
+    expect(teacher.rows[0]).toEqual({ teacher_first_name: "CSV", teacher_last_name: "Name", email: sourceEmail });
+  });
 
   it("prepares separate imports concurrently with a single-connection application pool", async () => {
     const [first, second] = await Promise.all([
@@ -1009,6 +1078,14 @@ describeWithDatabase("academic load PostgreSQL integration", () => {
       `
       INSERT INTO cntxt.academic_overrides
         (entity_type, period_id, entity_id, related_id, field_name, override_value, updated_by)
+      VALUES ('student', '', $1, '', 'institutional_email', 'local@example.test', $2)
+    `,
+      [studentIds[0], actorId]
+    );
+    await pool.query(
+      `
+      INSERT INTO cntxt.academic_overrides
+        (entity_type, period_id, entity_id, related_id, field_name, override_value, updated_by)
       VALUES ('group', $1, $2, '', 'schedule', 'Horario local', $3)
     `,
       [periodId, `${courseCode}-01`, actorId]
@@ -1025,9 +1102,9 @@ describeWithDatabase("academic load PostgreSQL integration", () => {
       studentsUpdated: 1,
       cancelledEnrollments: 1,
       unreportedActiveEnrollments: 1,
-      overrideDiscrepancies: 2
+      overrideDiscrepancies: 3
     });
-    expect((await importService.rows(actorId, second.importId, "discrepancies")).total).toBe(2);
+    expect((await importService.rows(actorId, second.importId, "discrepancies")).total).toBe(3);
     await pool.query("UPDATE cntxt.students SET student_first_name = 'Concurrent change' WHERE student_id = $1", [
       studentIds[0]
     ]);
