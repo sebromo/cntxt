@@ -23,7 +23,7 @@
     "@cntxt/shared": "*",
     "better-auth": "^1.7.10",
     "csv-parse": "^7.0.3",
-    "dotenv": "^16.4.7",
+    "dotenv": "^18.0.10",
     "express": "^5.1.0",
     "kysely": "^0.29.9",
     "multer": "^2.5.0",
