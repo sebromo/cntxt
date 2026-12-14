@@ -1,4 +1,4 @@
-FROM postgres:19.0-alpine3.24@sha256:cac45fb483caee3668946088a1c0532db89d5285c28dbfeac889b4068296e06f AS postgres-base
+FROM postgres:19.0-alpine3.24@sha256:49d9f0e13889c07cc04f112a627f3a8804eaf61a01048f646de94e54eca54a04 AS postgres-base
 
 RUN apk add --no-cache --upgrade \
   busybox=1.37.0-r32 \
